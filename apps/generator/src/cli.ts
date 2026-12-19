@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { narrate } from '@glacier/voiceover';
 import { bundle } from '@remotion/bundler';
 import { renderMedia, selectComposition } from '@remotion/renderer';
 import postgres from 'postgres';
@@ -25,16 +25,23 @@ try {
   const dir = root(`out/${id}`);
   try {
     await mkdir(dir, { recursive: true });
-    const scriptFile = join(dir, 'script.json');
-    await writeFile(scriptFile, JSON.stringify(script, null, 2));
+    await writeFile(join(dir, 'script.json'), JSON.stringify(script, null, 2));
+    const { duration, words } = await narrate(script.beats.map(beat => beat.narration).join(' '), dir, tip.voice);
 
-    console.log('voice: Kokoro', tip.voice);
-    execFileSync('uv', ['run', '--quiet', '--project', root('voice'), 'python', root('voice/tts.py'), scriptFile, dir, tip.voice], { stdio: ['ignore', 'inherit', 'inherit'] });
-    const { duration, words } = JSON.parse(await readFile(join(dir, 'words.json'), 'utf8'));
+    // Beat times come from the measured narration, never from the script.
+    const beatWordCounts = script.beats.map(beat => beat.narration.split(/\s+/).length);
+    const end = duration + 0.5;
+    let firstWord = 0;
+    const beats = script.beats.map((beat, i) => {
+      const start = i === 0 ? 0 : words[firstWord].start;
+      firstWord += beatWordCounts[i];
+      return { start, end: i === script.beats.length - 1 ? end : words[firstWord].start, visual: beat.visual };
+    });
 
     console.log('render: Remotion');
-    const inputProps = { hook: script.hook, duration: duration + 0.5, words };
-    const serveUrl = await bundle({ entryPoint: root('remotion/index.ts'), publicDir: dir });
+    const inputProps = { hook: script.hook, duration: end, words, beats, narrated: true };
+    const serveUrl = await bundle({ entryPoint: root('remotion/index.ts'), publicDir: root('public') });
+    await copyFile(join(dir, 'voice.wav'), join(serveUrl, 'public', 'voice.wav'));
     const composition = await selectComposition({ serveUrl, id: 'Short', inputProps });
     const video = join(dir, 'video.mp4');
     await renderMedia({ composition, serveUrl, inputProps, codec: 'h264', outputLocation: video, chromiumOptions: { gl: 'angle' } });

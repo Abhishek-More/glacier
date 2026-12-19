@@ -1,11 +1,19 @@
-import { AbsoluteFill, Audio, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { ThreeCanvas } from '@remotion/three';
+import { AbsoluteFill, Html5Audio, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { FACE_COLOR, GolfScene, PATH_COLOR } from './golf/Scene';
+import type { TimedBeat, Tone } from './golf/visual';
 
 export const FPS = 30;
 
 export type Word = { text: string; start: number; end: number };
-export type ShortProps = { hook: string; duration: number; words: Word[] };
+export type ShortProps = { hook: string; duration: number; words: Word[]; beats: TimedBeat[]; narrated: boolean };
 
 const MAX_WORDS_PER_LINE = 3;
+const TONE: Record<Tone, { mark: string; color: string }> = {
+  bad: { mark: '✗ ', color: '#e5484d' },
+  good: { mark: '✓ ', color: '#30a46c' },
+  neutral: { mark: '', color: '#1c2024' },
+};
 
 // Captions show a few words at a time, breaking early after punctuation.
 function toLines(words: Word[]) {
@@ -18,26 +26,49 @@ function toLines(words: Word[]) {
   return lines;
 }
 
-export const Short = ({ hook, words }: ShortProps) => {
-  const time = useCurrentFrame() / useVideoConfig().fps;
+const pill = (color: string): React.CSSProperties => ({
+  display: 'inline-block', padding: '18px 40px', borderRadius: 999, background: 'rgba(255,255,255,0.94)',
+  color, fontSize: 58, fontWeight: 800, boxShadow: '0 8px 30px rgba(0,0,0,0.25)',
+});
+
+export const Short = ({ hook, words, beats, narrated }: ShortProps) => {
+  const { fps, width, height } = useVideoConfig();
+  const time = useCurrentFrame() / fps;
   const lines = toLines(words);
-  const index = lines.findLastIndex(line => line[0].start <= time);
-  const line = index < 0 ? [] : lines[index];
+  const line = lines[lines.findLastIndex(candidate => candidate[0].start <= time)] ?? [];
+  const beatIndex = Math.max(beats.findLastIndex(beat => beat.start <= time), 0);
+  const { visual, start } = beats[beatIndex];
 
   return (
-    <AbsoluteFill style={{ background: 'linear-gradient(180deg, #0f3d2e 0%, #1f6b47 100%)', fontFamily: 'Helvetica Neue, Arial, sans-serif' }}>
-      <Audio src={staticFile('voice.wav')} />
-      <div style={{ position: 'absolute', top: 260, width: '100%', padding: '0 80px', boxSizing: 'border-box', textAlign: 'center', color: 'white', fontSize: 84, fontWeight: 800, lineHeight: 1.1 }}>
-        {hook}
+    <AbsoluteFill style={{ fontFamily: 'Helvetica Neue, Arial, sans-serif' }}>
+      {narrated && <Html5Audio src={staticFile('voice.wav')} />}
+      <ThreeCanvas width={width} height={height} shadows camera={{ fov: 50, near: 0.05, far: 2000 }}>
+        <GolfScene visual={visual} beatTime={time - start} />
+      </ThreeCanvas>
+      <div style={{ position: 'absolute', top: 220, width: '100%', padding: '0 70px', boxSizing: 'border-box', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 28 }}>
+        {beatIndex === 0 && (
+          <div style={{ color: 'white', fontSize: 86, fontWeight: 900, lineHeight: 1.08, textShadow: '0 6px 28px rgba(0,0,0,0.5)' }}>{hook}</div>
+        )}
+        {visual.label && (
+          <div style={pill(TONE[visual.label.tone].color)}>{TONE[visual.label.tone].mark}{visual.label.text}</div>
+        )}
+        {visual.camera === 'overhead' && (visual.face || visual.path) && (
+          <div style={{ display: 'flex', gap: 24 }}>
+            {visual.face && <div style={pill(FACE_COLOR)}>Face</div>}
+            {visual.path && <div style={pill(PATH_COLOR)}>Path</div>}
+          </div>
+        )}
       </div>
-      <div style={{ position: 'absolute', top: 1050, width: '100%', padding: '0 70px', boxSizing: 'border-box', textAlign: 'center', fontSize: 104, fontWeight: 900, lineHeight: 1.15, textShadow: '0 6px 24px rgba(0,0,0,0.45)' }}>
+      <div style={{ position: 'absolute', top: 1580, width: '100%', padding: '0 70px', boxSizing: 'border-box', textAlign: 'center', fontSize: 104, fontWeight: 900, lineHeight: 1.15, textShadow: '0 4px 0 rgba(0,0,0,0.6), 0 8px 28px rgba(0,0,0,0.55)' }}>
         {line.map(word => (
           <span key={word.start} style={{ color: time >= word.start && time < word.end ? '#ffe14d' : 'white' }}>{word.text} </span>
         ))}
       </div>
-      <div style={{ position: 'absolute', bottom: 120, width: '100%', textAlign: 'center', color: 'rgba(255,255,255,0.7)', fontSize: 34 }}>
-        AI-generated voice
-      </div>
+      {narrated && (
+        <div style={{ position: 'absolute', bottom: 48, width: '100%', textAlign: 'center', color: 'rgba(255,255,255,0.85)', fontSize: 34, textShadow: '0 2px 8px rgba(0,0,0,0.6)' }}>
+          AI-generated voice · illustration
+        </div>
+      )}
     </AbsoluteFill>
   );
 };

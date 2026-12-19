@@ -1,7 +1,13 @@
 import { Composition } from 'remotion';
 import { FPS, Short, type ShortProps } from './Short';
 
-const defaults: ShortProps = { hook: 'Preview', duration: 3, words: [{ text: 'Preview', start: 0, end: 1 }] };
+const defaults: ShortProps = {
+  hook: '',
+  duration: 5,
+  narrated: false,
+  words: [],
+  beats: [{ start: 0, end: 5, visual: { camera: 'down_the_line', swing: true, face: 'open', path: 'straight' } }],
+};
 
 export const Root = () => (
   <Composition

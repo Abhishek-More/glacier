@@ -2,7 +2,7 @@
 
 Automated short-form video business: generate niche videos with AI, publish them to YouTube Shorts, Instagram Reels and Facebook Reels, and earn affiliate commission (Amazon first) on products shown in them. TikTok is deferred (see [Scale target and platform limits](#scale-target-and-platform-limits)). One dashboard will manage every account as the number of channels and niches grows.
 
-Status: the [generator](#generator) turns an approved tip plus a hand-written script into a captioned, narrated MP4 (milestone M0, no 3D yet), and the [distributor](#hosting-the-distributor) drafts it in Postiz.
+Status: the [generator](#generator) turns an approved tip plus a hand-written, hand-choreographed script into a narrated, captioned MP4 set in a 3D golf world (milestone M1), and the [distributor](#hosting-the-distributor) drafts it in Postiz.
 
 ## Business model
 
@@ -55,7 +55,7 @@ Finding: these are **not** made with AI video models (Veo, Sora, Kling). They ar
 - **Media storage:** Cloudflare R2 (details in [Media storage](#media-storage-cloudflare-r2)).
 - **Glacier database:** Neon Postgres, free plan, signed up at Neon directly rather than through Vercel. All niche data lives here: niches, channels, tips, products, and video records. Postiz and Temporal keep their own Postgres on Railway (details in [Glacier database](#glacier-database-neon)).
 - **Platforms:** YouTube, Instagram and Facebook. TikTok is deferred.
-- **Voice:** Kokoro-82M, voice `am_michael`, run locally (details below).
+- **Voice:** local Kokoro (Fenrir for golf) by default, or ElevenLabs. [Switch narrators](#voice-text-to-speech) without changing the renderer.
 - **Distribution:** self-host [Postiz](https://github.com/gitroomhq/postiz-app) instead of paying per channel or building a scheduler. Postiz owns account connections, the review calendar, scheduling, publishing and analytics. Use the upstream image, not a fork.
 - **Repo:** pnpm workspaces + Turborepo; `apps/*` and `packages/*`.
 
@@ -64,7 +64,7 @@ Finding: these are **not** made with AI video models (Veo, Sora, Kling). They ar
 ```mermaid
 flowchart TD
     T[Topic picker<br/>vetted mistake and fix library] --> S[Script<br/>structured JSON: hook, beats, CTA, disclosure]
-    S --> V[Voiceover<br/>local TTS]
+    S --> V[Voiceover<br/>Kokoro or ElevenLabs]
     V --> W[Whisper alignment<br/>word timings and transcript check]
     S --> C[Choreography<br/>LLM writes scene directions in a fixed vocabulary]
     C --> X[Validator<br/>bounds, physics, timing]
@@ -134,11 +134,11 @@ This means removal, not just losing monetization. Rules:
 | Distribution | Account connections, calendar, scheduling, publishing, analytics | Self-hosted Postiz on Railway | Deployed; connect social accounts before posting |
 | Media storage | Public HTTPS media for Postiz and the platforms | Cloudflare R2 | Decided |
 | Distributor CLI | Uploads MP4s and creates drafts directly through the Postiz API | Mac (`apps/distributor`) | Ready |
-| Voice | Narration | Kokoro-82M `am_michael`, local | Decided |
+| Voice | Narration | `@glacier/voiceover`: local Kokoro or ElevenLabs | Implemented |
 | Transcript check and word timings | Captions, catching garbled audio | mlx-whisper large-v3-turbo, local | Decided |
 | LLM | Topics, scripts, choreography, checking rendered frames | Claude or OpenAI API with structured output. Local models aren't reliable enough for the strict choreography format | To choose |
-| 3D assets | Golfer model, swing animations, scenery | [Mixamo](https://starterloot.com/guides/is-mixamo-free-for-commercial-use) (free, royalty-free commercial use) plus free CC0 scenery from Kenney, Quaternius and Poly Haven | To do |
-| Renderer | 3D scene to 1080x1920 MP4 | Remotion + React Three Fiber. [Free for individuals and teams of up to 3](https://www.remotion.dev/docs/license/faq) | To do |
+| 3D assets | Golfer, swing and scenery | Mixamo Golf Drive with the Ch44 rig, [Poly Haven's Limpopo Golf Course](https://polyhaven.com/a/limpopo_golf_course) panorama and HDR lighting | [Local setup](#golf-world) |
+| Renderer | 3D scene to 1080x1920 MP4 | Remotion + React Three Fiber (`@remotion/three`). [Free for individuals and teams of up to 3](https://www.remotion.dev/docs/license/faq) | Done |
 | Glacier database | Niche data and video records | Neon Postgres, free plan ([details](#glacier-database-neon)) | Schema and golf seed applied |
 | Generation jobs | Pipeline steps and retries | A launchd timer on the Mac mini; add a queue only when needed | To do |
 | Platform developer apps | Postiz needs our own credentials when self-hosted | Meta app (Facebook and Instagram) and Google Cloud project (YouTube) | In progress |
@@ -176,7 +176,7 @@ Tables, created by numbered SQL migrations in `apps/generator/db/` (`001_schema.
 
 | Table | Holds |
 |---|---|
-| `niches` | Slug, name, voice (`am_michael` for golf), status |
+| `niches` | Slug, name, voice (`am_fenrir` for golf), status |
 | `channels` | Niche, platform, Postiz account ID |
 | `tips` | Niche, mistake, fix, why, source URL, which visuals it needs, status (draft, approved, retired). Only approved tips get generated |
 | `products` | Niche, name, Amazon item number, link, category |
@@ -301,14 +301,18 @@ TikTok is deferred; see [TikTok is deferred](#tiktok-is-deferred). [Postiz's Tik
   - src/
     - cli.ts (`pnpm gen`: tip from Postgres, voice, render, video row)
     - migrate.ts (migration runner, uses `DATABASE_URL_UNPOOLED`)
-    - script.ts (script schema: title, hook, caption, beats; 75 to 150 words, numbers spelled out)
-  - voice/ (uv project: Kokoro with `torch==2.6.0`; `tts.py` writes `voice.wav` and `words.json`)
-  - remotion/ (the `Short` composition: hook title, word-by-word captions, "AI-generated voice" label)
-  - scripts/ (hand-written scripts until the LLM step exists)
+    - script.ts (script schema: title, hook, caption, beats of narration plus visual; 75 to 150 words, numbers spelled out)
+  - remotion/
+    - Short.tsx (the `Short` composition: 3D scene, hook, per-beat label, word-by-word captions, "AI-generated voice · illustration")
+    - golf/visual.ts (the golf vocabulary and ball flight laws, shared with the script schema)
+    - golf/prepare.py (one-time Blender conversion of the swing and course)
+    - golf/Golfer.tsx (rigged golfer and course, sampled by narration time)
+    - golf/Scene.tsx (lighting, moving cameras, ball flight, shot tracer, overhead arrows)
+  - scripts/ (hand-written, hand-choreographed scripts until the LLM step exists)
   - out/ (git-ignored; one folder per video ID)
 :::
 
-Run from `apps/generator`. The repo-root `.env` provides the database URLs; `uv` and `ffmpeg` must be installed.
+Run from `apps/generator` after [preparing the local golf assets](#golf-world). The repo-root `.env` provides the database URLs. Install `ffmpeg` for both providers and `uv` for local narration.
 
 ```sh
 pnpm db:migrate                                              # idempotent
@@ -320,31 +324,75 @@ What `pnpm gen` does:
 
 1. Loads the tip (it must be `approved`, in an `active` niche) and that niche's voice from Postgres, then inserts a `videos` row with status `generating`.
 2. Validates the script and saves it to `out/<video id>/script.json`.
-3. Runs `voice/tts.py` through `uv`. Kokoro narrates at speed 1.1 and returns each word's start and end time, with punctuation attached to the word before it. `ffmpeg` normalizes the audio to -14 LUFS, because Kokoro's raw output averages about -32 dB.
-4. Bundles the Remotion project with the video folder as its public directory, then renders H.264 with `--gl=angle`. The video runs 0.5 seconds past the narration.
-5. Writes `meta.json` (title, caption, video path), marks the row `rendered` (or `failed` with the error), and prints the `pnpm draft` command.
+3. Calls `@glacier/voiceover` for a normalized WAV and word timestamps. Both providers must return the script words in order.
+4. Times each beat from the measured word timestamps: a beat starts at its first word. It fails if the script's word count doesn't match the narrated words.
+5. Bundles the local golf assets and this run's voiceover, then renders H.264 with `--gl=angle`. The video runs 0.5 seconds past the narration.
+6. Writes `meta.json` (title, caption, video path), marks the row `rendered` (or `failed` with the error), and prints the `pnpm draft` command.
 
 Drafting is still manual: run the printed command in `apps/distributor` with Postiz account IDs from `pnpm channels`, then set the row to `drafted` with its Postiz post IDs. Automating this is part of M3.
+
+### Golf world
+
+Once per render machine, download **Golf Drive** from [Mixamo](https://www.mixamo.com/) using the Ch44 character (FBX Binary, With Skin, 30 fps, no keyframe reduction). The driver is calibrated for that rig. Keep the FBX and generated assets private. Only distribute rendered video, not the model or Studio bundle.
+
+From `apps/generator`, with Blender 5 and ImageMagick installed:
+
+```sh
+mkdir -p public/golf
+course=https://dl.polyhaven.org/file/ph-assets/HDRIs
+curl -fsSL "$course/hdr/1k/limpopo_golf_course_1k.hdr" -o public/golf/light.hdr
+curl -fsSL "$course/extra/Tonemapped%20JPG/limpopo_golf_course.jpg" | magick - -resize 5120x2560 -quality 93 out-course.jpg
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 \
+  -P remotion/golf/prepare.py -- "$HOME/Downloads/Golf Drive.fbx" out-course.jpg public/golf/drive.glb
+rm out-course.jpg
+```
+
+`pnpm studio` previews a silent five-second drive. Blender isn't needed for day-to-day renders. The grass and trees are a projected photograph, not separate models, so keep camera moves near the tee.
+
+Each beat's `visual` picks from a fixed vocabulary (`remotion/golf/visual.ts`). The renderer derives everything else, so a script can't show a ball flight that contradicts the physics.
+
+| Field | Values | Effect |
+|---|---|---|
+| `camera` | `down_the_line`, `face_on`, `overhead` | Cut to the preset, then dolly over five seconds. Overhead keeps the face and path arrows in focus |
+| `swing` | `true`, `false` | The golfer swings from the beat's start, with impact at 1.2 seconds. `false` holds the address position |
+| `face` | `open` (+4°), `square`, `closed` (-4°) | Clubface relative to the target |
+| `path` | `out_to_in` (-4°), `straight`, `in_to_out` (+4°) | Club path relative to the target |
+| `label` | text up to 28 characters, tone `bad` (✗, red), `good` (✓, green) or `neutral` | Pill under the hook area |
+
+Ball flight follows the ball flight laws: start direction = 0.85 × face + 0.15 × path, and curve = 8 m per degree of face-to-path (Trackman: 5° curves a tour drive about 44 yards). Carry is 210 m with a 28 m apex at 65% of carry, launched at about 13° (a symmetric parabola climbed too fast and filled the frame near the camera). The flight takes 3.4 seconds. The tracer is a fixed 9-pixel line, like a broadcast tracer. In the overhead view the flying ball and tracer are hidden, and the face (orange) and path (blue) arrows are drawn at 3× their real angle so 4° is visible. The ball is drawn about twice real size so it reads on a phone.
+
+Right-handed golfer, target down -z, ball at the origin. Every swing beat hits a fresh ball.
+
+M1 result (Dec 19, 2026): the slice script in 7 beats (down the line, overhead, three shot shapes with labels, address for "film from behind") rendered a 36-second video in about 18 seconds end to end. Frames checked from every beat: tracer shapes match each beat's face and path (slice, starts-left-curves-right, starts-right-curves-right, straight).
 
 M0 result (Dec 19, 2026): `slice-face-to-path` produced a 36-second video. 109 words were narrated, timed and captioned, the audio measured -16 LUFS integrated, and the full run took about 17 seconds once Remotion's headless Chrome was downloaded (the first run downloads 140 MB). The draft was created on the Facebook account in Postiz, and the MP4 landed in R2 and is publicly readable.
 
 | # | Milestone | Status |
 |---|---|---|
 | M0 | Hand-written script, Kokoro voice, captions on a plain background, posted as a Postiz draft | Done |
-| M1 | Golf world: range, golfer with swing animations (verify Mixamo has golf animations first), ball flight curves, camera angles, labels and arrows; choreography written by hand | Next |
-| M2 | LLM steps: tip to script to choreography, with schema validation, rule checks and retries | |
+| M1 | Golf world: course, rigged golfer, ball flight curves, camera angles, labels and arrows; choreography written by hand | Done |
+| M2 | LLM steps: tip to script to choreography, with schema validation, rule checks and retries | Next |
 | M3 | Whisper check, vision-model frame check, automatic Postiz drafts, batch runs, launchd timer | |
 | M4 | Measure render time and LLM cost per video; harden failure handling | |
 
 ## Voice (text to speech)
 
-Requirements: free or very cheap, runs on the Mac mini, licensed for commercial use, and the word timings must be recoverable for captions.
+Run from the repo root. `pnpm voiceover` accepts a plain text file or a Glacier script JSON and needs no database, 3D assets or video render. Use a separate output directory for each take.
+
+```sh
+pnpm voiceover apps/generator/scripts/slice-face-to-path.json out/local
+VOICE_PROVIDER=elevenlabs pnpm voiceover apps/generator/scripts/slice-face-to-path.json out/eleven
+```
+
+Set `VOICE_PROVIDER=local` (default) or `VOICE_PROVIDER=elevenlabs` in the root `.env` to switch both `pnpm voiceover` and `pnpm gen`. Local uses Fenrir for standalone reads and the niche's voice for videos. ElevenLabs sends only narration to the [speech with timestamps API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps) and consumes credits. Set `ELEVENLABS_API_KEY` in `.env`; optional overrides are `ELEVENLABS_VOICE_ID` (default `JBFqnCBsd6RMkjVDRZzb`, George) and `ELEVENLABS_MODEL_ID` (default `eleven_v4`). Free-plan generations are for noncommercial evaluation only.
+
+`packages/voiceover` writes `voice.wav` (mono, 24 kHz, 16-bit, loudness target -14 LUFS) and `words.json` (`duration` and `words` with `text`, `start`, `end` in seconds). Provider failures stop the run rather than switching voices or retrying a paid request.
 
 | Option | Status |
 |---|---|
 | Ming-3.0-tts-0.5B (MIT) | Tested on an M3 Max. Works after replacing the CUDA-only `torch.autocast(device_type='cuda')` calls in `modeling_bailingmm.py` with the current device. About 0.55x real time (45 seconds of audio takes about 80 seconds). Built-in voices `US_Emma` and `UK_George` and the freeform "energetic golf coach" prompt read the script perfectly; the voice-design prompt garbled words. Run with `--no_text_normalization` (`pynini` is unreliable on macOS) and write numbers as words in scripts |
-| Kokoro-82M (Apache 2.0) | **Chosen model; current voice `am_michael`.** Tested on an M3 Max: 6 to 9x real time (about 4 seconds for 30 seconds of audio). All 7 voices tried (`af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `am_puck`, `bm_george`, `bm_fable`) read the script word for word. The pipeline returns word timestamps itself, so Whisper is only needed as a check. Requires `torch==2.6.0`; the `kokoro` 0.9.4 package breaks on torch 2.16 (missing `torch.jit.script`). Uses `KPipeline(lang_code="a" or "b", device="mps")` at speed 1.1 |
-| ElevenLabs | Fallback if local quality isn't enough. About $0.06 per 45-second voiceover on v4; plans from $6 a month (Starter, the cheapest with a commercial license) |
+| Kokoro-82M (Apache 2.0) | **Chosen model; current voice `am_fenrir`.** Use a question mark to lift the pitch at the end of a question without moving the captions. The pipeline returns word timestamps itself, so Whisper is only needed as a check. Requires `torch==2.6.0` and `kokoro==0.9.4`. Uses `KPipeline(lang_code="a" or "b", device="mps")` at speed 1.1 |
+| ElevenLabs | Optional cloud narration. Uses the original character alignment for captions and the model's own question phrasing. |
 | OpenAI TTS | Rejected. `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` shut down Jan 6, 2027, and ChatGPT Plus doesn't include API usage |
 
 Whatever the voice model, run Whisper (`mlx-whisper`, large-v3-turbo) on the generated audio. It produces word timings for captions and catches garbled output, which triggers a regeneration.
@@ -353,8 +401,7 @@ Whatever the voice model, run Whisper (`mlx-whisper`, large-v3-turbo) on the gen
 
 - Set up the nightly `pg_dump` of the Neon database to R2.
 - Buy a domain and move Postiz (`postiz.<domain>`) and R2 (`media.<domain>`) onto it before connecting many accounts.
-- Whether later channels get their own Kokoro voice (golf uses `am_michael` for now).
-- Golf world details: camera angle, art style (low-poly vs realistic), which golfer animations are needed.
+- Whether later channels get their own Kokoro voice (golf uses `am_fenrir` for now).
 - Where the product catalog comes from, and the rules for using product images.
 - Verify public Reel placement, disclosures and native affiliate tagging on the connected accounts. Native Amazon links on Instagram and Facebook, and YouTube Shopping tags, may only be addable in each platform's own app, which would make them a manual step per post.
 - How to get native Amazon links on more than one Facebook Page, given the one-Page-per-Amazon-account limit.
