@@ -1,0 +1,11 @@
+{
+  "name": "@glacier/distributor",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "channels": "node --env-file=.env cli.mjs channels",
+    "draft": "node --env-file=.env cli.mjs draft",
+    "lint": "node --check cli.mjs"
+  }
+}

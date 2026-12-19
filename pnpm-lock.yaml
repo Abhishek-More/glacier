@@ -12,6 +12,8 @@ importers:
         specifier: ^2.11.17
         version: 2.11.17
 
+  apps/distributor: {}
+
 packages:
 
   '@turbo/darwin-64@2.11.17':
