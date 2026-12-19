@@ -2,7 +2,7 @@
 
 Automated short-form video business: generate niche videos with AI, publish them to YouTube Shorts, Instagram Reels and Facebook Reels, and earn affiliate commission (Amazon first) on products shown in them. TikTok is deferred (see [Scale target and platform limits](#scale-target-and-platform-limits)). One dashboard will manage every account as the number of channels and niches grows.
 
-Status: the [distributor](#hosting-the-distributor) accepts finished MP4s. Video generation is still in planning.
+Status: the [generator](#generator) turns an approved tip plus a hand-written script into a captioned, narrated MP4 (milestone M0, no 3D yet), and the [distributor](#hosting-the-distributor) drafts it in Postiz.
 
 ## Business model
 
@@ -139,7 +139,7 @@ This means removal, not just losing monetization. Rules:
 | LLM | Topics, scripts, choreography, checking rendered frames | Claude or OpenAI API with structured output. Local models aren't reliable enough for the strict choreography format | To choose |
 | 3D assets | Golfer model, swing animations, scenery | [Mixamo](https://starterloot.com/guides/is-mixamo-free-for-commercial-use) (free, royalty-free commercial use) plus free CC0 scenery from Kenney, Quaternius and Poly Haven | To do |
 | Renderer | 3D scene to 1080x1920 MP4 | Remotion + React Three Fiber. [Free for individuals and teams of up to 3](https://www.remotion.dev/docs/license/faq) | To do |
-| Glacier database | Niche data and video records | Neon Postgres, free plan ([details](#glacier-database-neon)) | Created; schema not yet written |
+| Glacier database | Niche data and video records | Neon Postgres, free plan ([details](#glacier-database-neon)) | Schema and golf seed applied |
 | Generation jobs | Pipeline steps and retries | A launchd timer on the Mac mini; add a queue only when needed | To do |
 | Platform developer apps | Postiz needs our own credentials when self-hosted | Meta app (Facebook and Instagram) and Google Cloud project (YouTube) | In progress |
 | Affiliate | Commission | Amazon Associates (one tracking ID per brand), plus the Amazon Influencer Program, which Instagram and Facebook require for native product links | To do |
@@ -172,7 +172,7 @@ Rules that follow from those limits:
 - **Back up nightly.** Neon's 6-hour restore window is too short to be the only copy of the tip library. Run a nightly `pg_dump` (using `DATABASE_URL_UNPOOLED`) from the Mac mini to R2. Not set up yet.
 - **Keep Postiz off Neon.** Temporal queries its database every few seconds, so Postiz's database would never sleep. On the free plan the hours would run out around day 16 of each month, stopping publishing. On the paid plan it would cost about $20 a month, against about $2 on Railway.
 
-Planned tables, created by numbered SQL migrations in `apps/generator/db/`:
+Tables, created by numbered SQL migrations in `apps/generator/db/` (`001_schema.sql`, plus `002_golf.sql` seeding the golf niche and its first tip). Applied migrations are recorded in `schema_migrations`:
 
 | Table | Holds |
 |---|---|
@@ -290,6 +290,51 @@ pnpm draft /absolute/path/golf.mp4 "Fix your slice" "Check your grip before chan
 The CLI adds affiliate and AI voice disclosures to the caption. Check the video itself, product links, native labels, audience and visibility in Postiz before scheduling. Native affiliate tags may require the platform's own tools. Nothing is published by the CLI. Check the calendar and each post's status before rerunning a failed batch, since rerunning can create duplicates.
 
 TikTok is deferred; see [TikTok is deferred](#tiktok-is-deferred). [Postiz's TikTok provider](https://docs.postiz.com/self-host/providers/tiktok) requires separate credentials, a verified media domain and approval, and self-hosting does not grant Direct Post access.
+
+## Generator
+
+`apps/generator` (`@glacier/generator`) turns an approved tip into a 1080x1920 MP4 on the Mac mini.
+
+:::tree
+- apps/generator/
+  - db/ (numbered SQL migrations, applied in order by `pnpm db:migrate`)
+  - src/
+    - cli.ts (`pnpm gen`: tip from Postgres, voice, render, video row)
+    - migrate.ts (migration runner, uses `DATABASE_URL_UNPOOLED`)
+    - script.ts (script schema: title, hook, caption, beats; 75 to 150 words, numbers spelled out)
+  - voice/ (uv project: Kokoro with `torch==2.6.0`; `tts.py` writes `voice.wav` and `words.json`)
+  - remotion/ (the `Short` composition: hook title, word-by-word captions, "AI-generated voice" label)
+  - scripts/ (hand-written scripts until the LLM step exists)
+  - out/ (git-ignored; one folder per video ID)
+:::
+
+Run from `apps/generator`. The repo-root `.env` provides the database URLs; `uv` and `ffmpeg` must be installed.
+
+```sh
+pnpm db:migrate                                              # idempotent
+pnpm gen slice-face-to-path scripts/slice-face-to-path.json  # prints the MP4 path and a pnpm draft command
+pnpm studio                                                  # preview the composition in Remotion Studio
+```
+
+What `pnpm gen` does:
+
+1. Loads the tip (it must be `approved`, in an `active` niche) and that niche's voice from Postgres, then inserts a `videos` row with status `generating`.
+2. Validates the script and saves it to `out/<video id>/script.json`.
+3. Runs `voice/tts.py` through `uv`. Kokoro narrates at speed 1.1 and returns each word's start and end time, with punctuation attached to the word before it. `ffmpeg` normalizes the audio to -14 LUFS, because Kokoro's raw output averages about -32 dB.
+4. Bundles the Remotion project with the video folder as its public directory, then renders H.264 with `--gl=angle`. The video runs 0.5 seconds past the narration.
+5. Writes `meta.json` (title, caption, video path), marks the row `rendered` (or `failed` with the error), and prints the `pnpm draft` command.
+
+Drafting is still manual: run the printed command in `apps/distributor` with Postiz account IDs from `pnpm channels`, then set the row to `drafted` with its Postiz post IDs. Automating this is part of M3.
+
+M0 result (Dec 19, 2026): `slice-face-to-path` produced a 36-second video. 109 words were narrated, timed and captioned, the audio measured -16 LUFS integrated, and the full run took about 17 seconds once Remotion's headless Chrome was downloaded (the first run downloads 140 MB). The draft was created on the Facebook account in Postiz, and the MP4 landed in R2 and is publicly readable.
+
+| # | Milestone | Status |
+|---|---|---|
+| M0 | Hand-written script, Kokoro voice, captions on a plain background, posted as a Postiz draft | Done |
+| M1 | Golf world: range, golfer with swing animations (verify Mixamo has golf animations first), ball flight curves, camera angles, labels and arrows; choreography written by hand | Next |
+| M2 | LLM steps: tip to script to choreography, with schema validation, rule checks and retries | |
+| M3 | Whisper check, vision-model frame check, automatic Postiz drafts, batch runs, launchd timer | |
+| M4 | Measure render time and LLM cost per video; harden failure handling | |
 
 ## Voice (text to speech)
 

@@ -1,0 +1,13 @@
+{
+  "title": "Why your golf ball slices (it's not just your swing)",
+  "hook": "Why your ball slices",
+  "caption": "A slice comes from the gap between your clubface and your swing path. Read the start direction to know which one to fix. Source: Trackman.",
+  "beats": [
+    { "narration": "Your slice isn't coming from your swing path alone. It's the gap between your clubface and that path." },
+    { "narration": "At impact, the ball curves toward where the face points, and away from where the club is traveling." },
+    { "narration": "Trackman measured it. A tour driver with the face just five degrees open to the path curves about forty-four yards. That's the whole fairway, gone." },
+    { "narration": "So don't rebuild your swing. Film one shot from behind and watch where the ball starts." },
+    { "narration": "Starts left and curves right? Your path is cutting across the ball. Starts right and keeps curving right? Your face is open. Close it first." },
+    { "narration": "Fix the gap, and the slice disappears." }
+  ]
+}
