@@ -3,9 +3,15 @@
   "private": true,
   "type": "module",
   "engines": { "node": "24.x" },
+  "exports": {
+    ".": { "types": "./index.d.mts", "default": "./postiz.mjs" }
+  },
   "scripts": {
     "channels": "node --env-file=.env cli.mjs channels",
     "draft": "node --env-file=.env cli.mjs draft",
-    "lint": "node --check cli.mjs"
+    "lint": "node --check cli.mjs && node --check postiz.mjs"
+  },
+  "dependencies": {
+    "postgres": "^4.3.0"
   }
 }

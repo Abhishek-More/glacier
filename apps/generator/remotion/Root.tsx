@@ -2,11 +2,11 @@ import { Composition } from 'remotion';
 import { FPS, Short, type ShortProps } from './Short';
 
 const defaults: ShortProps = {
-  hook: '',
+  hook: 'Chalk all over your backpack?',
   duration: 5,
   narrated: false,
   words: [],
-  beats: [{ start: 0, end: 5, visual: { camera: 'down_the_line', swing: true, face: 'open', path: 'straight' } }],
+  beats: [{ start: 0, end: 5, visual: { camera: 'cord_lock' } }],
 };
 
 export const Root = () => (

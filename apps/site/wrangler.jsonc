@@ -1,0 +1,7 @@
+{
+  "name": "glacier-socials",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": false,
+  "routes": [{ "pattern": "glaciersocials.com", "custom_domain": true }],
+  "assets": { "directory": "./public", "html_handling": "drop-trailing-slash" }
+}

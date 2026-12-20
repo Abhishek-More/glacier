@@ -1,11 +1,14 @@
 import { ThreeCanvas } from '@remotion/three';
 import { AbsoluteFill, Html5Audio, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { FACE_COLOR, GolfScene, PATH_COLOR } from './golf/Scene';
-import type { TimedBeat, Tone } from './golf/visual';
+import type { Tone } from './golf/visual';
+import type { Script } from '../src/script';
+import { ChalkBagScene } from './ChalkBagScene';
 
 export const FPS = 30;
 
 export type Word = { text: string; start: number; end: number };
+type TimedBeat = { start: number; end: number; visual: Script['beats'][number]['visual'] };
 export type ShortProps = { hook: string; duration: number; words: Word[]; beats: TimedBeat[]; narrated: boolean };
 
 const MAX_WORDS_PER_LINE = 3;
@@ -37,13 +40,15 @@ export const Short = ({ hook, words, beats, narrated }: ShortProps) => {
   const lines = toLines(words);
   const line = lines[lines.findLastIndex(candidate => candidate[0].start <= time)] ?? [];
   const beatIndex = Math.max(beats.findLastIndex(beat => beat.start <= time), 0);
-  const { visual, start } = beats[beatIndex];
+  const { visual, start, end } = beats[beatIndex];
 
   return (
     <AbsoluteFill style={{ fontFamily: 'Helvetica Neue, Arial, sans-serif' }}>
       {narrated && <Html5Audio src={staticFile('voice.wav')} />}
       <ThreeCanvas width={width} height={height} shadows camera={{ fov: 50, near: 0.05, far: 2000 }}>
-        <GolfScene visual={visual} beatTime={time - start} />
+        {'swing' in visual
+          ? <GolfScene visual={visual} beatTime={time - start} />
+          : <ChalkBagScene shot={visual.camera} progress={(time - start) / (end - start)} />}
       </ThreeCanvas>
       <div style={{ position: 'absolute', top: 220, width: '100%', padding: '0 70px', boxSizing: 'border-box', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 28 }}>
         {beatIndex === 0 && (
@@ -64,11 +69,13 @@ export const Short = ({ hook, words, beats, narrated }: ShortProps) => {
           <span key={word.start} style={{ color: time >= word.start && time < word.end ? '#ffe14d' : 'white' }}>{word.text} </span>
         ))}
       </div>
-      {narrated && (
-        <div style={{ position: 'absolute', bottom: 48, width: '100%', textAlign: 'center', color: 'rgba(255,255,255,0.85)', fontSize: 34, textShadow: '0 2px 8px rgba(0,0,0,0.6)' }}>
-          AI-generated voice · illustration
+      {/* Above the hook, clear of the platforms' bottom overlays. Shown for the whole video. */}
+      <div style={{ position: 'absolute', top: 96, width: '100%', display: 'flex', justifyContent: 'center' }}>
+        <div style={{ padding: '10px 28px', borderRadius: 24, background: 'rgba(0,0,0,0.6)', color: 'white', fontSize: 32, fontWeight: 600, lineHeight: 1.3, textAlign: 'center' }}>
+          <div>Ad · I earn from qualifying purchases</div>
+          {narrated && <div>AI-generated voice · illustration</div>}
         </div>
-      )}
+      </div>
     </AbsoluteFill>
   );
 };

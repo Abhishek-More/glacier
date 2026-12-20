@@ -1,0 +1,185 @@
+import 'server-only';
+import { cacheLife, cacheTag, updateTag } from 'next/cache';
+
+export type Channel = {
+  id: string;
+  name: string;
+  identifier: string;
+  picture: string;
+  disabled: boolean;
+  profile: string;
+  reconnectSuggested?: boolean;
+};
+export type Post = {
+  id: string;
+  content: string;
+  publishDate: string;
+  releaseURL: string | null;
+  state: 'QUEUE' | 'PUBLISHED' | 'ERROR' | 'DRAFT';
+  error: string | null;
+  group?: string;
+  /** Pinned v2.30.0 returns the stored JSON string; the published docs show an object. */
+  settings?: string | Record<string, unknown>;
+  releaseId?: string | null;
+  integration: { id: string; providerIdentifier: string; name: string; picture: string };
+};
+export type Metric = {
+  label: string;
+  data: { total: string; date: string }[];
+  total?: string;
+  aggregation?: 'sum' | 'average' | 'latest';
+  average?: boolean;
+  ratio?: boolean;
+  notDaily?: boolean;
+  percentageChange?: number;
+};
+
+/** A request Postiz answered with a failure status. Only known pre-submit validation rejections (4xx) are safe to treat
+ * as not applied; a 5xx may have partially applied. Network errors and timeouts reject with a plain Error instead:
+ * their outcome is unknown too. */
+export class PostizError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = 'PostizError';
+  }
+}
+
+/** Calls the Postiz public API. `path` is relative to /api/public/v1 without a leading slash; pass JSON bodies as
+ * JSON.stringify(...) strings or uploads as FormData. Resolves undefined for empty bodies and text for non-JSON. */
+export async function postiz<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const { POSTIZ_URL, POSTIZ_API_KEY } = process.env;
+  if (!POSTIZ_URL || !POSTIZ_API_KEY) throw new Error('Set POSTIZ_URL and POSTIZ_API_KEY');
+  const base = new URL(POSTIZ_URL);
+  const local = base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+  if (!local && base.protocol !== 'https:') throw new Error('POSTIZ_URL must be an HTTPS origin');
+  const name = `Postiz ${init.method ?? 'GET'} ${path.split('?')[0]}`;
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', POSTIZ_API_KEY);
+  headers.set('Accept', 'application/json');
+  // FormData sets its own multipart boundary and streams must pass theirs explicitly, so only strings default to JSON.
+  if (typeof init.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const stream = init.body instanceof ReadableStream;
+  if (stream && !headers.has('Content-Type')) throw new Error(`${name}: streamed bodies need an explicit Content-Type`);
+  let response: Response;
+  try {
+    // Never cached here: cached reads go through the 'use cache: remote' wrappers below, which own the cache policy.
+    response = await fetch(`${base.origin}/api/public/v1/${path}`, {
+      ...init, headers, redirect: 'error', cache: 'no-store',
+      ...(stream && { duplex: 'half' }),
+      signal: init.signal ?? AbortSignal.timeout(stream || init.body instanceof FormData ? 120_000 : 15_000),
+    } as RequestInit);
+  } catch (cause) {
+    throw new Error(`${name} did not respond`, { cause });
+  }
+  const text = await response.text();
+  let body: unknown = text;
+  try {
+    if (text) body = JSON.parse(text);
+  } catch {}
+  if (!response.ok) {
+    // Nest errors carry { message: string | string[] }; only client errors are worth showing.
+    const detail = response.status < 500 && typeof body === 'object' && body ? (body as { message?: unknown }).message : null;
+    const message = [detail].flat().filter(m => typeof m === 'string').join('; ').slice(0, 300);
+    throw new PostizError(response.status, `${name} failed (${response.status})${message ? `: ${message}` : ''}`);
+  }
+  return (text ? body : undefined) as T;
+}
+
+const CHANNELS = 'postiz-channels';
+const POSTS = 'postiz-posts';
+
+/** Expires cached channels and posts so the action's re-render reads Postiz again. Server actions only. */
+export function invalidatePostiz() {
+  updateTag(CHANNELS);
+  updateTag(POSTS);
+}
+
+// Postiz allows 30 API requests an hour by default, shared with the distributor, so every read is cached remotely,
+// failures are never cached, and writes bypass the cache. Budget: integrations and posts 4/h each, analytics 1/h per
+// channel, plus one uncached read per action that needs fresh state.
+// ponytail: per-channel analytics outgrows the budget past ~15 channels; raise API_LIMIT on the Postiz service then.
+const QUARTER_HOUR = { stale: 60, revalidate: 900, expire: 7 * 86_400 };
+
+export async function channels() {
+  'use cache: remote';
+  cacheLife(QUARTER_HOUR);
+  cacheTag(CHANNELS);
+  return { at: Date.now(), data: await freshChannels() };
+}
+
+/** Uncached; spends one request of the hourly budget. */
+export const freshChannels = () => postiz<Channel[]>('integrations');
+
+/** Uncached; spends one request of the hourly budget. */
+export async function freshPosts(start: Date, end: Date) {
+  const query = new URLSearchParams({ startDate: start.toISOString(), endDate: end.toISOString() });
+  return (await postiz<{ posts: Post[] }>(`posts?${query}`)).posts;
+}
+
+/** Posts from 30 days before to 30 days after the given UTC day (YYYY-MM-DD). */
+export async function posts(day: string) {
+  'use cache: remote';
+  cacheLife(QUARTER_HOUR);
+  cacheTag(POSTS);
+  const offset = (days: number) => new Date(Date.parse(day) + days * 86_400_000);
+  return { at: Date.now(), data: await freshPosts(offset(-30), offset(31)) };
+}
+
+export async function channelAnalytics(id: string) {
+  'use cache: remote';
+  cacheLife({ stale: 300, revalidate: 3600, expire: 7 * 86_400 });
+  return postiz<Metric[]>(`analytics/${encodeURIComponent(id)}?date=30`);
+}
+
+export async function postAnalytics(id: string) {
+  'use cache: remote';
+  cacheLife({ stale: 300, revalidate: 6 * 3600, expire: 7 * 86_400 });
+  return postiz<Metric[]>(`analytics/post/${encodeURIComponent(id)}?date=30`);
+}
+
+/** Postiz being down degrades a panel instead of failing the page. */
+export async function settle<T>(promise: Promise<T>) {
+  try {
+    return await promise;
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}
+
+export const VIEWS = [/^views$/i, /video views|plays/i, /views/i, /impressions/i];
+export const FOLLOWERS = [/followers|subscribers/i];
+export const LIKES = [/likes|reactions/i];
+export const COMMENTS = [/comments/i];
+
+export function find(metrics: Metric[] | null | undefined, patterns: RegExp[]) {
+  for (const pattern of patterns) {
+    const metric = metrics?.find(m => pattern.test(m.label));
+    if (metric) return metric;
+  }
+}
+
+/** A metric's value over the whole period. */
+export function value(metric: Metric | undefined) {
+  if (!metric) return null;
+  if (metric.total != null) return Number(metric.total);
+  const values = metric.data.map(d => Number(d.total));
+  if (!values.length) return null;
+  if (metric.aggregation === 'latest') return values.at(-1)!;
+  const sum = values.reduce((a, b) => a + b, 0);
+  return metric.aggregation === 'average' || metric.average ? sum / values.length : sum;
+}
+
+export const total = (values: (number | null)[]) =>
+  values.some(v => v != null) ? values.reduce<number>((a, b) => a + (b ?? 0), 0) : null;
+
+/** Caption text without the disclosure line the distributor prepends. */
+export const excerpt = (content: string) =>
+  content.replace(/<[^>]+>/g, ' ').replace(/^\s*I earn commissions[^\n]*?AI-generated voice\.\s*/i, '').replace(/\s+/g, ' ').trim();
+
+export const POST_STATE = {
+  DRAFT: ['Draft', 'neutral'],
+  QUEUE: ['Scheduled', 'accent'],
+  PUBLISHED: ['Published', 'success'],
+  ERROR: ['Failed', 'danger'],
+} as const;

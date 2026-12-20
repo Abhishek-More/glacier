@@ -1,0 +1,24 @@
+{
+  "name": "@glacier/pipeline",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env --env-file-if-exists=../distributor/.env index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@glacier/claude": "workspace:*",
+    "@glacier/distributor": "workspace:*",
+    "@glacier/generator": "workspace:*",
+    "@glacier/quality-checks": "workspace:*",
+    "@glacier/scriptwriter": "workspace:*",
+    "postgres": "^4.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

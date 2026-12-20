@@ -2,12 +2,18 @@
   "name": "@glacier/generator",
   "private": true,
   "type": "module",
+  "exports": {
+    "./direct": "./src/direct.ts",
+    "./render": "./src/render.ts",
+    "./script": "./src/script.ts"
+  },
   "engines": {
     "node": "24.x"
   },
   "scripts": {
     "db:migrate": "node --env-file=../../.env src/migrate.ts",
     "gen": "node --env-file=../../.env src/cli.ts",
+    "heartbeat": "node --env-file=../../.env src/heartbeat.ts",
     "studio": "remotion studio remotion/index.ts",
     "typecheck": "tsc --noEmit"
   },

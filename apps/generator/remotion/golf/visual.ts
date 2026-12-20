@@ -19,8 +19,6 @@ export type Visual = {
   label?: { text: string; tone: Tone };
 };
 
-export type TimedBeat = { start: number; end: number; visual: Visual };
-
 const FACE_DEGREES: Record<Face, number> = { open: 4, square: 0, closed: -4 };
 const PATH_DEGREES: Record<Path, number> = { out_to_in: -4, straight: 0, in_to_out: 4 };
 

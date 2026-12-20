@@ -2,14 +2,14 @@
 
 Automated short-form video business: generate niche videos with AI, publish them to YouTube Shorts, Instagram Reels and Facebook Reels, and earn affiliate commission (Amazon first) on products shown in them. TikTok is deferred (see [Scale target and platform limits](#scale-target-and-platform-limits)). One dashboard will manage every account as the number of channels and niches grows.
 
-Status: the [generator](#generator) turns an approved tip plus a hand-written, hand-choreographed script into a narrated, captioned MP4 set in a 3D golf world (milestone M1), and the [distributor](#hosting-the-distributor) drafts it in Postiz.
+Status: **bouldering** is the launch niche. The [automated pipeline](#automated-pipeline) runs on the Mac mini every 15 minutes: for each publish time a niche opts into, it picks a fresh approved tip, writes the narration with Claude, has GPT-6.3 Astra pick the renderer's shots, narrates and renders it, checks the MP4, and schedules it in Postiz on the brand's automated accounts (or saves drafts for approval). The [dashboard](#dashboard) connects accounts, sets each brand's schedule and captions, composes manual posts and manages the Postiz calendar. The [generator](#generator) still renders hand-written scripts, and the [distributor](#hosting-the-distributor) can still draft them in Postiz from the command line.
 
 ## Business model
 
 - One brand per niche, cross-posted to YouTube, Instagram and Facebook.
 - End goal: 20 to 30 brands, each posting 3 times a day. Every brand targets a different niche, and every video is unique.
 - Each video recommends a product. Money comes from affiliate links, not ad revenue.
-- First niche: **golf**. Pickleball was researched first and is a candidate for a later channel.
+- First audience: indoor climbers and boulderers. Start with practical tips that naturally feature gear like chalk bags, brushes and chalk balls. Golf is paused, not deleted.
 - Market: US.
 
 ### Affiliate links per platform
@@ -50,41 +50,41 @@ Finding: these are **not** made with AI video models (Veo, Sora, Kling). They ar
 
 - **Visual style:** 3D, rendered by software. The camera angle and look are fixed per channel.
 - **Length:** 30 to 60 seconds, which is about 75 to 150 words of narration.
+- **Narration:** second person across all niches. Address the viewer as “you” in the opening beat and throughout the story, not just in the caption.
 - **Fully AI-generated:** no filming, and no human voice.
-- **Hosting:** the Mac mini generates videos and submits drafts directly to Postiz on Railway. Staying on Railway for now (about $29 a month) even though Hetzner would cost about $6.40; see [Hosting cost and moving later](#hosting-cost-and-moving-later).
+- **Hosting:** the Mac mini generates videos and schedules them directly in Postiz on Railway. Staying on Railway for now (about $29 a month) even though Hetzner would cost about $6.40; see [Hosting cost and moving later](#hosting-cost-and-moving-later).
 - **Media storage:** Cloudflare R2 (details in [Media storage](#media-storage-cloudflare-r2)).
 - **Glacier database:** Neon Postgres, free plan, signed up at Neon directly rather than through Vercel. All niche data lives here: niches, channels, tips, products, and video records. Postiz and Temporal keep their own Postgres on Railway (details in [Glacier database](#glacier-database-neon)).
 - **Platforms:** YouTube, Instagram and Facebook. TikTok is deferred.
-- **Voice:** local Kokoro (Fenrir for golf) by default, or ElevenLabs. [Switch narrators](#voice-text-to-speech) without changing the renderer.
-- **Distribution:** self-host [Postiz](https://github.com/gitroomhq/postiz-app) instead of paying per channel or building a scheduler. Postiz owns account connections, the review calendar, scheduling, publishing and analytics. Use the upstream image, not a fork.
+- **Voice:** ElevenLabs George for previews, local Kokoro Fenrir without cloud credentials. [Switch narrators](#voice-text-to-speech) without changing the renderer. Regenerate free-plan previews on a commercially licensed plan before monetizing.
+- **Distribution:** self-host [Postiz](https://github.com/gitroomhq/postiz-app) instead of paying per channel or building a scheduler. Postiz stores account connections and posts, publishes them and collects analytics. Day-to-day work happens in the Glacier dashboard through Postiz's public API. Use the upstream image, not a fork.
 - **Repo:** pnpm workspaces + Turborepo; `apps/*` and `packages/*`.
 
-## Planned pipeline
+## Pipeline
 
 ```mermaid
 flowchart TD
-    T[Topic picker<br/>vetted mistake and fix library] --> S[Script<br/>structured JSON: hook, beats, CTA, disclosure]
-    S --> V[Voiceover<br/>Kokoro or ElevenLabs]
-    V --> W[Whisper alignment<br/>word timings and transcript check]
-    S --> C[Choreography<br/>LLM writes scene directions in a fixed vocabulary]
-    C --> X[Validator<br/>bounds, physics, timing]
-    X -->|invalid| C
-    W --> R[Render<br/>Remotion + React Three Fiber, 1080x1920]
-    X --> R
-    P[Product catalog<br/>products mapped to topics] --> R
-    R --> Q[Automated quality check<br/>vision model on sampled frames]
-    Q --> D[Glacier distributor on Mac]
-    D -->|Upload once| M[Postiz on Railway stores media in Cloudflare R2]
-    M -->|Draft per account| H[Human review and scheduling in Postiz]
-    H --> U[Postiz publishes to connected accounts]
+    L[launchd timer on the Mac mini<br/>pnpm pipeline every 15 minutes] --> O[Slot picker<br/>niche publish times 5 to 60 minutes ahead, UTC]
+    O --> T[Topic picker<br/>one fresh approved tip per slot]
+    T --> S[Scriptwriter<br/>Claude: hook, beat narration, caption; near-duplicate check]
+    S --> G[Director<br/>GPT-6.3 Astra via codex exec: shots and optional labels for the renderer]
+    G --> V[Voiceover<br/>Kokoro or ElevenLabs, word timings from the provider]
+    V --> R[Render<br/>Remotion + React Three Fiber, 1080x1920]
+    P[Product catalog<br/>products mapped to tips] --> S
+    R --> Q[Quality checks<br/>ffprobe and FFmpeg, Claude vision on sampled frames]
+    Q --> D[Distributor<br/>upload once, schedule per account]
+    D -->|Upload| M[Postiz on Railway stores media in Cloudflare R2]
+    M -->|Scheduled post per account| U[Postiz publishes at the slot time]
     U --> A[Analytics + affiliate reports]
     A --> T
 ```
 
+Every stage is recorded on the video's row in Neon, so the dashboard shows it live and an interrupted job resumes where it stopped. Blender scenes, golf and TikTok are not part of the automated pipeline.
+
 Design principles:
 
-- **The script is the contract between stages.** It's structured data: beats of `{ narration, onScreenText, visual, seconds }`. Every stage reads it, so any stage can be swapped or rerun on its own.
-- **One reusable 3D "world" per niche.** The golf world is a range, a tee box, a golfer model with swing animations, club and ball paths, and overlays (titles, ✗/✓ labels, arrows, captions, product card). The LLM only outputs choreography in that world's vocabulary, never free-form visuals. A new niche means building a new world; the pipeline stays the same.
+- **The script is the contract between stages.** It's structured data: beats of `{ narration, visual }`; timing comes from the voice's word timestamps. Every stage reads it, so any stage can be swapped or rerun on its own.
+- **One reusable 3D world per niche.** The director picks shots from the niche's vocabulary as data, never code. The bouldering scene demonstrates chalk bag mechanics in a climbing gym. Narration, captions and rendering are shared with the earlier golf world.
 - **Formats are templates in code.** A video is a template plus data, so improving a template means re-rendering.
 - **Every step is saved and can be redone individually.**
 - **Accuracy matters.** Tips come from a vetted library, not whatever the LLM invents.
@@ -101,8 +101,8 @@ Target: 25 brands × 3 platforms × 3 videos a day. That's 75 unique videos and 
 | YouTube uploads | [100 a day per Google Cloud project](https://developers.google.com/youtube/data/determine_quota_cost?hl=en), across all channels | Yes at 25 brands (75 a day). At 30 brands (90 a day) it's tight: add a second project or request a quota increase. Since [Nov 2, 2026](https://developers.google.com/youtube/data/revision_history?hl=en), uploads from unaudited projects are no longer forced private |
 | Instagram | 50 to 100 API posts a day per account ([limits](https://pubnio.com/docs/providers/instagram/limits)) | Yes |
 | Voice (Kokoro) | About 5 seconds per voiceover | Yes, about 6 minutes a day |
-| 3D rendering (Remotion) | Not measured yet. Estimated 1 to 3 minutes per video | Probably, on one Mac mini. Measure once the golf world exists |
-| LLM | Roughly estimated at $0.05 to $0.20 per video (not measured) | About $110 to $450 a month at full scale |
+| 3D rendering (Remotion) | Not measured on the Mac mini | Time a batch of bouldering videos on the target machine |
+| LLM (Claude Code scripts and vision checks, Codex director) | Subscription usage limits per seat, not per-request pricing. Usage per video not measured | Unknown: measure Claude and Codex usage per video against the plans' limits before scaling up |
 | Cloudflare R2 | No download fees | Yes, about $0.50 a month at full scale (see below) |
 | Human review | 75 videos a day | **No.** Automated checks must decide, with the owner spot-checking a sample and reviewing only flagged videos |
 
@@ -133,14 +133,16 @@ This means removal, not just losing monetization. Rules:
 |---|---|---|---|
 | Distribution | Account connections, calendar, scheduling, publishing, analytics | Self-hosted Postiz on Railway | Deployed; connect social accounts before posting |
 | Media storage | Public HTTPS media for Postiz and the platforms | Cloudflare R2 | Decided |
-| Distributor CLI | Uploads MP4s and creates drafts directly through the Postiz API | Mac (`apps/distributor`) | Ready |
+| Distributor | Uploads MP4s once and schedules (automated) or drafts (manual) posts through the Postiz API | Mac (`apps/distributor`) | Implemented |
+| Dashboard | Public monitoring; password-protected account connections, brand automation, composing and calendar changes | Next.js on Vercel (`apps/dashboard`) | Implemented |
 | Voice | Narration | `@glacier/voiceover`: local Kokoro or ElevenLabs | Implemented |
-| Transcript check and word timings | Captions, catching garbled audio | mlx-whisper large-v3-turbo, local | Decided |
-| LLM | Topics, scripts, choreography, checking rendered frames | Claude or OpenAI API with structured output. Local models aren't reliable enough for the strict choreography format | To choose |
-| 3D assets | Golfer, swing and scenery | Mixamo Golf Drive with the Ch44 rig, [Poly Haven's Limpopo Golf Course](https://polyhaven.com/a/limpopo_golf_course) panorama and HDR lighting | [Local setup](#golf-world) |
+| Word timings | Captions | Returned by the voice provider; the generator fails if the narrated words don't match the script. Whisper isn't required | Implemented |
+| LLM | Narration, captions and checking rendered frames | Claude Code (`claude -p`, Sonnet) with a JSON schema, on the local Claude subscription login (no API key) | Implemented; usage per video not measured |
+| Video director | Shot directions the Remotion renderer reads, never code | GPT-6.3 Astra, pinned, through the local `codex exec` (Codex CLI login, no API key) | Implemented |
+| 3D assets | Bouldering gym and gear | Procedural Three.js models | No downloads for bouldering |
 | Renderer | 3D scene to 1080x1920 MP4 | Remotion + React Three Fiber (`@remotion/three`). [Free for individuals and teams of up to 3](https://www.remotion.dev/docs/license/faq) | Done |
-| Glacier database | Niche data and video records | Neon Postgres, free plan ([details](#glacier-database-neon)) | Schema and golf seed applied |
-| Generation jobs | Pipeline steps and retries | A launchd timer on the Mac mini; add a queue only when needed | To do |
+| Glacier database | Niche data and video records | Neon Postgres, free plan ([details](#glacier-database-neon)) | Bouldering tip and gear catalog |
+| Generation jobs | Pipeline steps and retries | `apps/pipeline` on a launchd timer on the Mac mini, with a Postgres advisory lock; add a queue only when needed | Implemented |
 | Platform developer apps | Postiz needs our own credentials when self-hosted | Meta app (Facebook and Instagram) and Google Cloud project (YouTube) | In progress |
 | Affiliate | Commission | Amazon Associates (one tracking ID per brand), plus the Amazon Influencer Program, which Instagram and Facebook require for native product links | To do |
 | Remote access and alerts | Reaching the Mac mini, and hearing when jobs fail | Tailscale, plus ntfy or Healthchecks.io | To do |
@@ -168,20 +170,27 @@ If the compute hours run out, Neon pauses the project until the next month; no d
 
 Rules that follow from those limits:
 
-- **Query in bursts.** The generator's batch runs fit easily. Never poll the database continuously: anything that keeps it awake 24/7 uses about 182 compute-hours a month at the smallest size, which exceeds the free plan. A future dashboard must cache or query on demand.
+- **Query in bursts.** The generator's batch runs fit easily. Never poll the database continuously: anything that keeps it awake 24/7 uses about 182 compute-hours a month at the smallest size, which exceeds the free plan. The dashboard queries only while a page is open (every 30 seconds, every 3 while a video is generating).
 - **Back up nightly.** Neon's 6-hour restore window is too short to be the only copy of the tip library. Run a nightly `pg_dump` (using `DATABASE_URL_UNPOOLED`) from the Mac mini to R2. Not set up yet.
 - **Keep Postiz off Neon.** Temporal queries its database every few seconds, so Postiz's database would never sleep. On the free plan the hours would run out around day 16 of each month, stopping publishing. On the paid plan it would cost about $20 a month, against about $2 on Railway.
 
-Tables, created by numbered SQL migrations in `apps/generator/db/` (`001_schema.sql`, plus `002_golf.sql` seeding the golf niche and its first tip). Applied migrations are recorded in `schema_migrations`:
+Numbered migrations in `apps/generator/db/` create the tables. `005_bouldering.sql` pauses golf, adds the bouldering niche, and links its first approved tip to a chalk bag. `006_pipeline.sql` adds publish times and the pipeline's job columns. `007_distribution.sql` adds the Postiz upload lease. `008_narration.sql` adds the narration checkpoint. `009_script_requests.sql` adds studio drafts. `010_publishing.sql` adds brand settings, the automation switches and the dashboard's publishing records; its defaults change nothing until you edit them in the dashboard. `011_uploads.sql` adds temporary staging for MP4s uploaded through the dashboard. Applied migrations are recorded in `schema_migrations`:
 
 | Table | Holds |
 |---|---|
-| `niches` | Slug, name, voice (`am_fenrir` for golf), status |
-| `channels` | Niche, platform, Postiz account ID |
+| `niches` | One brand per niche. Slug, name, local voice, status, `publish_times` (UTC times the pipeline fills; empty means opted out), brand settings: `brand_name` (blank shows the niche name), `default_caption`, `hashtags`, `disclosure`, `approval_required` |
+| `channels` | Niche (the brand), platform, Postiz account ID, `automated` (whether the pipeline posts to it; default on) |
 | `tips` | Niche, mistake, fix, why, source URL, which visuals it needs, status (draft, approved, retired). Only approved tips get generated |
-| `products` | Niche, name, Amazon item number, link, category |
+| `products` | Niche, name, Amazon item number, canonical link (`url`), tagged link (`affiliate_url`, blank until set), category |
 | `tip_products` | Which products fit each tip |
-| `videos` | Tip, status, artifact folder, Postiz post IDs, timestamps. Used to avoid repeating tips and to drive the dashboard |
+| `videos` | Tip, status (`generating`, `rendered`, `drafted`, `scheduled`, `published`, `failed`), Claude's narration (`narration`), the complete directed script (`script`), current stage and stage history, render progress, length, preview URL, artifact folder, Postiz upload and post IDs, timestamps. Pipeline jobs also store their niche (`pipeline_niche_id`), slot (`scheduled_at`), QA pass time (`qa_passed_at`) and when submission to Postiz began (`submission_started_at`). Manual runs leave those empty. `preview_requested_at` and `preview_error` track an on-demand preview upload from the dashboard. Used to avoid repeating tips and to drive the dashboard |
+| `generator_health` | One row: when the Mac mini last checked in |
+| `script_requests` | Studio drafts: tip, story angle, Claude's narration or error, and the video it became |
+| `publication_control` | One row: `paused` stops automated publishing for every brand |
+| `manual_uploads` | Media uploaded to Postiz from the dashboard (Postiz media ID and path) |
+| `deliveries` | One row per account in a dashboard publish request: the media, the Postiz post ID and its state (`pending`, `confirmed`, `unknown`, `rejected`, `cancelled`). A video can have only one active delivery per account |
+| `post_operations` | Dashboard changes to a Postiz post that are in flight. A leftover row means the outcome is unknown |
+| `upload_staging`, `upload_chunks` | Dashboard uploads in progress, chunk by chunk, until they reach Postiz. Abandoned uploads are swept after an hour |
 
 ## Media storage: Cloudflare R2
 
@@ -268,6 +277,8 @@ Create a new Railway project with four services. Use the names below for the [va
 3. Add **Postiz** from `ghcr.io/gitroomhq/postiz-app:v2.30.0`. Generate a Railway domain targeting port `5000`. Paste [postiz.env.example](apps/distributor/railway/postiz.env.example) into Raw Editor and fill in the two R2 keys (see [Media storage](#media-storage-cloudflare-r2)). With R2, no `/uploads` volume is needed. Set `JWT_SECRET` to a unique value from `openssl rand -hex 32`. Keep that secret across deploys. Deploy and register the owner immediately on the HTTPS domain. Further signups are disabled. Only Postiz needs a public domain.
 4. Add [Google](https://docs.postiz.com/self-host/providers/youtube) and [Meta](https://docs.postiz.com/self-host/providers/facebook) credentials in Postiz's Railway variables. Use the same Meta app for Facebook Pages and [linked professional Instagram](https://docs.postiz.com/self-host/providers/instagram). Register callbacks on the Postiz origin at `/integrations/social/youtube`, `/integrations/social/facebook` and `/integrations/social/instagram`. Redeploy, connect accounts in Postiz and set Meta to Live before checking public visibility.
 
+In Meta **App settings → Basic**, use [Privacy Policy](https://glaciersocials.com/privacy), [Terms of Service](https://glaciersocials.com/terms) and [Data deletion instructions](https://glaciersocials.com/data-deletion) (not a callback). Monitor `admin@glaciersocials.com` for requests. To update these public pages without deploying the dashboard, run `npx wrangler deploy` from `apps/site` with the domain's Cloudflare account.
+
 For a generated `*.up.railway.app` domain, use this Postiz start command to scope login cookies to this service instead of `.railway.app`. Keep `PORT=3000` for Nest and explicitly target port `5000` on the domain for nginx.
 
 ```sh
@@ -280,16 +291,220 @@ Meta fetches videos by URL, so media must sit on R2's public domain. Treat draft
 
 Use Node 24 and pnpm 9. From `apps/distributor`, copy `.env.example` to `.env` if it doesn't exist. Set `POSTIZ_URL` to the Railway HTTPS origin and `POSTIZ_API_KEY` to the key from Postiz settings. Keep `.env` private.
 
-Run these commands from `apps/distributor`. Use the exact enabled account IDs from `channels`, not platform names. One upload is shared by all selected drafts.
+The dashboard's [composer](#dashboard) is the routine way to post a render. The CLI remains for scripted use. Run these commands from `apps/distributor`. Use the exact enabled account IDs from `channels`, not platform names. One upload is shared by all selected drafts.
 
 ```sh
 pnpm channels
-pnpm draft /absolute/path/golf.mp4 "Fix your slice" "Check your grip before changing your swing." "$YOUTUBE_ID" "$FACEBOOK_ID" "$INSTAGRAM_ID"
+pnpm draft /absolute/path/video.mp4 "Why your chalk bag leaks" "Check the sleeve inside the rim before packing up." "$YOUTUBE_ID" "$FACEBOOK_ID" "$INSTAGRAM_ID"
 ```
 
 The CLI adds affiliate and AI voice disclosures to the caption. Check the video itself, product links, native labels, audience and visibility in Postiz before scheduling. Native affiliate tags may require the platform's own tools. Nothing is published by the CLI. Check the calendar and each post's status before rerunning a failed batch, since rerunning can create duplicates.
 
+Drafting a generated `apps/generator/out/<video id>/video.mp4` also marks its `videos` row `drafted` with the Postiz post IDs and the uploaded media URL, and refuses to draft the same video twice. It also refuses pipeline videos; those are scheduled by the pipeline only.
+
 TikTok is deferred; see [TikTok is deferred](#tiktok-is-deferred). [Postiz's TikTok provider](https://docs.postiz.com/self-host/providers/tiktok) requires separate credentials, a verified media domain and approval, and self-hosting does not grant Direct Post access.
+
+## Automated pipeline
+
+`apps/pipeline` (`@glacier/pipeline`) is a one-shot worker. The Mac mini's launchd timer runs `pnpm pipeline` every 15 minutes. Each run:
+
+1. Takes a Postgres advisory lock on a dedicated unpooled connection. If another run holds it, the run logs that and exits 0. No transaction stays open while rendering.
+2. Heartbeats `generator_health`, then resumes any interrupted `generating` job from its saved state.
+3. Finds every slot from active niches' `publish_times` that falls 5 to 60 minutes ahead (UTC, across midnight). That 55-minute window, checked every 15 minutes, gives each slot three or four chances.
+4. For each slot without a job, picks one fresh approved tip and inserts a `generating` row. A niche needs at least one YouTube, Instagram or Facebook channel; any combination of them works, and TikTok channels are ignored. Each slot and each tip get at most one job.
+5. `Scripting`: Claude writes a title, hook, caption and beats. Each beat pairs spoken `narration` with a short `shotHint` suggesting what to show. Review both in the studio. Astra chooses the final shots; only the spoken words go to voiceover and subtitles. The writer rejects near-duplicates before saving to `videos.narration`.
+6. `Directing (Astra)`: `@glacier/generator/direct` asks GPT-6.3 Astra, through `codex exec -m gpt-6.3-astra`, to pick each beat's shot from the niche's shot list, plus optional instructional labels. Timing comes from the TTS word timestamps, not Astra. It returns data only, never code, and Claude's words are kept as written. The complete script is saved to `videos.script` before rendering.
+7. Renders with the generator's shared render code (voice, word timings, Remotion), into `apps/generator/out/<video id>/`.
+8. Runs `@glacier/quality-checks`: ffprobe and FFmpeg confirm a readable 1080x1920 H.264 MP4 of 30 to 60 seconds, with audible audio and no sustained black or silence. Claude checks sampled frames for blank, broken or clipped visuals and unreadable text. A pass is saved as `qa_passed_at`.
+9. Uploads the MP4 to Postiz once and schedules a post at the slot time on each of the niche's automated YouTube, Instagram or Facebook channels. The caption is the brand's disclosure, the generated caption, affiliate links for the tip's products that have an `affiliate_url`, the brand's default caption and its hashtags. The row ends `scheduled` with the Postiz post IDs. If the brand requires approval, the posts are created as Postiz drafts at the slot time and the row ends `drafted`; approve them in the dashboard's **Publishing** page. The approval setting and the global pause are read at the moment of submission, so a change during rendering or upload is honored.
+
+Pipeline rows stay `generating` through every stage and end `scheduled`, `drafted` or `failed`. **`scheduled` means Postiz accepted the posts for a future time, not that they're live.** Postiz publishes at the slot time; the pipeline never marks a row `published`. Check the Postiz calendar or the dashboard's publishing page for what actually went out.
+
+The pipeline never posts late or to a changed plan. If a slot is less than 5 minutes away or has passed, the niche is paused, the tip is no longer approved, or the slot was removed from `publish_times`, the job fails instead of scheduling. While automated publishing is paused (`publication_control.paused`), runs start no new slots, and jobs already in progress wait at the handoff, failing only if their slot passes.
+
+Not automated: the Blender scenes and climber (`apps/generator/blender/`) stay manual, golf is paused, and TikTok is deferred. Automated videos use only the niche's Remotion world and shot list, so approve only tips that world can show.
+
+### Setup
+
+Use Node 24 and pnpm 9 on the Mac mini, with `ffmpeg` (includes `ffprobe`) and `uv` installed (`brew install ffmpeg uv`). Whisper isn't needed.
+
+Install the current Codex CLI and log it in as the macOS user that owns the timer. The director uses this login and needs no API key in `.env`:
+
+```sh
+codex login          # once, as the timer's user
+codex login status   # must report logged in
+```
+
+Install Claude Code and log it in with the team's Claude subscription, also as the timer's user. The scriptwriter and the vision check run it headless (`claude -p`, model `sonnet`, structured JSON output) on that login. There is no API key, no model setting and no fallback to the Anthropic API: before a run with open slots consumes any tips, it checks this login and exits 1 if it's missing or expired. Idle runs and resumed jobs that already hold their narration and QA pass don't need it.
+
+```sh
+claude auth login           # once, as the timer's user; pick the Claude subscription, not Console
+claude auth status --json   # must show "loggedIn": true and "authMethod": "claude.ai"
+```
+
+Every script and vision check counts against that team seat's Claude usage limits, shared with interactive use of the same account. When the limit is reached, the jobs fail until it resets; retry them then.
+
+Secrets live only in git-ignored `.env` files (and the Codex and Claude logins), never in the launchd plist:
+
+| File | Variables |
+|---|---|
+| Repo-root `.env` | `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `VOICE_PROVIDER` (plus `ELEVENLABS_API_KEY` when it's `elevenlabs`) |
+| `apps/distributor/.env` | `POSTIZ_URL`, `POSTIZ_API_KEY` |
+
+From the repo root:
+
+```sh
+pnpm install
+pnpm --filter @glacier/generator db:migrate   # through 010_publishing.sql; idempotent
+```
+
+In the [dashboard](#brands-and-automation), connect each account on **Channels**, assign it to its brand and mark the ones the pipeline should post to as automated. Then set the brand's UTC publish times on **Automation**; that is the switch that starts automatic posting.
+
+Run once by hand and watch the dashboard, then install the timer:
+
+```sh
+pnpm pipeline                  # one run; exits 1 if any job failed
+pnpm pipeline:timer install    # per-user launchd agent, every 900 seconds
+tail -f ~/Library/Logs/glacier/pipeline.log
+# To stop the timer later:
+# pnpm pipeline:timer remove
+```
+
+`pnpm pipeline:timer install` writes `~/Library/LaunchAgents/com.glacier.pipeline.plist` with the repo as working directory and absolute paths to `pnpm` and the folders of `node`, `pnpm`, `uv`, `ffmpeg`, `codex` and `claude` on `PATH`. Run it from a shell where those resolve, as the user logged in to Codex and Claude Code; it refuses to install if `codex login status` fails or the pipeline's own Claude login check fails with that `PATH`. Reinstall after upgrading Node, Codex or Claude Code (an update that moves `claude` breaks the pinned `PATH`), or moving the repo. The agent runs only while you're logged in. A sleeping Mac skips runs: launchd runs once on wake, and slots that are now too close fail instead of posting late. Keep the Mac mini awake (System Settings → Energy) and logged in. launchd never starts a second copy while a run is still going.
+
+### Approved tips run out
+
+A fresh tip is approved, in its niche, never used by a pipeline job (in any status, including `failed`), and never drafted, scheduled or published by hand. Manual preview renders don't use it up. When a niche has no fresh tip, the run logs a warning naming the niche, skips the slot and still exits 0; nothing is posted in that slot. Watch the logs and keep approving vetted tips (`update tips set status = 'approved' where ...`) ahead of the schedule: 3 slots a day uses about 90 tips a month per niche.
+
+### Failures and retries
+
+A failed job is marked `failed` with its error and stage; other jobs in the run continue, and the run exits 1. Failed jobs are never retried automatically, so a Claude, Astra or ElevenLabs call isn't repeated blindly, and the slot stays empty. A run killed mid-way leaves the row `generating`; the next run resumes it, or fails it if its slot is now too close or submission had already started.
+
+To retry a failed pipeline job:
+
+```sh
+pnpm pipeline retry <video uuid>
+```
+
+Retry reuses the same row and its saved narration, script, QA pass and Postiz upload: a job that failed while directing reuses Claude's narration and only asks Astra again. The local `out/<id>/video.mp4` is needed (or re-rendered) only when there's no upload. It keeps the original slot if that's still at least 5 minutes ahead and still in `publish_times`; otherwise it moves the job to the next free slot at least 5 minutes ahead within 7 days. It refuses, leaving the row untouched, for manual rows, any status other than `failed`, a paused niche, an unapproved tip, a niche without automated YouTube, Instagram or Facebook channels, no free slot, or a row with `submission_started_at` set. It takes the same lock as the timer and doesn't wait for it: if a run holds the lock, retry exits nonzero, so try again after the run ends.
+
+### Reconciling a failed submission
+
+`submission_started_at` is written before the request that creates posts. If it's set on a failed row, Postiz may have created some or all of the posts, so the pipeline never resubmits it. Fix it by hand:
+
+1. Read the row's `error`, `scheduled_at` and `postiz_post_ids`, then open the Postiz calendar at that time for the niche's accounts.
+2. **All posts exist:** record them and mark the row scheduled.
+
+   ```sql
+   update videos set status = 'scheduled', postiz_post_ids = array['<post id>', '<post id>'], error = null, updated_at = now()
+   where id = '<video uuid>' and status = 'failed';
+   ```
+
+3. **Some posts exist:** either add the missing accounts' posts in Postiz by hand and record all of them as above, or delete the partial posts and continue with step 4.
+4. **No posts exist,** and you've confirmed it in Postiz: clear the marker and any leftover distribution lease (from `007_distribution.sql`), then retry.
+
+   ```sql
+   update videos set submission_started_at = null, distribution_lease = null, distribution_lease_until = null, updated_at = now()
+   where id = '<video uuid>' and status = 'failed';
+   ```
+
+Never clear `submission_started_at` without checking Postiz first; that is how posts get duplicated.
+
+### What still needs a human
+
+Automated checks replace per-video review, so posts go out without anyone approving them. People still:
+
+- Vet and approve tips, their source URLs and their product mappings. Approval is the editorial gate.
+- Connect accounts, assign them to brands and set publish times in the [dashboard](#dashboard). Turn on **approval required** for a brand to review its posts before they go out.
+- Add native affiliate tags: Amazon product links on Instagram and Facebook Reels and YouTube Shopping tags may only be addable in each platform's own app, after the post is live. Set each product's `affiliate_url` on **Products** once Amazon tracking IDs exist; until then automated captions carry no product link.
+- Check audience, visibility and disclosure settings on each account, and spot-check a sample of scheduled videos. Cancel a queued post from **Publishing** to stop it.
+- Reconcile failed submissions (above), retry failures worth keeping, and watch for depleted tips.
+
+## Dashboard
+
+`apps/dashboard` is the control room for routine work. It drives Postiz through its public API, so connecting accounts, posting and fixing failed posts don't need the Postiz web app. Monitoring is public. Every change, and the composer and studio, need the dashboard password.
+
+| Page | Anyone can see | Unlocked, you can also |
+|---|---|---|
+| `/` | What needs attention, when there is any: failed posts and jobs, accounts needing a reconnect, drafts awaiting approval | |
+| `/publishing` | Calendar of drafts, queued, published and failed posts with their dates, accounts and videos | Approve a draft now or for its date, move a queued post back to draft, reschedule or cancel a queued post, retry a failed post |
+| `/publishing/new` | | Compose a post from a rendered video (`?video=<uuid>` preselects it) or an uploaded MP4, for one or more accounts, as a draft, now or scheduled |
+| `/channels` | Accounts by brand (including Unassigned), health, followers and last post | Connect Facebook, Instagram and YouTube accounts, reauthorize, disconnect, assign an account to a brand and choose whether automation posts to it |
+| `/automation` | One row per channel with its brand, publishing mode and daily UTC times | Select a channel to assign a brand, enable automation or edit shared settings. Filter by brand to edit it without assigning a channel. Pause or resume all automated publishing. |
+| `/products` | The product catalog and which tips each product fits | Add, edit and delete products, map them to tips, and set tagged affiliate links |
+| `/analytics` | Postiz channel and post analytics | |
+| `/pipelines/new` | | Write and render studio scripts (below) |
+
+### Access
+
+- **Locked by default.** Monitoring stays public, including scripts sent to video generation, captions, channel names, schedules and errors. Unselected studio drafts and every control stay private, and the server checks the session on every change, including uploads.
+- **Unlock** with `DASHBOARD_PASSWORD` on any management page (Publishing, Channels, Automation, Products, the composer or the studio). One session covers the whole dashboard and lasts 12 hours; **Lock** ends it early. Use a long, random password over HTTPS.
+- **Read-only deployment:** without `DASHBOARD_PASSWORD` and a writable `DATABASE_URL`, a hosted dashboard shows monitoring only and its controls stay unavailable. Local `pnpm dev` on loopback opens directly unless a password is set.
+
+### Brands and automation
+
+Each niche is one brand. Its accounts are the `channels` rows assigned to it; unassigned Postiz accounts can still be used for manual posts. Automation posts only to a brand's accounts marked **automated**, which is on for accounts registered before `010_publishing.sql` and off by default for accounts assigned in the dashboard.
+
+- **Edit automation:** select a channel row. The switch affects only that channel. The schedule, approval mode, generation and caption defaults apply to the whole brand. New assignments start with automation off.
+- **Captions:** automated posts get the disclosure, the generated caption, links for the tip's products that have an `affiliate_url` (products without one get no link), the brand's default caption and its hashtags. Changing these applies to new posts only; posts already queued keep their caption. The composer starts from the same defaults and lets you edit them per platform.
+- **Publish times** are recurring **UTC** times, for example `14:00` (9:00 in New York in winter, 10:00 in summer). An empty list opts the brand out. Nothing turns on automatically: the migration leaves every schedule as it was.
+- **Approval required:** the pipeline creates Postiz drafts at the slot time instead of scheduling them, and the video shows as `drafted`. Approve each one in **Publishing**; approval keeps its date. Switching a brand to approval also moves its queued automated posts back to drafts.
+- **Pause all** sets `publication_control.paused` and moves every queued automated post back to draft. Manual posts are untouched. While paused, the timer starts no new slots and uses no tips; jobs already rendering finish and wait, and fail only if their slot passes. Resuming affects future slots only: held drafts stay drafts until you approve them. If some posts couldn't be moved, the page lists them; run the pause again to retry them.
+
+### Publishing changes
+
+- **Scheduling:** dates are stored in UTC and shown with their time zone. Postiz publishes at the post's date; the pipeline never marks a row `published`.
+- **Retry** only applies to a failed post that never went out. It reschedules that same post; accounts where the same submission succeeded are left alone, so nothing is posted twice.
+- **Cancel** deletes only that account's post (its Postiz group, including any thread). Posts from the same submission on other accounts stay queued; cancel each one you want gone.
+- **Unknown outcomes:** if a request to Postiz times out or the dashboard stops mid-change, it can't tell whether Postiz acted. The delivery is marked `unknown`, or the post stays locked by its `post_operations` row, and the dashboard won't retry it on its own. Check the post in Postiz before doing anything else with it. Each publish request has its own ID, so submitting the same request again never creates a second post, and a video can have only one active post per account until the earlier one is cancelled or rejected.
+- **Reconnect** an account when Postiz reports it disconnected or its login expired. Sign in as the same account: Postiz refreshes the existing connection and keeps its ID, brand and queued posts.
+- **Disconnect** removes the account from Postiz, **deletes every queued post for it** and removes its `channels` row. Reconnecting later creates a new account ID with no queued posts, and you'll need to assign it to a brand again.
+
+### Previews
+
+A generated video plays in the dashboard once it's uploaded to Postiz. Pipeline videos upload when they're scheduled. For a studio or CLI render, **Request preview** on the video page or in the composer queues an upload: the Mac mini's studio worker uploads `apps/generator/out/<video id>/video.mp4`, saves the media ID and preview URL, and never publishes. A failed upload shows its error on the video; request it again after fixing the cause. Uploaded media is public on R2 (see [Media storage](#media-storage-cloudflare-r2)).
+
+### Studio
+
+**Pipelines → New pipeline** opens the script studio. Choose an approved tip from an active niche, optionally give Claude a story angle, then create one or more versions. Review the hook, spoken lines and caption. **Generate video** queues only that version for Astra, voiceover, rendering and QA. Follow the run in Videos. The MP4 stays on the Mac mini in `apps/generator/out/<video id>/video.mp4`. Studio renders aren't uploaded or posted until you request a preview or publish them from the composer. The automatic publishing schedule is independent.
+
+### Running it
+
+Apply `pnpm --filter @glacier/generator db:migrate` first. On the Mac mini, `pnpm dev` starts studio work and preview uploads on each click. Jobs run one at a time; a busy worker takes the next request as soon as it finishes. The 15-minute timer also drains studio and preview requests, checks publishing slots and recovers missed work. Run `pnpm pipeline studio` to drain the studio queue manually without checking publishing slots. Preview uploads need `apps/distributor/.env` on the Mac mini.
+
+For a hosted dashboard, leave `pnpm pipeline listen` running on the Mac mini. It listens for committed studio and preview requests on the direct Postgres connection and catches up on reconnect. Use an always-on database for this mode: automatic reconnections can prevent Neon from staying asleep and exhaust free compute hours. Local development needs no listener.
+
+The dashboard uses Next.js 16 (Cache Components), React 19, Tailwind CSS 4, shadcn/ui and Recharts. Monitoring pages read Neon in read-only transactions and Postiz through its public API.
+
+- **Postiz budget:** Postiz allows 30 API requests an hour by default, shared with the pipeline and the distributor. Monitoring caches channels and posts for 15 minutes, channel analytics for an hour and post analytics for 6 hours; errors are never cached. Changes read the post or account fresh before acting and refresh the cache afterwards, so each change costs at least two requests, and **Pause all** or a switch to approval costs one or more per queued post. When Postiz rejects requests for the limit, wait for the hour to roll over. Past about 15 channels, or before bulk changes, raise `API_LIMIT` on the Railway Postiz service.
+- **Generator status:** the [pipeline timer](#automated-pipeline) updates `generator_health` at the start of every run, per job and on every stage update, so no separate heartbeat job is needed. Without the timer, schedule `pnpm heartbeat` (in `apps/generator`) with launchd instead. The generator shows offline after 20 minutes without a heartbeat. A run with no update for 10 minutes shows as stalled.
+
+### Postiz API calls
+
+All under `/api/public/v1` on `POSTIZ_URL`, authenticated with `POSTIZ_API_KEY`. Page loads only read; every write runs from a server action after the session check.
+
+| Purpose | Call |
+|---|---|
+| Accounts | `GET integrations` |
+| Connect | `POST integrations/connect` with the provider and a `redirectUrl` back to `/channels` |
+| Reauthorize | `GET social/<provider>?refresh=<account id>` |
+| Disconnect | `DELETE integrations/<account id>` (also deletes its queued posts) |
+| Calendar | `GET posts` for a date range. Postiz doesn't return media here, so the dashboard looks it up in `deliveries` or the video row |
+| Create, reschedule or retry | `POST posts`. Changes to an existing post resend its ID (`value[0].id`) and group with its original media |
+| Approve or hold | `PUT posts/<id>/status` with `schedule` or `draft`; keeps the date |
+| Cancel | `DELETE posts/<id>`, which deletes that post's group: one account's post and its thread, never other accounts' posts |
+| Upload | `POST upload`. The browser sends the MP4 (up to 256 MiB) in 3 MiB chunks to the dashboard's `/publishing/new/upload`, which checks the session, stages them in Postgres and forwards the complete file |
+
+Run it locally from `apps/dashboard` with `pnpm dev`. It reads the repo-root `.env` and `apps/distributor/.env`.
+
+To deploy to Vercel, create a project with root directory `apps/dashboard`, then set these variables:
+
+| Variable | Value |
+|---|---|
+| `DASHBOARD_DATABASE_URL` | Optional read-only Neon pooled URL for reads. Needs select on every table, including `script_requests` and the `010_publishing.sql` tables. Defaults to `DATABASE_URL`. |
+| `DATABASE_URL` | Neon pooled URL used for changes. Needs read access plus insert, update and delete on `script_requests`, `videos`, `niches`, `channels`, `products`, `tip_products`, `publication_control`, `manual_uploads`, `deliveries`, `post_operations`, `upload_staging` and `upload_chunks`. |
+| `DASHBOARD_PASSWORD` | Password for changes. Omit for a read-only deployment. |
+| `POSTIZ_URL`, `POSTIZ_API_KEY` | Same as the distributor |
 
 ## Generator
 
@@ -301,22 +516,24 @@ TikTok is deferred; see [TikTok is deferred](#tiktok-is-deferred). [Postiz's Tik
   - src/
     - cli.ts (`pnpm gen`: tip from Postgres, voice, render, video row)
     - migrate.ts (migration runner, uses `DATABASE_URL_UNPOOLED`)
-    - script.ts (script schema: title, hook, caption, beats of narration plus visual; 75 to 150 words, numbers spelled out)
+    - script.ts (script schema: title, hook, caption, beats of narration plus visual; 75 to 150 words, numbers spelled out. Also `Narration`, the Claude-only part)
+    - direct.ts (`directVideo`: GPT-6.3 Astra via `codex exec` turns a narration into a complete script)
   - remotion/
     - Short.tsx (the `Short` composition: 3D scene, hook, per-beat label, word-by-word captions, "AI-generated voice · illustration")
+    - ChalkBagScene.tsx (bouldering gym, chalk bag, chalk ball and animated closure)
     - golf/visual.ts (the golf vocabulary and ball flight laws, shared with the script schema)
     - golf/prepare.py (one-time Blender conversion of the swing and course)
     - golf/Golfer.tsx (rigged golfer and course, sampled by narration time)
     - golf/Scene.tsx (lighting, moving cameras, ball flight, shot tracer, overhead arrows)
-  - scripts/ (hand-written, hand-choreographed scripts until the LLM step exists)
+  - scripts/ (hand-written, hand-choreographed scripts for manual renders)
   - out/ (git-ignored; one folder per video ID)
 :::
 
-Run from `apps/generator` after [preparing the local golf assets](#golf-world). The repo-root `.env` provides the database URLs. Install `ffmpeg` for both providers and `uv` for local narration.
+Run from `apps/generator`. The repo-root `.env` provides the database URLs. Install `ffmpeg` for both providers and `uv` for local narration. Bouldering requires no downloaded models.
 
 ```sh
 pnpm db:migrate                                              # idempotent
-pnpm gen slice-face-to-path scripts/slice-face-to-path.json  # prints the MP4 path and a pnpm draft command
+pnpm gen chalk-bag-spills scripts/chalk-bag-spills.json      # prints the MP4 path and a pnpm draft command
 pnpm studio                                                  # preview the composition in Remotion Studio
 ```
 
@@ -326,10 +543,47 @@ What `pnpm gen` does:
 2. Validates the script and saves it to `out/<video id>/script.json`.
 3. Calls `@glacier/voiceover` for a normalized WAV and word timestamps. Both providers must return the script words in order.
 4. Times each beat from the measured word timestamps: a beat starts at its first word. It fails if the script's word count doesn't match the narrated words.
-5. Bundles the local golf assets and this run's voiceover, then renders H.264 with `--gl=angle`. The video runs 0.5 seconds past the narration.
+5. Bundles the selected scene and voiceover, then renders H.264 with `--gl=angle`. The video runs 0.5 seconds past the narration.
 6. Writes `meta.json` (title, caption, video path), marks the row `rendered` (or `failed` with the error), and prints the `pnpm draft` command.
 
-Drafting is still manual: run the printed command in `apps/distributor` with Postiz account IDs from `pnpm channels`, then set the row to `drafted` with its Postiz post IDs. Automating this is part of M3.
+Each step start (`Voiceover`, `Word timings`, `Bundling`, `Rendering`, `Rendered`) is appended to the row's stage history, and render progress is written at most once a second. A run killed mid-way stays `generating`; the dashboard shows it as stalled.
+
+For a manual render, drafting is still manual: run the printed command in `apps/distributor` with Postiz account IDs from `pnpm channels`. The [automated pipeline](#automated-pipeline) calls the same render code and schedules its own videos.
+
+### Shared Blender character
+
+Use the same [Pip rig](apps/generator/blender/climber-pip.blend) for every Blender niche. From `apps/generator/blender/`, export a standing character with no chalk bag or climbing logo:
+
+```sh
+blender -b --python-exit-code 1 -P character.py -- pickleball --shirt '#3476CA'
+```
+
+Append **Collection → Pip** from `../out/pickleball/Pip.blend` with **Instance Collections** off. Use `--logo /path/to/transparent.png` for an embedded back print. `bouldering` keeps the Hip Turn pose, gear and mascot. The export is generated; save your animated scenes separately.
+
+Blender scripts can call `add_pip(scene, 'pickleball', shirt='#3476CA', logo=path)` from `character.py` directly. The returned objects include `Move climber` (whole rig), `Hips`, `Grip.L/R` (hands) and `Pivot.L/R` (feet). Keyframe those in the scene, then call `check_reach(objects, frame)` after `scene.frame_set(frame)` to catch slipping IK targets. This does not change the Remotion pipeline.
+
+### Bouldering
+
+For climbing technique videos, start with [the Blender wall](apps/generator/blender/bouldering-wall.blend). **Save As** a new file under `apps/generator/out/` before editing. Pick `Hip Turn` (the original) or `Cross Step` in the scene selector. Both use the same `Studio` panels, lighting and portrait camera. In `Layout`, move holds and volumes along X/Z, rotate around Y, or duplicate with Shift+D. Each hold includes its bolt.
+
+For new shorts, append [Pip](apps/generator/blender/climber-pip.blend) via **File → Append → climber-pip.blend → Collection → Climber** with **Instance Collections** off. The mascot print is embedded. Move `Move climber` to place the whole rig. Set `Grip.L/R` and `Pivot.L/R` at the holds, rotate the pivots to edge the shoes, then pose `Hips` and the elbow and knee guides. The limbs use non-stretch IK; the outfit, head and bag follow without a cloth bake. The starting contacts fit `Hip Turn`, not arbitrary routes. Check new moves against the holds: IK doesn't simulate gravity or friction.
+
+For Pip, use `pip` instead of `mpfb` in both commands below. Output goes to `../out/bouldering/Hip Turn - Pip/`. The generator checks reach before rendering.
+
+Add [the climber](apps/generator/blender/climber.blend) with **File → Append → climber.blend → Collection → Climber**. Disable **Instance Collections** to edit the rig. The starting pose fits `Hip Turn`. Use `Move climber` for placement, `Grip.L/R` for the hands, `Pivot.L/R` for the shoe tips and `Hips` for weight shifts. Use the elbow and knee guides to control the bend. Adjust muscle definition on `Climber | proportions`; the shirt follows. Bake the shorts after blocking the animation. The [MB-Lab license](https://github.com/animate1978/MB-Lab/blob/master/license.txt) applies to the 3D model, not the rendered videos.
+
+For the [shirtless MPFB climber](apps/generator/blender/climber-mpfb.blend), append `Climber` from that file instead. The shorts follow the rig without a cloth bake. On Apple silicon, EEVEE uses Metal and the MPFB video export uses VideoToolbox. From `apps/generator/blender/`, with the original Hip Turn narration and word timings in `../out/bouldering/Hip Turn/`:
+
+```sh
+blender -b --gpu-backend metal --python-exit-code 1 -P hip_turn.py -- mpfb
+uv run --with numpy --with pillow finish_hip_turn.py mpfb preview
+```
+
+For a full video, add `render` after `-- mpfb` and omit `preview` from the second command. Outputs go to `../out/bouldering/Hip Turn - MPFB/`, separate from the original.
+
+For the Remotion chalk bag video, use `"niche": "bouldering"` in the script. Each beat's `visual.camera` selects a shot: `spill`, `open_rim`, `cord_lock`, `gap`, `chalk_ball` or `packed`. The animation follows the duration of the narration. Golf scripts use `"niche": "golf"` and require reactivating that niche.
+
+The [chalk bag tip](https://www.rei.com/learn/expert-advice/chalk-chalk-bags.html) links to the [Black Diamond Mojo Zip](https://www.amazon.com/dp/B00T762OV6) in Postgres. The animation illustrates a generic bag, not an exact product replica. The catalog URL is untagged. No commission is earned until a real affiliate link or product tag and disclosures are added.
 
 ### Golf world
 
@@ -371,17 +625,17 @@ M0 result (Dec 19, 2026): `slice-face-to-path` produced a 36-second video. 109 w
 |---|---|---|
 | M0 | Hand-written script, Kokoro voice, captions on a plain background, posted as a Postiz draft | Done |
 | M1 | Golf world: course, rigged golfer, ball flight curves, camera angles, labels and arrows; choreography written by hand | Done |
-| M2 | LLM steps: tip to script to choreography, with schema validation, rule checks and retries | Next |
-| M3 | Whisper check, vision-model frame check, automatic Postiz drafts, batch runs, launchd timer | |
-| M4 | Measure render time and LLM cost per video; harden failure handling | |
+| M2 | LLM steps: tip to script with shot directions, schema validation, rule checks and bounded corrections | Built, not yet run live |
+| M3 | FFmpeg and vision-model checks, automatic Postiz scheduling, batch runs, launchd timer. Whisper dropped: provider word timings suffice | Built, not yet run live |
+| M4 | Measure render time, and Claude Code and Codex usage per video against plan limits; harden failure handling | Next |
 
 ## Voice (text to speech)
 
 Run from the repo root. `pnpm voiceover` accepts a plain text file or a Glacier script JSON and needs no database, 3D assets or video render. Use a separate output directory for each take.
 
 ```sh
-pnpm voiceover apps/generator/scripts/slice-face-to-path.json out/local
-VOICE_PROVIDER=elevenlabs pnpm voiceover apps/generator/scripts/slice-face-to-path.json out/eleven
+VOICE_PROVIDER=local pnpm voiceover apps/generator/scripts/chalk-bag-spills.json out/local
+VOICE_PROVIDER=elevenlabs pnpm voiceover apps/generator/scripts/chalk-bag-spills.json out/eleven
 ```
 
 Set `VOICE_PROVIDER=local` (default) or `VOICE_PROVIDER=elevenlabs` in the root `.env` to switch both `pnpm voiceover` and `pnpm gen`. Local uses Fenrir for standalone reads and the niche's voice for videos. ElevenLabs sends only narration to the [speech with timestamps API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps) and consumes credits. Set `ELEVENLABS_API_KEY` in `.env`; optional overrides are `ELEVENLABS_VOICE_ID` (default `JBFqnCBsd6RMkjVDRZzb`, George) and `ELEVENLABS_MODEL_ID` (default `eleven_v4`). Free-plan generations are for noncommercial evaluation only.
@@ -391,19 +645,19 @@ Set `VOICE_PROVIDER=local` (default) or `VOICE_PROVIDER=elevenlabs` in the root 
 | Option | Status |
 |---|---|
 | Ming-3.0-tts-0.5B (MIT) | Tested on an M3 Max. Works after replacing the CUDA-only `torch.autocast(device_type='cuda')` calls in `modeling_bailingmm.py` with the current device. About 0.55x real time (45 seconds of audio takes about 80 seconds). Built-in voices `US_Emma` and `UK_George` and the freeform "energetic golf coach" prompt read the script perfectly; the voice-design prompt garbled words. Run with `--no_text_normalization` (`pynini` is unreliable on macOS) and write numbers as words in scripts |
-| Kokoro-82M (Apache 2.0) | **Chosen model; current voice `am_fenrir`.** Use a question mark to lift the pitch at the end of a question without moving the captions. The pipeline returns word timestamps itself, so Whisper is only needed as a check. Requires `torch==2.6.0` and `kokoro==0.9.4`. Uses `KPipeline(lang_code="a" or "b", device="mps")` at speed 1.1 |
+| Kokoro-82M (Apache 2.0) | **Chosen model; current voice `am_fenrir`.** Use a question mark to lift the pitch at the end of a question without moving the captions. The pipeline returns word timestamps itself, so Whisper isn't needed. Requires `torch==2.6.0` and `kokoro==0.9.4`. Uses `KPipeline(lang_code="a" or "b", device="mps")` at speed 1.1 |
 | ElevenLabs | Optional cloud narration. Uses the original character alignment for captions and the model's own question phrasing. |
 | OpenAI TTS | Rejected. `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` shut down Jan 6, 2027, and ChatGPT Plus doesn't include API usage |
 
-Whatever the voice model, run Whisper (`mlx-whisper`, large-v3-turbo) on the generated audio. It produces word timings for captions and catches garbled output, which triggers a regeneration.
+Both providers return word timings with the audio, and the generator fails the job if the narrated words don't match the script, so Whisper isn't required. Garbled audio that still matches the word list isn't caught automatically; the quality checks only confirm the audio is present and not silent. Spot-check narration on published videos, and add a Whisper transcript check only if bad takes slip through.
 
 ## Open questions
 
 - Set up the nightly `pg_dump` of the Neon database to R2.
 - Buy a domain and move Postiz (`postiz.<domain>`) and R2 (`media.<domain>`) onto it before connecting many accounts.
-- Whether later channels get their own Kokoro voice (golf uses `am_fenrir` for now).
+- Whether later channels get their own voice.
 - Where the product catalog comes from, and the rules for using product images.
 - Verify public Reel placement, disclosures and native affiliate tagging on the connected accounts. Native Amazon links on Instagram and Facebook, and YouTube Shopping tags, may only be addable in each platform's own app, which would make them a manual step per post.
 - How to get native Amazon links on more than one Facebook Page, given the one-Page-per-Amazon-account limit.
-- Which LLM provider, and the measured cost per video.
+- Measured Claude Code (scripts and vision checks) and Codex (director) subscription usage per video, against each plan's limits.
 - Measured render time per video on the Mac mini.

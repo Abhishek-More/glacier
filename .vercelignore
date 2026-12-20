@@ -1,0 +1,24 @@
+# Deploy only the dashboard. Generator assets (Mixamo rig, renders) must never leave the Mac.
+/*
+!/package.json
+!/pnpm-lock.yaml
+!/pnpm-workspace.yaml
+!/turbo.json
+!/apps
+/apps/*
+!/apps/dashboard
+/apps/dashboard/.next
+/apps/dashboard/node_modules
+/apps/dashboard/*.tsbuildinfo
+/apps/dashboard/next-env.d.ts
+!/apps/generator
+/apps/generator/*
+!/apps/generator/package.json
+!/apps/distributor
+/apps/distributor/*
+!/apps/distributor/package.json
+!/packages
+/packages/*
+!/packages/voiceover
+/packages/voiceover/*
+!/packages/voiceover/package.json

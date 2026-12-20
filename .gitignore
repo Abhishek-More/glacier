@@ -2,9 +2,13 @@ node_modules
 .turbo
 dist
 .next
+next-env.d.ts
+*.tsbuildinfo
 .env*
 !.env.example
 .DS_Store
 out
 .venv
 /apps/generator/public/golf/
+.vercel
+.wrangler

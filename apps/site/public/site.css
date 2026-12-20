@@ -1,0 +1,28 @@
+:root {
+  font: 100%/1.65 system-ui, sans-serif;
+  color: #424952;
+  background: white;
+  --blue: #2455e6;
+  --line: #e3e6eb;
+}
+body { max-width: 44rem; margin: auto; padding: 0 6vw; overflow-wrap: anywhere; }
+a { color: var(--blue); text-underline-offset: .2em; }
+a:hover { text-decoration-thickness: 2px; }
+header, nav { display: flex; align-items: center; gap: 1.25rem; }
+header { justify-content: space-between; flex-wrap: wrap; gap: .75rem; padding: 1.5rem 0; border-bottom: 1px solid var(--line); }
+header strong, h1, h2 { color: #17191d; line-height: 1.2; }
+header strong { display: flex; align-items: center; gap: .55rem; font-size: 1.4rem; letter-spacing: -.05em; }
+header strong::before { content: ''; width: 1.85rem; height: 1.6rem; background: url('/glacier.svg') center / contain no-repeat; }
+nav { font-size: .9rem; flex-wrap: wrap; }
+nav a { color: inherit; text-decoration: none; padding-block: .5rem; }
+nav a:hover, [aria-current] { color: var(--blue); text-decoration: underline; text-underline-offset: .45em; }
+[aria-current] { font-weight: 600; }
+h1 { font-size: clamp(2rem, 6vw, 3rem); letter-spacing: -.05em; margin: 1.2em 0 .25em; }
+h2 { font-size: 1.3rem; letter-spacing: -.025em; margin: 1.8em 0 .5em; }
+p, ul, ol { margin: .75em 0; }
+ul, ol { padding-left: 1.3rem; }
+li + li { margin-top: .6rem; }
+li::marker { color: var(--blue); font-weight: 600; }
+h1 + p, footer { color: #606772; font-size: .9rem; }
+h1 + p { margin: 0 0 2rem; }
+footer { margin: 3rem 0; padding-top: 1.5rem; border-top: 1px solid var(--line); }

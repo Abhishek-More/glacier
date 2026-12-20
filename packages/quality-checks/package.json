@@ -1,0 +1,17 @@
+{
+  "name": "@glacier/quality-checks",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "exports": "./index.ts",
+  "dependencies": {
+    "@glacier/claude": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}
