@@ -9,8 +9,8 @@ import {
 } from './ui/sidebar';
 import { Logo, NAV, SECONDARY } from './nav';
 
-// The composer is a full-screen flow with its own header.
-const BARE = ['/publishing/new'];
+// The composer is a full-screen flow with its own header; auth pages are outside the dashboard.
+const BARE = ['/publishing/new', '/auth/signed-out'];
 
 /** dashboard-01 inset sidebar; the active item follows the URL so it survives client navigation. */
 export function AppSidebar() {

@@ -11,7 +11,6 @@ import { platform, today } from '../../lib/format';
 import { channels, posts, settle } from '../../lib/postiz';
 import { studioAccess, studioNeedsLogin } from '../../lib/studio';
 import { lockStudio } from '../pipelines/new/actions';
-import { SignIn } from '../pipelines/new/studio';
 import { AutomationList, BrandFilter, HoldButton } from './controls';
 
 export default function Page({ searchParams }: PageProps<'/automation'>) {
@@ -53,7 +52,6 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
     {open && studioNeedsLogin() && <form action={lockStudio}>
       <Button type="submit" variant="ghost" className="text-muted-foreground"><LogOut />Sign out</Button>
     </form>}
-    {access === 'locked' && <SignIn inline />}
     {access === 'disabled' && <span className="text-muted-foreground">Read-only</span>}
   </>;
   return (

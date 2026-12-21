@@ -38,10 +38,27 @@ export async function studioAccess(): Promise<'open' | 'locked' | 'disabled'> {
     const host = (await headers()).get('host') ?? '';
     return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? 'open' : 'disabled';
   }
-  const token = (await cookies()).get(SESSION)?.value ?? '';
+  return validSession((await cookies()).get(SESSION)?.value) ? 'open' : 'locked';
+}
+
+function validSession(token = '') {
   const parts = /^(\d+)\.([a-f0-9]{64})$/.exec(token);
-  if (!parts || Number(parts[1]) <= Date.now()) return 'locked';
-  return timingSafeEqual(Buffer.from(parts[2]), Buffer.from(signature(parts[1]))) ? 'open' : 'locked';
+  if (!parts || Number(parts[1]) <= Date.now()) return false;
+  return timingSafeEqual(Buffer.from(parts[2]), Buffer.from(signature(parts[1])));
+}
+
+/** proxy.ts: every page, action and route needs the admin session; signed-out GETs go to Google and come back. */
+export function sessionGate(request: NextRequest) {
+  if (!studioNeedsLogin()) {
+    // Local `pnpm dev` stays open (studioAccess still requires loopback). A deployment without sign-in serves nothing.
+    if (process.env.NODE_ENV === 'development' && process.env.GLACIER_LOCAL_STUDIO === '1') return NextResponse.next();
+    return new Response('Sign-in is not configured. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET.', { status: 503 });
+  }
+  if (validSession(request.cookies.get(SESSION)?.value)) return NextResponse.next();
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Sign in to continue.', { status: 401 });
+  const target = new URL('/auth/google', publicOrigin(request));
+  target.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);
+  return NextResponse.redirect(target);
 }
 
 /**

@@ -2,7 +2,6 @@
 
 import { LoaderCircle } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { useActionState, useState } from 'react';
 import { Status, type Tone } from '../../../components/bits';
 import { LocalTime } from '../../../components/client';
@@ -36,13 +35,6 @@ function Act({ action, fields, primary, children }: { action: Action; fields: Re
       <FieldError>{error}</FieldError>
     </form>
   );
-}
-
-/** Google sign-in for the site-wide session; returns to this page. `inline` is the compact bar used by <Access/>. */
-export function SignIn({ inline }: { inline?: boolean }) {
-  const path = usePathname();
-  const button = <Button nativeButton={false} render={<a href={`/auth/google?next=${encodeURIComponent(path)}`} />}>Sign in with Google</Button>;
-  return inline ? button : <div className="px-5 py-5">{button}</div>;
 }
 
 export function RequestForm({ tips }: { tips: Tip[] }) {

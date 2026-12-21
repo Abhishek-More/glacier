@@ -134,7 +134,7 @@ This means removal, not just losing monetization. Rules:
 | Distribution | Account connections, calendar, scheduling, publishing, analytics | Self-hosted Postiz on Railway | Deployed; connect social accounts before posting |
 | Media storage | Public HTTPS media for Postiz and the platforms | Cloudflare R2 | Decided |
 | Distributor | Uploads MP4s once and schedules (automated) or drafts (manual) posts through the Postiz API | Mac (`apps/distributor`) | Implemented |
-| Dashboard | Public monitoring; Google sign-in for account connections, brand automation, composing and calendar changes | Next.js on Vercel (`apps/dashboard`) | Implemented |
+| Dashboard | Private behind Google sign-in: monitoring, account connections, brand automation, composing and calendar changes | Next.js on Vercel (`apps/dashboard`) | Implemented |
 | Voice | Narration | `@glacier/voiceover`: local Kokoro or ElevenLabs | Implemented |
 | Word timings | Captions | Returned by the voice provider; the generator fails if the narrated words don't match the script. Whisper isn't required | Implemented |
 | LLM | Narration, captions and checking rendered frames | Claude Code (`claude -p`, Sonnet) with a JSON schema, on the local Claude subscription login (no API key) | Implemented; usage per video not measured |
@@ -450,7 +450,7 @@ Automated checks replace per-video review, so posts go out without anyone approv
 
 ## Dashboard
 
-`apps/dashboard` is the control room for routine work. It drives Postiz through its public API, so connecting accounts, posting and fixing failed posts don't need the Postiz web app. Monitoring is public. Every change, and the composer and studio, need Google sign-in as the admin.
+`apps/dashboard` is the control room for routine work. It drives Postiz through its public API, so connecting accounts, posting and fixing failed posts don't need the Postiz web app. Every page needs Google sign-in as the admin.
 
 | Page | Anyone can see | Unlocked, you can also |
 |---|---|---|
@@ -478,10 +478,10 @@ The private Railway **YouTube** job runs both syncs at `5,15,25,35,45,55 * * * *
 
 ### Access
 
-- **Locked by default.** Monitoring stays public, including scripts sent to video generation, captions, channel names, schedules and errors. Unselected studio drafts and every control stay private, and the server checks the session on every change, including uploads.
+- **Private.** `proxy.ts` sends every signed-out request to Google sign-in, pages and server actions included, and the server checks the session again on every change, including uploads.
 - **Sign in with Google** on any management page (Publishing, Channels, Automation, the composer or the studio). Only `abhimore74@gmail.com` (`ADMIN` in `lib/studio.ts`) gets a session. One session covers the whole dashboard and lasts 12 hours; **Sign out** ends it early.
 - **Google client:** a Web OAuth client with the redirect URI `https://dashboard.glaciersocials.com/auth/callback` (add `http://127.0.0.1:3000/auth/callback` to sign in locally). Sign-in only works on hosts whose callback is registered, not on preview URLs.
-- **Read-only deployment:** without the Google variables, `AUTH_SECRET` and a writable `DATABASE_URL`, a hosted dashboard shows monitoring only and its controls stay unavailable. Local `pnpm dev` on loopback opens directly unless the Google variables are set.
+- **Not configured:** without the Google variables and `AUTH_SECRET`, a hosted dashboard serves nothing (503). Without a writable `DATABASE_URL`, signed-in pages are read-only. Local `pnpm dev` on loopback opens directly unless the Google variables are set.
 
 ### Brands and automation
 
@@ -548,7 +548,7 @@ To deploy to Vercel, create a project with root directory `apps/dashboard`, then
 |---|---|
 | `DASHBOARD_DATABASE_URL` | Optional read-only Neon pooled URL for reads. Needs select on every table, including `script_requests` and the `010_publishing.sql` tables. Defaults to `DATABASE_URL`. |
 | `DATABASE_URL` | Neon pooled URL used for changes. Needs read access plus insert, update and delete on `script_requests`, `videos`, `niches`, `channels`, `products`, `tip_products`, `publication_control`, `manual_uploads`, `deliveries`, `post_operations`, `upload_staging`, `upload_chunks`, `comment_settings`, `comment_templates` and `comments`. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Web OAuth client for admin sign-in. Omit for a read-only deployment. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Web OAuth client for admin sign-in. Required on a hosted dashboard. |
 | `AUTH_SECRET` | Random string that signs sessions, e.g. `openssl rand -hex 32`. Changing it signs everyone out. |
 | `POSTIZ_URL`, `POSTIZ_API_KEY` | Same as the distributor |
 
