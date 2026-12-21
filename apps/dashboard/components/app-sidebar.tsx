@@ -14,15 +14,13 @@ import {
 } from './ui/sidebar';
 import { Logo, NAV, SECONDARY } from './nav';
 
-// The composer is a full-screen flow with its own header; auth pages are outside the dashboard.
-const BARE = ['/publishing/new', '/auth/signed-out'];
-
 /** dashboard-01 inset sidebar; the active item follows the URL so it survives client navigation. */
 export function AppSidebar() {
   const path = usePathname();
   const { setOpenMobile } = useSidebar();
   useEffect(() => setOpenMobile(false), [path, setOpenMobile]);
-  if (BARE.includes(path)) return null;
+  // The composer is a full-screen flow with its own header; /auth pages are outside the dashboard.
+  if (path === '/publishing/new' || path.startsWith('/auth/')) return null;
   return <SidebarNav path={path} />;
 }
 

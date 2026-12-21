@@ -478,7 +478,7 @@ The private Railway **YouTube** job runs both syncs at `5,15,25,35,45,55 * * * *
 
 ### Access
 
-- **Private.** `proxy.ts` sends every signed-out request to Google sign-in, pages and server actions included, and the server checks the session again on every change, including uploads.
+- **Private.** `proxy.ts` sends signed-out page visits to the login page (`/auth/login`) and rejects other signed-out requests, server actions included, and the server checks the session again on every change, including uploads.
 - **Sign in with Google** on any management page (Publishing, Channels, Automation, the composer or the studio). Only `abhimore74@gmail.com` (`ADMIN` in `lib/studio.ts`) gets a session. One session covers the whole dashboard and lasts 12 hours; **Sign out** ends it early.
 - **Google client:** a Web OAuth client with the redirect URI `https://dashboard.glaciersocials.com/auth/callback` (add `http://127.0.0.1:3000/auth/callback` to sign in locally). Sign-in only works on hosts whose callback is registered, not on preview URLs.
 - **Not configured:** without the Google variables and `AUTH_SECRET`, a hosted dashboard serves nothing (503). Without a writable `DATABASE_URL`, signed-in pages are read-only. Local `pnpm dev` on loopback opens directly unless the Google variables are set.

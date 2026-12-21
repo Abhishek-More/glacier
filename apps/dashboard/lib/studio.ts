@@ -49,7 +49,7 @@ function validSession(token = '') {
   return timingSafeEqual(Buffer.from(parts[2]), Buffer.from(signature(parts[1])));
 }
 
-/** proxy.ts: every page, action and route needs the admin session; signed-out GETs go to Google and come back. */
+/** proxy.ts: every page, action and route needs the admin session; signed-out GETs go to the login page and come back. */
 export function sessionGate(request: NextRequest) {
   if (!studioNeedsLogin()) {
     // Local `pnpm dev` stays open (studioAccess still requires loopback). A deployment without sign-in serves nothing.
@@ -58,7 +58,7 @@ export function sessionGate(request: NextRequest) {
   }
   if (validSession(request.cookies.get(SESSION)?.value)) return NextResponse.next();
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Sign in to continue.', { status: 401 });
-  const target = new URL('/auth/google', publicOrigin(request));
+  const target = new URL('/auth/login', publicOrigin(request));
   target.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);
   return NextResponse.redirect(target);
 }
@@ -127,21 +127,22 @@ export async function googleCallback(request: NextRequest) {
   const saved = request.cookies.get(OAUTH)?.value ?? '';
   const cut = saved.indexOf(':');
   const code = searchParams.get('code');
+  // Back to the login page with a reason, keeping the page the user was headed to.
+  const fail = (error: 'expired' | 'cancelled' | 'failed' | 'denied') =>
+    NextResponse.redirect(new URL(`/auth/login?${new URLSearchParams({ error, next: cut < 0 ? '/' : saved.slice(cut + 1) })}`, origin));
   // The state cookie is the CSRF check: Google's redirect carries no Origin header.
-  if (!studioNeedsLogin() || cut < 0 || searchParams.get('state') !== saved.slice(0, cut)) return new Response('Sign-in expired. Go back and try again.', { status: 400 });
-  if (!code) return new Response('Sign-in was cancelled.', { status: 400 });
+  if (!studioNeedsLogin() || cut < 0 || searchParams.get('state') !== saved.slice(0, cut)) return fail('expired');
+  if (!code) return fail('cancelled');
   const token = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     body: new URLSearchParams({ code, client_id: clientId!, client_secret: clientSecret!, redirect_uri: `${origin}/auth/callback`, grant_type: 'authorization_code' }),
   });
-  if (!token.ok) return new Response('Google rejected the sign-in. Try again.', { status: 502 });
+  if (!token.ok) return fail('failed');
   const { id_token } = await token.json() as { id_token: string };
   // Received directly from Google's token endpoint over TLS, so the signature needs no check (OpenID Connect Core 3.1.3.7).
   const claims = JSON.parse(Buffer.from(id_token.split('.')[1], 'base64url').toString()) as { aud?: string; iss?: string; email?: string; email_verified?: boolean; name?: string; picture?: string };
   const issuer = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
-  if (claims.aud !== clientId || !issuer || claims.email_verified !== true || claims.email?.toLowerCase() !== ADMIN) {
-    return new Response(`${claims.email ?? 'This account'} does not have access to this dashboard.`, { status: 403 });
-  }
+  if (claims.aud !== clientId || !issuer || claims.email_verified !== true || claims.email?.toLowerCase() !== ADMIN) return fail('denied');
   const expires = String(Date.now() + MAX_AGE * 1000);
   const response = NextResponse.redirect(new URL(saved.slice(cut + 1), origin));
   response.cookies.set(SESSION, `${expires}.${signature(expires)}`, { ...cookie(origin), maxAge: MAX_AGE });

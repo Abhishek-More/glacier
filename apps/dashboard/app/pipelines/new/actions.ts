@@ -6,8 +6,8 @@ import { z } from 'zod';
 import { closeSession, requireWrite, STUDIO, wakeStudio, writeDb } from '../../../lib/studio';
 
 // Site-wide session action; the sidebar footer and the composer share it.
-// Signed-out lands outside proxy.ts, or the gate would send the browser straight back to Google.
-export async function lockStudio() { await closeSession(); redirect('/auth/signed-out'); }
+// The login page sits outside proxy.ts; going to Google directly would sign the browser straight back in.
+export async function lockStudio() { await closeSession(); redirect('/auth/login?signedOut=1'); }
 
 async function change(form: FormData, operation: 'write' | 'rewrite' | 'render' | 'retry') {
   try { await requireWrite(); } catch { return 'Sign in to continue.'; }
