@@ -454,7 +454,7 @@ Automated checks replace per-video review, so posts go out without anyone approv
 
 | Page | Anyone can see | Unlocked, you can also |
 |---|---|---|
-| `/` | Daily publishing schedule in Eastern time, alerts, active pipelines and the last 30 days of views and published posts. Filter by brand, select a date or open a post in Publishing. | |
+| `/` | Daily publishing schedule in Eastern time, active pipelines and the last 30 days of views and published posts. Filter by brand, select a date or open a post in Publishing. | |
 | `/publishing` | Calendar of drafts, queued, published and failed posts with their dates, accounts and videos | Approve a draft now or for its date, move a queued post back to draft, reschedule or cancel a queued post, retry a failed post |
 | `/publishing/new` | | Compose a post from a rendered video (`?video=<uuid>` preselects it) or an uploaded MP4, for one or more accounts, as a draft, now or scheduled |
 | `/channels` | One table of accounts, platforms, status, followers and recent posts | **New** connects Facebook, Instagram or YouTube. The row menu lets you reauthorize or disconnect. |

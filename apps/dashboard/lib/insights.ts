@@ -1,137 +1,12 @@
 import 'server-only';
 import { cacheLife } from 'next/cache';
-import { isOnline, read, type Video } from './data';
-import { ago, compact, platform } from './format';
+import { compact, platform } from './format';
 import { nativeVideo } from './native-analytics';
 import {
   postAnalytics, postiz, settle, total, type Channel, type Metric, type Post,
 } from './postiz';
-import { isStalled } from '../components/bits';
 
 const DAY = 86_400_000;
-
-// ---------- Notifications ----------
-
-// Public page: alerts never carry provider, generator or Postiz error text (tokens, URLs, paths). Details live on the linked view.
-export type Alert = { tone: 'danger' | 'warning'; title: string; detail: string; href: string; action: string };
-
-type Review = { id: string; title: string; postiz_post_ids: string[] };
-type Preview = { id: string; title: string };
-type Refresh = { provider: string; at: string };
-
-const REFRESH = /^Could not refresh your (\S+) channel\b/;
-
-/** Postiz's failed token refreshes from its newest 100 notifications, kept to provider and time: the text can carry
- * provider errors. Postiz never clears these, so callers only show recent ones. */
-async function refreshFailures() {
-  'use cache: remote';
-  cacheLife({ stale: 60, revalidate: 900, expire: 7 * 86_400 });
-  const { notifications } = await postiz<{ notifications: { content: string; createdAt: string }[] }>('notifications?page=0');
-  return notifications.flatMap((n): Refresh[] => {
-    const provider = REFRESH.exec(n.content)?.[1];
-    return provider ? [{ provider, at: n.createdAt }] : [];
-  });
-}
-
-const automationState = (brandId?: string) => read(async tx => {
-  const [[control], automated, previews, [deliveries], [operations], schedules] = await Promise.all([
-    tx<{ paused: boolean }[]>`select paused from publication_control`,
-    // Automated videos with Postiz posts inside the cached posts window; the live post state decides which await approval.
-    tx<Review[]>`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.postiz_post_ids
-      from videos v join tips t on t.id = v.tip_id
-      where v.pipeline_niche_id is not null and cardinality(v.postiz_post_ids) > 0
-        and v.scheduled_at between now() - interval '31 days' and now() + interval '32 days'
-      order by v.scheduled_at`,
-    tx<Preview[]>`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title
-      from videos v join tips t on t.id = v.tip_id
-      where v.preview_error is not null and v.preview_url is null ${brandId ? tx`and t.niche_id = ${brandId}` : tx``}
-      order by v.updated_at desc limit 5`,
-    // A delivery still pending after 15 minutes belongs to a request that died mid-submit.
-    tx<{ unresolved: number }[]>`select count(*)::int as unresolved from deliveries
-      where state = 'unknown' or (state = 'pending' and created_at < now() - interval '15 minutes')`,
-    tx<{ stuck: number }[]>`select count(*)::int as stuck from post_operations where started_at < now() - interval '5 minutes'`,
-    tx<{ brand: string; integrations: string[] }[]>`
-      select coalesce(nullif(n.brand_name, ''), n.name) as brand,
-        coalesce(array_agg(c.postiz_integration_id) filter (where c.automated), '{}') as integrations
-      from niches n left join channels c on c.niche_id = n.id
-      where n.status = 'active' and cardinality(n.publish_times) > 0
-        ${brandId ? tx`and n.id = ${brandId}` : tx``}
-      group by n.id, n.brand_name, n.name order by brand`,
-  ]);
-  return {
-    paused: control?.paused ?? false, automated: [...automated], previews: [...previews],
-    unresolved: deliveries.unresolved, stuck: operations.stuck, schedules: [...schedules],
-  };
-});
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-/** Everything that needs a person, worst first. Reuses the page's cached Postiz reads; adds one database read and one
- * cached Postiz notifications read. */
-export async function alerts({ db, connected, scheduled }: {
-  db: { active: Video[]; failed: Video[]; lastSeen: Date | null; brand?: { id: string } };
-  connected: { data: Channel[] } | null;
-  scheduled: { data: Post[] } | null;
-}): Promise<Alert[]> {
-  const [state, refreshes] = await Promise.all([settle(automationState(db.brand?.id)), settle(refreshFailures())]);
-  const list: Alert[] = [];
-  const add = (tone: Alert['tone'], title: string, detail: string, href: string, action: string) =>
-    list.push({ tone, title, detail, href, action });
-
-  if (!isOnline(db.lastSeen)) add('danger', 'Generator offline', db.lastSeen ? `Last heartbeat ${ago(db.lastSeen)}` : 'No heartbeat yet', '/system', 'Check system health');
-  if (!connected || !scheduled || !refreshes) add('warning', 'Some Postiz data unavailable', 'Post and account alerts may be missing until Postiz responds', '/system', 'Check system health');
-  if (!state) add('warning', 'Publishing checks unavailable', 'Automation, delivery and preview status could not be loaded', '/system', 'Check system health');
-
-  for (const v of db.failed) add('danger', `Generation failed: ${v.title ?? v.tip}`, `${v.stage ?? 'Generation'} · ${ago(v.updated_at)}`, `/videos/${v.id}`, 'Open video');
-  for (const v of db.active.filter(isStalled)) add('warning', `Stalled: ${v.title ?? v.tip}`, `${v.stage ?? 'Generating'}, no update since ${ago(v.updated_at)}`, `/videos/${v.id}`, 'Open video');
-  for (const v of state?.previews ?? []) add('warning', `Preview upload failed: ${v.title}`, 'The preview upload to Postiz failed; retry from the video', `/videos/${v.id}`, 'Open video');
-
-  for (const p of scheduled?.data.filter(p => p.state === 'ERROR') ?? []) {
-    add('danger', `Post failed on ${p.integration.name}`, `${platform(p.integration.providerIdentifier).name} · due ${ago(p.publishDate)}`, `/publishing?post=${encodeURIComponent(p.id)}`, 'Review post');
-  }
-  if (state?.unresolved) add('warning', `${plural(state.unresolved, 'delivery')} unconfirmed`, 'Postiz never confirmed these posts. Check Publishing before retrying so nothing posts twice', '/publishing', 'Open publishing');
-  if (state?.stuck) add('warning', `${plural(state.stuck, 'post change')} unconfirmed`, 'An edit, schedule or delete stopped midway. Check the post in Publishing', '/publishing', 'Open publishing');
-
-  for (const c of connected?.data.filter(c => c.disabled) ?? []) {
-    add('warning', `${c.name} is disabled`, `${platform(c.identifier).name} account disabled in Postiz; nothing posts to it`, '/channels', 'Open channels');
-  }
-  // Postiz's public channel list hides refreshNeeded, so expired logins come from its notifications: last 7 days, latest per platform.
-  const recent = Map.groupBy(refreshes?.filter(r => Date.parse(r.at) > Date.now() - 7 * DAY) ?? [], r => r.provider);
-  for (const [provider, rs] of recent) {
-    // Newest first, as Postiz returns them.
-    add('danger', `${platform(provider).name} login could not refresh`,
-      `Postiz reported ${rs.length === 1 ? 'a failed refresh' : `${rs.length} failed refreshes`}, latest ${ago(rs[0].at)}. Reconnect the account unless that's done`, '/channels', 'Open channels');
-  }
-
-  if (state) {
-    if (state.paused) add('warning', 'Automated publishing paused', 'Scheduled slots will not publish until resumed', '/automation', 'Open automation');
-    if (connected) {
-      const enabled = new Set(connected.data.filter(c => !c.disabled).map(c => c.id));
-      for (const s of state.schedules.filter(s => !s.integrations.some(id => enabled.has(id)))) {
-        add('warning', `${s.brand} has no enabled automated accounts`, 'Its publishing schedule has nowhere to post', '/automation', 'Open automation');
-      }
-    }
-  }
-  // Drafts never publish on their own. Postiz's current post state decides, not videos.status, which can lag behind
-  // a schedule or delete. Without posts nothing is claimed; the Postiz alert above covers that.
-  const drafted = new Set(scheduled?.data.filter(p => p.state === 'DRAFT').map(p => p.id));
-  const awaiting = state?.automated.filter(v => v.postiz_post_ids.some(id => drafted.has(id))) ?? [];
-  if (awaiting.length) {
-    add('warning', `${awaiting.length} automated ${awaiting.length === 1 ? 'video awaits' : 'videos await'} approval`,
-      awaiting.slice(0, 3).map(v => v.title).join(' · '), '/publishing', 'Review drafts');
-  }
-  const reviewing = new Set(awaiting.flatMap(v => v.postiz_post_ids));
-  const drafts = scheduled?.data.filter(p => p.state === 'DRAFT' && !reviewing.has(p.id)) ?? [];
-  if (drafts.length) {
-    const overdue = drafts.filter(p => Date.parse(p.publishDate) <= Date.now()).length;
-    add('warning', `${plural(drafts.length, 'draft')} awaiting review`,
-      `${overdue ? `${overdue} past ${overdue === 1 ? 'its' : 'their'} date. ` : ''}Drafts only publish once scheduled`, '/publishing', 'Review drafts');
-  }
-
-  return list.sort((a, b) => Number(a.tone === 'warning') - Number(b.tone === 'warning'));
-}
-
-// ---------- Analytics ----------
 
 // Short-form views mostly land in the first days, so only posts this old are compared on timing.
 const SETTLED_MS = 3 * DAY;
@@ -178,6 +53,7 @@ export type Result = { post: Post; platform: string; views: number | null };
 export type Slot = { key: number; label: string; posts: number; median: number };
 export type Timing = { slots: Slot[]; verdict: string; best: Slot | null };
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const pad = (n: number) => String(n).padStart(2, '0');
 export const HOURS = { key: (d: Date) => d.getUTCHours(), label: (h: number) => `${pad(h)}:00–${pad((h + 1) % 24)}:00 UTC` };
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

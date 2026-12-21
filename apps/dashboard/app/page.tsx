@@ -2,14 +2,12 @@ import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Fragment, Suspense } from 'react';
-import { Alerts } from '../components/alerts';
 import { ActiveRun, Empty, Unavailable } from '../components/bits';
 import { Avatar, BrandFilter, Refresh } from '../components/client';
 import { Shell } from '../components/shell';
 import { channelLinks } from '../lib/channel-mapping';
 import { overview, postVideos } from '../lib/data';
 import { ago, platform, today } from '../lib/format';
-import { alerts } from '../lib/insights';
 import { channels, excerpt, posts, POST_STATE, settle, type Post } from '../lib/postiz';
 import { cn } from '../lib/utils';
 import { Performance } from './performance';
@@ -43,11 +41,10 @@ async function Overview({ searchParams }: Pick<PageProps<'/'>, 'searchParams'>) 
   const monday = shift(day, -(new Date(day).getUTCDay() + 6) % 7);
   const links = channelLinks(accounts?.data ?? [], db.brands);
   const matches = (id: string) => !db.brand || links.get(id)?.brandId === db.brand.id;
-  const connected = accounts && { data: accounts.data.filter(c => matches(c.id)) };
-  const scheduled = feed && { data: feed.data.filter(p => matches(p.integration.id)) };
-  const rows = scheduled?.data.filter(p => eastern.format(new Date(p.publishDate)) === day)
+  const connected = db.brand ? accounts?.data.filter(c => matches(c.id)) : accounts?.data;
+  const scheduled = db.brand ? feed?.data.filter(p => matches(p.integration.id)) : feed?.data;
+  const rows = scheduled?.filter(p => eastern.format(new Date(p.publishDate)) === day)
     .sort((a, b) => Date.parse(a.publishDate) - Date.parse(b.publishDate));
-  const issues = alerts({ db, connected, scheduled });
   const href = (date: string) => ({ pathname: '/', query: { ...(date !== current && { day: date }), ...(db.brand && { brand: db.brand.id }) } });
   const header = <>
     {feed && <span className="mr-3 hidden items-center gap-1.5 text-[13px] text-muted-foreground sm:flex">
@@ -97,8 +94,7 @@ async function Overview({ searchParams }: Pick<PageProps<'/'>, 'searchParams'>) 
           {rows ? <Schedule rows={rows} now={day === current ? now : null} /> : <Unavailable />}
         </Suspense>
       </section>
-      <aside className="contents @min-[900px]/main:flex min-w-0 flex-col gap-5">
-        <Suspense fallback={<Empty>Checking alerts…</Empty>}><Alerts items={issues} /></Suspense>
+      <aside className="flex min-w-0 flex-col gap-5">
         <section>
           <div className="flex h-14 items-center justify-between">
             <h3 className="text-[19px] font-semibold tracking-tight">Active pipelines</h3>
@@ -108,7 +104,7 @@ async function Overview({ searchParams }: Pick<PageProps<'/'>, 'searchParams'>) 
             : <p className="border-t py-4 text-muted-foreground">No active runs. {db.lastSeen && `Last heartbeat ${ago(db.lastSeen)}.`}</p>}
         </section>
         <Suspense fallback={<Empty>Loading performance…</Empty>}>
-          <Performance day={utc} now={now} accounts={connected?.data} posts={scheduled?.data} matches={matches} />
+          <Performance day={utc} now={now} accounts={connected} posts={scheduled} matches={matches} />
         </Suspense>
       </aside>
     </div>

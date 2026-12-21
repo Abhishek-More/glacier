@@ -56,12 +56,11 @@ export const overview = (requested: string | undefined) => read(async tx => {
     from niches n order by name`;
   const brand = brands.find(b => b.id === requested);
   const scope = brand ? tx`and n.id = ${brand.id}` : tx``;
-  const [active, failed, [beat]] = await Promise.all([
+  const [active, [beat]] = await Promise.all([
     tx<Video[]>`${videos(tx)} where v.status = 'generating' ${scope} order by v.created_at desc`,
-    tx<Video[]>`${videos(tx)} where v.status = 'failed' ${scope} and v.updated_at > now() - interval '7 days' order by v.updated_at desc limit 5`,
     tx<{ last_seen: Date }[]>`select last_seen from generator_health`,
   ]);
-  return { brands, brand, active, failed, lastSeen: beat?.last_seen ?? null };
+  return { brands, brand, active, lastSeen: beat?.last_seen ?? null };
 });
 
 export const recentVideos = (limit: number) =>
