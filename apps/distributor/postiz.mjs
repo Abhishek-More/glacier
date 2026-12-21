@@ -53,6 +53,12 @@ async function postiz(endpoint, body) {
 
 export const integrations = () => postiz('integrations');
 
+export async function publishedPosts(start, end) {
+  const query = new URLSearchParams({ startDate: start.toISOString(), endDate: end.toISOString() });
+  const { posts } = await postiz(`posts?${query}`);
+  return posts.filter(p => p.state === 'PUBLISHED' && (p.releaseURL || p.releaseId));
+}
+
 // Postiz post entries for channels [{id, platform?}]; a given platform must match the live integration.
 async function postsFor(channels, title) {
   const live = await integrations();
