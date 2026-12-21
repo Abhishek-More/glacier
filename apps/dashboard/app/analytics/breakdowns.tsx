@@ -156,13 +156,14 @@ export function Breakdowns({ report, platformsPanel, timingPanel }: { report: Re
     <Tabs value={tab} onValueChange={setTab} aria-label="Performance breakdown" render={<section />}
       className="@container min-w-0 gap-0 overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
       <div className="flex items-center justify-between gap-3 border-b pr-4 @2xl:pr-5">
-        {/* Padding leaves room for the line indicator so the scroll container never clips it. */}
-        <TabsList variant="line" aria-label="Breakdown" className="h-auto min-w-0 justify-start overflow-x-auto px-4 py-2.5 [scrollbar-width:none] @2xl:px-5">
+        {/* Full-height tabs so the active underline sits on the divider, as in the Paper design. */}
+        <TabsList variant="line" aria-label="Breakdown" className="h-[51px] min-w-0 justify-start gap-4 overflow-x-auto px-4 py-0 [scrollbar-width:none] @2xl:h-[54px] @2xl:gap-6 @2xl:px-5">
           {TABS.map((t, i) => (
-            <TabsTrigger key={t} value={i} className="flex-none">
+            <TabsTrigger key={t} value={i}
+              className="h-full flex-none rounded-none border-0 border-b-2 border-transparent px-0 pt-0.5 pb-0 font-[490] tracking-[-0.01em] text-muted-foreground after:hidden hover:text-foreground data-active:hover:text-primary focus-visible:border-transparent focus-visible:bg-muted focus-visible:ring-0 focus-visible:outline-none data-active:border-primary data-active:focus-visible:border-primary data-active:font-[610] data-active:text-primary">
               {t}
               {counts[i] != null && (
-                <span className={cn('rounded-[5px] px-1.5 text-xs leading-5 font-semibold tabular-nums',
+                <span className={cn('rounded-[5px] px-[5px] text-xs leading-[19px] font-semibold tabular-nums',
                   i === tab ? 'bg-primary/10 text-primary' : i === 2 ? 'bg-warning/10 text-warning' : 'bg-muted text-muted-foreground')}>
                   {counts[i]}
                 </span>
