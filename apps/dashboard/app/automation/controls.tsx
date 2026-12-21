@@ -70,9 +70,7 @@ export function AutomationList({ rows, brands, scope, access, paused }: {
   const current = scope && byId.get(scope);
   const visible = scope ? rows.filter(a => a.brandId === scope) : rows;
   return <>
-    <div className="flex min-h-[46px] flex-wrap items-center justify-between gap-2">
-      <h1 className="text-[27px] leading-[38px] font-[650] tracking-[-0.045em] lg:text-[30px] lg:leading-[42px]">Automation</h1>
-      <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
         {current && access !== 'disabled' && <Button variant="outline" onClick={() => select({ brand: current })}>Edit brand</Button>}
         {access === 'open' && <form action={pause}>
           <input type="hidden" name="paused" value={String(!paused)} />
@@ -80,7 +78,6 @@ export function AutomationList({ rows, brands, scope, access, paused }: {
             {paused ? <Play /> : <Pause />} {paused ? 'Resume all' : 'Pause all'}
           </Button>
         </form>}
-      </div>
     </div>
     {pauseResult && <p role="status" className={pauseResult.ok ? 'text-muted-foreground' : 'text-destructive'}>{pauseResult.text}</p>}
     {feedback && <p role="status" className={feedback.ok ? 'sr-only' : 'text-destructive'}>{feedback.text}</p>}

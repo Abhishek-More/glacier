@@ -27,10 +27,7 @@ async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchPa
   const open = access === 'open';
   if (open && query.connected === '1') return <FinishConnection />;
   return <>
-    <div className="flex min-h-[46px] items-center justify-between gap-3">
-      <h1 className="text-[27px] leading-[38px] font-[650] tracking-[-0.045em] lg:text-[30px] lg:leading-[42px]">Channels</h1>
-      {open && <Connect />}
-    </div>
+    {open && <div className="flex justify-end"><Connect /></div>}
     <Access />
     <Refresh active={false} />
     <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 lg:mt-1">

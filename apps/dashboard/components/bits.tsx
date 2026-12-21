@@ -4,7 +4,7 @@ import { ago, clock, platform } from '../lib/format';
 import { cn } from '../lib/utils';
 import { Avatar } from './client';
 import { Badge } from './ui/badge';
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from './ui/card';
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './ui/card';
 import { Progress } from './ui/progress';
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
@@ -44,15 +44,17 @@ export function Panel({ title, action, children, className }: {
 
 export function Kpis({ items }: { items: { label: string; value: string; note?: string; tone?: Tone }[] }) {
   return (
-    <Card className="grid grid-cols-2 gap-0 py-0 lg:grid-cols-4">
+    <div className="grid grid-cols-1 gap-4 *:data-[slot=card]:bg-linear-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs @xl/main:grid-cols-2 @5xl/main:grid-cols-4">
       {items.map(item => (
-        <div key={item.label} className="flex min-w-0 flex-col gap-0.5 px-5 py-4 odd:border-r nth-[-n+2]:border-b lg:border-r lg:nth-[-n+2]:border-b-0 lg:last:border-r-0">
-          <span className="text-[13px] text-muted-foreground">{item.label}</span>
-          <span className={cn('font-heading text-3xl font-semibold tracking-tight', item.tone && TONES[item.tone].split(' ')[1])}>{item.value}</span>
-          {item.note && <span className="truncate text-xs text-muted-foreground">{item.note}</span>}
-        </div>
+        <Card key={item.label} className="@container/card">
+          <CardHeader>
+            <CardDescription>{item.label}</CardDescription>
+            <CardTitle className={cn('text-2xl font-semibold tabular-nums @[250px]/card:text-3xl', item.tone && TONES[item.tone].split(' ')[1])}>{item.value}</CardTitle>
+          </CardHeader>
+          {item.note && <CardFooter className="text-sm text-muted-foreground"><span className="line-clamp-1">{item.note}</span></CardFooter>}
+        </Card>
       ))}
-    </Card>
+    </div>
   );
 }
 

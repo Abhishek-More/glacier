@@ -116,8 +116,7 @@ export function Overview({ report, platforms, selectedPlatform }: Props) {
   const empty = !lines.some(s => s.key !== 'previous' && s.points);
 
   return <div className="flex min-w-0 flex-col gap-5">
-    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-      <h1 className="text-[28px] leading-10 font-[620] tracking-[-0.045em] md:text-3xl md:leading-[42px]">Analytics</h1>
+    <header className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3">
       <div className="flex min-w-0 items-center gap-2 max-sm:w-full sm:gap-2.5">
         <NativeSelect aria-label="Platform" value={selectedPlatform} onChange={e => go(days, e.target.value)} className="min-w-0 flex-1 sm:flex-none">
           <NativeSelectOption value="">All platforms</NativeSelectOption>
