@@ -2,6 +2,8 @@ import type postgres from 'postgres';
 
 export type Visibility = 'public' | 'private' | 'unlisted';
 
+export const MAX_CHANNELS = 20;
+
 /**
  * One manual publish request. `date` is ISO UTC. Each caption already holds links, brand default text and the
  * Instagram title; the server only appends hashtags.
@@ -19,7 +21,7 @@ export type PublishInput = {
 export type Brand = { id: string; name: string; defaultCaption: string; hashtags: string; disclosure: string };
 /** A live Postiz channel; brandId is null if neither a saved route nor a unique name matches. */
 export type Destination = {
-  id: string; name: string; picture: string; identifier: string; brandId: string | null; disabled: boolean; reconnect: boolean;
+  id: string; name: string; profile: string; identifier: string; brandId: string | null; disabled: boolean; reconnect: boolean;
 };
 export type Product = { id: string; brandId: string; name: string; category: string; link: string; affiliate: boolean; tipIds: string[] };
 /**
@@ -27,7 +29,7 @@ export type Product = { id: string; brandId: string; name: string; category: str
  * `postedTo` holds channels with a live dashboard delivery; `unsettled` means one is still pending or unknown.
  */
 export type Render = {
-  id: string; title: string; caption: string; tip: string; tipId: string; brandId: string; status: string;
+  id: string; title: string; caption: string; tip: string; tipId: string; brandId: string; status: string; duration: number | null;
   preview: string | null; ready: boolean; requested: boolean; previewError: string | null; postedTo: string[]; unsettled: boolean;
 };
 

@@ -1,0 +1,121 @@
+import { Check, ChevronLeft, ChevronRight, Clapperboard, Film, LoaderCircle, Search, Upload } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useState, useTransition } from 'react';
+import { Progress } from '../../../components/bits';
+import { Refresh } from '../../../components/client';
+import { clock } from '../../../lib/format';
+import { cn } from '../../../lib/utils';
+import { requestPreview } from './actions';
+import type { Brand, Render } from './types';
+import { MAX_UPLOAD_BYTES, uploadVideo } from './upload';
+
+export type Source = { kind: 'video'; id: string } | { kind: 'upload'; id: string; name: string; url: string; bytes: number };
+
+export function Library({ brands, renders, source, onPick, uploading, onUploading }: {
+  brands: Brand[]; renders: Render[]; source: Source | null; onPick: (source: Source) => void;
+  uploading: boolean; onUploading: (busy: boolean) => void;
+}) {
+  const [term, setTerm] = useState('');
+  const [brand, setBrand] = useState('');
+  const [page, setPage] = useState(() => Math.max(0, Math.floor(renders.findIndex(r => r.id === source?.id) / 4)));
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState('');
+  const [over, setOver] = useState(false);
+  const query = term.trim().toLowerCase();
+  const filtered = renders.filter(r => (!brand || brand === r.brandId) && (!query || `${r.title} ${r.tip}`.toLowerCase().includes(query)));
+  const offset = page * 4;
+
+  async function upload(file?: File) {
+    if (!file || uploading) return;
+    setError('');
+    setProgress(0);
+    onUploading(true);
+    try {
+      const { id } = await uploadVideo(file, setProgress);
+      onPick({ kind: 'upload', id, name: file.name, url: URL.createObjectURL(file), bytes: file.size });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Upload failed. Try again.');
+    } finally {
+      onUploading(false);
+    }
+  }
+
+  return <>
+    <div className="flex gap-3">
+      <label className="relative min-w-0 flex-1"><Search size={19} className="absolute top-3 left-3.5 text-muted-foreground" />
+        <input type="search" className="field h-11 pl-10" placeholder="Search videos" aria-label="Search videos" value={term} onChange={e => { setTerm(e.target.value); setPage(0); }} />
+      </label>
+      <select aria-label="Filter videos by brand" className="field h-11 max-w-[42%] sm:w-[170px]" value={brand} onChange={e => { setBrand(e.target.value); setPage(0); }}>
+        <option value="">All brands</option>
+        {brands.filter(b => renders.some(r => r.brandId === b.id)).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select>
+    </div>
+    <div>
+      {!filtered.length && <p role="status" className="py-5 text-muted-foreground">{renders.length ? 'No matching videos.' : 'No finished renders yet. Upload an MP4 below.'}</p>}
+      {filtered.slice(offset, offset + 4).map(r => {
+        const active = source?.kind === 'video' && r.id === source.id;
+        const status = r.unsettled ? 'Unconfirmed posts' : !r.ready ? 'Needs preview' : r.postedTo.length ? `${r.status} · ${r.postedTo.length} channels` : '';
+        return <button key={r.id} aria-pressed={active} disabled={uploading} onClick={() => { setError(''); onPick({ kind: 'video', id: r.id }); }}
+          className={cn('flex min-h-[82px] w-full cursor-pointer items-center gap-3 border-b px-2 text-left last:border-transparent hover:bg-muted/60 disabled:opacity-60 sm:min-h-[86px] sm:gap-4 sm:px-4', active && 'rounded-[11px] border-transparent bg-accent-soft/60 ring-[1.5px] ring-accent ring-inset')}>
+          <span className="grid h-[54px] w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground sm:w-[86px]">
+            {r.ready && r.preview ? <video aria-hidden src={`${r.preview}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" /> : <Film size={20} />}
+          </span>
+          <span className="min-w-0 flex-1"><span className="block truncate font-[560] sm:text-base" title={r.title}>{r.title}</span>
+            <span className="mt-1 block truncate text-[13px] text-muted-foreground sm:text-sm">{brands.find(b => b.id === r.brandId)?.name}{status && ` · ${status}`}</span>
+          </span>
+          <span className="text-sm text-muted-foreground tabular-nums sm:mr-4">{r.duration != null && clock(r.duration)}</span>
+          <span className={cn('grid size-[22px] shrink-0 place-items-center rounded-full border border-[#ccd2dc]', active && 'border-accent bg-accent text-white')}>{active && <Check size={15} />}</span>
+        </button>;
+      })}
+      {filtered.length > 4 && <div className="mt-2 flex items-center justify-end gap-2 text-sm text-muted-foreground">
+        <span className="mr-auto" aria-live="polite">{offset + 1}–{Math.min(offset + 4, filtered.length)} of {filtered.length} recent videos</span>
+        <button aria-label="Previous videos" className="btn px-2" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft size={16} /></button>
+        <button aria-label="Next videos" className="btn px-2" disabled={offset + 4 >= filtered.length} onClick={() => setPage(page + 1)}><ChevronRight size={16} /></button>
+      </div>}
+    </div>
+    <div className={cn('flex min-h-[104px] flex-wrap items-center gap-3 rounded-xl border-[1.5px] border-dashed border-[#bac6d9] p-4 sm:gap-4 sm:px-6', over && 'border-accent bg-accent-soft')}
+      onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={e => { e.preventDefault(); setOver(false); void upload(e.dataTransfer.files[0]); }}>
+      <span className="hidden size-11 place-items-center rounded-full bg-accent-soft text-accent sm:grid"><Upload size={22} /></span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-[570] sm:text-base">{uploading ? progress === 1 ? 'Finishing upload…' : `Uploading ${Math.round(progress * 100)}%` : source?.kind === 'upload' ? source.name : 'Drop an MP4 here'}</p>
+        {uploading ? <Progress value={Math.round(progress * 100)} /> : <p className="mt-1 text-sm text-muted-foreground">{source?.kind === 'upload' ? 'Uploaded' : `Up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`}</p>}
+      </div>
+      <label className="btn focus-within:ring-2 focus-within:ring-accent" aria-disabled={uploading}>Browse files
+        <input type="file" accept="video/mp4,.mp4" className="sr-only" disabled={uploading} onChange={e => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
+      </label>
+      {error && <p role="alert" className="w-full text-sm text-danger">{error}</p>}
+    </div>
+  </>;
+}
+
+export function Media({ source, render }: { source: Source | null; render?: Render }) {
+  const router = useRouter();
+  const [error, setError] = useState('');
+  const [metadata, setMetadata] = useState('');
+  const [pending, start] = useTransition();
+  const src = source?.kind === 'upload' ? source.url : render?.ready ? render.preview : null;
+  const awaiting = render && !render.ready && !render.previewError && render.requested;
+  function request(id: string) {
+    start(async () => {
+      const message = await requestPreview(id).catch(() => 'Could not request the preview. Try again.');
+      setError(message);
+      if (!message) start(() => router.refresh());
+    });
+  }
+  return <aside aria-label="Video preview" className="flex flex-col items-center justify-center gap-3 border-b bg-[#f5f7fa] p-4 lg:sticky lg:top-[76px] lg:h-[calc(100dvh-76px)] lg:gap-5 lg:border-r lg:border-b-0 lg:p-8">
+    {awaiting && <Refresh active />}
+    {src ? <video src={src} controls playsInline preload="metadata" aria-label={render?.title ?? 'Uploaded video'}
+      className="aspect-[9/16] h-[min(32dvh,260px)] max-w-full rounded-[18px] bg-black object-contain shadow-lg lg:h-[min(640px,calc(100dvh-212px))]"
+      onLoadedMetadata={({ currentTarget: v }) => setMetadata(`${v.videoWidth} × ${v.videoHeight} · MP4 · ${clock(v.duration)}`)}
+      onError={() => setError('Video unavailable. Check the preview before publishing.')} />
+      : <div className="flex max-w-[340px] flex-col items-center gap-3 text-center text-muted-foreground" aria-live="polite">
+          {awaiting ? <LoaderCircle className="animate-spin" /> : <Clapperboard size={32} />}
+          {render && <p className="font-semibold text-foreground">{render.title}</p>}
+          {!source ? 'Choose a video to preview it here.' : render?.previewError ? 'The preview upload failed.' : awaiting ? 'The Mac mini is uploading the preview…' : 'Upload a preview from the Mac mini to watch and post this render.'}
+          {render && !awaiting && <button className="btn" disabled={pending} onClick={() => request(render.id)}>{pending ? 'Requesting…' : render.previewError ? 'Retry upload' : 'Upload preview'}</button>}
+        </div>}
+    {metadata && <p className="text-sm text-muted-foreground">{metadata}{source?.kind === 'upload' && ` · ${(source.bytes / 1048576).toFixed(1)} MB`}</p>}
+    {(error || render?.previewError) && <p role="alert" className="max-w-full text-center text-sm wrap-anywhere text-danger">{error || render?.previewError}</p>}
+  </aside>;
+}

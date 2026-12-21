@@ -19,7 +19,7 @@ export const MORE = NAV.slice(4);
 const TABS = [...NAV.slice(0, 4), { href: '/more', label: 'More', icon: Ellipsis }] as const;
 type Section = (typeof TABS)[number]['href'] | (typeof MORE)[number]['href'];
 
-function Logo() {
+export function Logo() {
   return (
     <span className="flex items-center gap-[9px]">
       <svg width="29" height="25" viewBox="0 0 35 30" aria-hidden>

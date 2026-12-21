@@ -5,9 +5,9 @@ import { z } from 'zod';
 import { currentLinks } from '../../../lib/channel-mapping';
 import { freshChannels, invalidatePostiz, postiz, PostizError } from '../../../lib/postiz';
 import { requireWrite, wakeStudio, writeDb } from '../../../lib/studio';
-import type { PublishInput } from './types';
+import { MAX_CHANNELS, type PublishInput } from './types';
 
-type Result = { message: string; ok: boolean };
+export type Result = { message: string; ok: boolean };
 type Tx = postgres.TransactionSql;
 type Delivery = { id: string; integration_id: string; state: 'pending' | 'confirmed' | 'unknown' | 'rejected' | 'cancelled'; post_id: string | null };
 type VideoRow = {
@@ -31,7 +31,7 @@ const Input = z.strictObject({
     caption: z.string().trim().max(5000, 'Keep captions to 5,000 characters.'),
     hashtags: z.string().trim().max(1000, 'Keep hashtags to 1,000 characters.'),
     visibility: z.enum(['public', 'private', 'unlisted']),
-  })).min(1, 'Choose at least one channel.').max(20),
+  })).min(1, 'Choose at least one channel.').max(MAX_CHANNELS),
 }) satisfies z.ZodType<PublishInput>;
 
 // Mirrors the distributor's settings(); only YouTube visibility is chosen per post.
