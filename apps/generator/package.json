@@ -12,7 +12,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "db:migrate": "node --env-file=../../.env src/migrate.ts",
+    "db:migrate": "node --env-file-if-exists=../../.env src/migrate.ts",
     "gen": "node --env-file=../../.env src/cli.ts",
     "heartbeat": "node --env-file=../../.env src/heartbeat.ts",
     "studio": "remotion studio remotion/index.ts",

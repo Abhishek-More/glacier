@@ -384,6 +384,8 @@ pnpm install
 pnpm --filter @glacier/generator db:migrate   # through 014_comments.sql; idempotent
 ```
 
+Pushes to `main` that add files under `apps/generator/db/` run the same command in GitHub Actions ([migrate.yml](.github/workflows/migrate.yml)) with the `DATABASE_URL_UNPOOLED` repository secret. Railway services wait for that workflow before deploying.
+
 In the [dashboard](#brands-and-automation), use **Channels → New** to connect each account. On **Automation**, enable the channels the pipeline should post to and set the brand's UTC publish times.
 
 Run once by hand and watch the dashboard, then install the timer:

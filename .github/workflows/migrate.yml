@@ -1,0 +1,25 @@
+name: Migrate database
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/generator/db/**', 'apps/generator/src/migrate.ts']
+  workflow_dispatch:
+
+# One run at a time; migrate.ts has no lock of its own.
+concurrency: migrate
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @glacier/generator --prod --ignore-scripts
+      - run: pnpm --filter @glacier/generator db:migrate
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
