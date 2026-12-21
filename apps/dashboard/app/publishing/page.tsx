@@ -113,6 +113,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {open && <RefreshButton />}
+          {open && <Button variant="outline" nativeButton={false} render={<Link href="/comments" />}>Comments</Button>}
           {access !== 'disabled' && <Button nativeButton={false} render={<Link href="/publishing/new" />}>New post</Button>}
         </div>
       </div>

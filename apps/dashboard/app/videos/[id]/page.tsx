@@ -13,7 +13,9 @@ import { studioAccess } from '../../../lib/studio';
 import { publishableRenders } from '../../publishing/new/types';
 import { clock, compact, today } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
-import { find, LIKES, POST_STATE, postAnalytics, posts, settle, value, VIEWS } from '../../../lib/postiz';
+import { postResults } from '../../../lib/insights';
+import { find, LIKES, POST_STATE, posts, settle, value, VIEWS } from '../../../lib/postiz';
+import { videoCounters } from '../../../lib/native-analytics';
 
 export default function Page({ params }: PageProps<'/videos/[id]'>) {
   return <Shell title="Video library" section="/videos"><Detail params={params} /></Shell>;
@@ -39,7 +41,8 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   ]);
   const publishable = eligible && access !== 'disabled';
   const linked = scheduled?.data.filter(p => v.postiz_post_ids.includes(p.id)) ?? [];
-  const metrics = await Promise.all(linked.map(p => (p.state === 'PUBLISHED' ? settle(postAnalytics(p.id)) : null)));
+  const published = linked.filter(p => p.state === 'PUBLISHED');
+  const [metrics, counters] = await Promise.all([postResults(published, Date.now()), videoCounters(published)]);
   const end = runEnd(v);
 
   return (
@@ -52,8 +55,11 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-xl font-semibold tracking-[-0.03em]">{v.title ?? v.tip}</h2>
           <VideoStatus video={v} />
+          {access === 'open' && (
+            <Button variant="outline" className="ml-auto" nativeButton={false} render={<Link href={`/comments?view=banks&edit=${v.id}`} />}>Reply bank</Button>
+          )}
           {publishable && (
-            <Button className="ml-auto" nativeButton={false} render={<Link href={`/publishing/new?video=${v.id}`} />}>
+            <Button className={cn(access !== 'open' && 'ml-auto')} nativeButton={false} render={<Link href={`/publishing/new?video=${v.id}`} />}>
               <Send aria-hidden />Publish
             </Button>
           )}
@@ -119,14 +125,16 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
             {!v.postiz_post_ids.length ? <Empty>No Postiz posts. Studio runs stop after video generation and quality checks.</Empty>
               : !scheduled ? <Empty>Postiz can't be reached right now.</Empty>
               : !linked.length ? <Empty>These posts are outside the 30-day window Postiz is queried for.</Empty>
-              : linked.map((post, i) => {
+              : linked.map(post => {
                 const [label, tone] = POST_STATE[post.state];
+                const counter = counters.get(post.id);
+                const stats = metrics.get(post.id);
                 return (
                   <div key={post.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-1 border-b px-5 py-3.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_110px_90px_90px]">
                     <ChannelCell name={post.integration.name} picture={post.integration.picture} identifier={post.integration.providerIdentifier} />
                     <Status tone={tone}>{label}</Status>
-                    <span className="text-muted-foreground">{compact(value(find(metrics[i], VIEWS)))} views</span>
-                    <span className="text-muted-foreground">{compact(value(find(metrics[i], LIKES)))} likes</span>
+                    <span className="text-muted-foreground">{compact(counter ? counter.views : value(find(stats, VIEWS)))} views</span>
+                    <span className="text-muted-foreground">{compact(counter ? counter.likes : value(find(stats, LIKES)))} likes</span>
                     {post.error && <p className="col-span-full text-destructive">{post.error}</p>}
                     {post.releaseURL && <a href={post.releaseURL} target="_blank" rel="noreferrer" className="col-span-full flex w-fit items-center gap-1 text-primary">
                       View post<ExternalLink size={13} aria-hidden />
