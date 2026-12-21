@@ -1,18 +1,17 @@
-import { LockKeyhole } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
 import { Button } from '../../components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { automation } from '../../lib/automation';
 import { channelLinks } from '../../lib/channel-mapping';
 import { platform, today } from '../../lib/format';
 import { channels, posts, settle } from '../../lib/postiz';
 import { studioAccess, studioNeedsLogin } from '../../lib/studio';
 import { lockStudio } from '../pipelines/new/actions';
-import { Unlock } from '../pipelines/new/studio';
+import { SignIn } from '../pipelines/new/studio';
 import { AutomationList, BrandFilter, HoldButton } from './controls';
 
 export default function Page({ searchParams }: PageProps<'/automation'>) {
@@ -52,12 +51,9 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
   const header = <>
     <BrandFilter brands={data.brands.map(({ id, name }) => ({ id, name }))} selected={scope?.id ?? ''} />
     {open && studioNeedsLogin() && <form action={lockStudio}>
-      <Button type="submit" variant="ghost" className="text-muted-foreground"><LockKeyhole />Lock</Button>
+      <Button type="submit" variant="ghost" className="text-muted-foreground"><LogOut />Sign out</Button>
     </form>}
-    {access === 'locked' && <Popover>
-      <PopoverTrigger render={<Button variant="ghost" className="text-muted-foreground" />}><LockKeyhole />Unlock</PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(360px,90vw)] p-0"><Unlock /></PopoverContent>
-    </Popover>}
+    {access === 'locked' && <SignIn inline />}
     {access === 'disabled' && <span className="text-muted-foreground">Read-only</span>}
   </>;
   return (

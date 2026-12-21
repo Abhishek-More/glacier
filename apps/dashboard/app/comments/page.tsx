@@ -47,7 +47,7 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
   // Viewer comments, replies and banks never render without an unlocked session; nothing is read before this check.
   if (access !== 'open') return <>
     <Access />
-    <Empty>Comments, replies and reply banks are private. Unlock the dashboard to see them.</Empty>
+    <Empty>Comments, replies and reply banks are private. Sign in to see them.</Empty>
   </>;
 
   const view = (one(raw.view) ?? 'inbox') as View;

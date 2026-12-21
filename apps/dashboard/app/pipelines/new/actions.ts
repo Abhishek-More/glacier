@@ -2,14 +2,13 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { closeSession, openSession, requireWrite, STUDIO, wakeStudio, writeDb } from '../../../lib/studio';
+import { closeSession, requireWrite, STUDIO, wakeStudio, writeDb } from '../../../lib/studio';
 
 // Site-wide session actions; <Access/> and the studio page share them.
-export async function unlock(_: string, form: FormData) { return openSession(form.get('password')); }
 export async function lockStudio() { await closeSession(); }
 
 async function change(form: FormData, operation: 'write' | 'rewrite' | 'render' | 'retry') {
-  try { await requireWrite(); } catch { return 'Unlock the studio to continue.'; }
+  try { await requireWrite(); } catch { return 'Sign in to continue.'; }
   const sql = writeDb();
   const id = form.get(operation === 'write' ? 'tipId' : 'id');
   if (typeof id !== 'string' || !z.uuid().safeParse(id).success) return 'Choose a valid topic or script.';

@@ -117,7 +117,7 @@ export async function changePost(input: { id: string; date: string; operation: O
   try {
     await requireWrite();
   } catch (error) {
-    return fail(error instanceof Error ? error.message : 'Unlock the dashboard to make changes.');
+    return fail(error instanceof Error ? error.message : 'Sign in to make changes.');
   }
   const parsed = Input.safeParse(input);
   if (!parsed.success) return fail('Choose a valid post and time.');

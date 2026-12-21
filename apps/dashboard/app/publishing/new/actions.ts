@@ -101,7 +101,7 @@ export async function publish(input: PublishInput): Promise<Result> {
   try {
     await requireWrite();
   } catch {
-    return { ok: false, message: 'Unlock the dashboard to publish.' };
+    return { ok: false, message: 'Sign in to publish.' };
   }
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'Check the post details.' };
@@ -317,7 +317,7 @@ export async function requestPreview(videoId: string): Promise<string> {
   try {
     await requireWrite();
   } catch {
-    return 'Unlock the dashboard to request a preview.';
+    return 'Sign in to request a preview.';
   }
   if (!z.uuid().safeParse(videoId).success) return 'Choose a valid video.';
   const sql = writeDb();

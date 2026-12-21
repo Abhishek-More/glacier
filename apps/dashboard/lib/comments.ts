@@ -60,7 +60,7 @@ export const BankContent = z.object({
 
 /** Comments, replies and banks are never public: every read here requires an unlocked session. */
 async function privately<T>(fn: (tx: Tx) => Promise<T>) {
-  if (await studioAccess() !== 'open') throw new Error('Unlock the dashboard to see comments.');
+  if (await studioAccess() !== 'open') throw new Error('Sign in to see comments.');
   return read(fn);
 }
 

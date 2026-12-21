@@ -20,7 +20,7 @@ export default function Page({ searchParams }: PageProps<'/costs'>) {
 }
 
 async function Costs({ searchParams }: Pick<PageProps<'/costs'>, 'searchParams'>) {
-  if (await studioAccess() !== 'open') return <><Access /><Empty>Unlock the dashboard to see billing and usage.</Empty></>;
+  if (await studioAccess() !== 'open') return <><Access /><Empty>Sign in to see billing and usage.</Empty></>;
   const { month } = await searchParams;
   const { period, current, history, alerts, runs, usage, electricity, equivalent, subscriptions, inbox, allTime } =
     await costs(typeof month === 'string' ? month : undefined);

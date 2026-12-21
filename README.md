@@ -134,7 +134,7 @@ This means removal, not just losing monetization. Rules:
 | Distribution | Account connections, calendar, scheduling, publishing, analytics | Self-hosted Postiz on Railway | Deployed; connect social accounts before posting |
 | Media storage | Public HTTPS media for Postiz and the platforms | Cloudflare R2 | Decided |
 | Distributor | Uploads MP4s once and schedules (automated) or drafts (manual) posts through the Postiz API | Mac (`apps/distributor`) | Implemented |
-| Dashboard | Public monitoring; password-protected account connections, brand automation, composing and calendar changes | Next.js on Vercel (`apps/dashboard`) | Implemented |
+| Dashboard | Public monitoring; Google sign-in for account connections, brand automation, composing and calendar changes | Next.js on Vercel (`apps/dashboard`) | Implemented |
 | Voice | Narration | `@glacier/voiceover`: local Kokoro or ElevenLabs | Implemented |
 | Word timings | Captions | Returned by the voice provider; the generator fails if the narrated words don't match the script. Whisper isn't required | Implemented |
 | LLM | Narration, captions and checking rendered frames | Claude Code (`claude -p`, Sonnet) with a JSON schema, on the local Claude subscription login (no API key) | Implemented; usage per video not measured |
@@ -306,7 +306,7 @@ TikTok is deferred; see [TikTok is deferred](#tiktok-is-deferred). [Postiz's Tik
 
 ## Costs
 
-Unlock **Costs** with the dashboard password. Monthly totals use UTC and separate billed amounts from estimates. Claude and Codex usage shows the API equivalent, not another charge. Generation usage starts with metering; earlier token counts cannot be recovered. Render electricity uses a [65 W M4 Mac mini](https://support.apple.com/en-us/103253) at an illustrative $0.17/kWh, not a measured bill.
+Sign in to see **Costs**. Monthly totals use UTC and separate billed amounts from estimates. Claude and Codex usage shows the API equivalent, not another charge. Generation usage starts with metering; earlier token counts cannot be recovered. Render electricity uses a [65 W M4 Mac mini](https://support.apple.com/en-us/103253) at an illustrative $0.17/kWh, not a measured bill.
 
 Apply `015_costs.sql` and give the dashboard reader access to `generation_usage`, `cost_reports` and `cost_receipts`. Deploy **Costs** as a separate Railway cron service (`17 * * * *`, restart **Never**, no domain), using [the worker variables](apps/distributor/railway/costs.env.example) and `apps/distributor/railway/costs.Dockerfile`. Give it Glacier's Neon connection, not Postiz's. Only configure the providers you use. The worker refreshes previous-month totals daily; failed reads retain their last successful value.
 
@@ -318,7 +318,7 @@ Apply `015_costs.sql` and give the dashboard reader access to `generation_usage`
 
 Run a separate **Comments** service on Railway. Postiz publishes the video; Glacier posts the first comment and replies through the native APIs, even while the Mac mini is asleep. Don't also schedule a Postiz thread for that first comment.
 
-1. Apply `pnpm --filter @glacier/generator db:migrate` through `014_comments.sql`. Deploy the dashboard with a password. In **Automation**, save each Postiz account against the right brand. Video and comment automation are separate switches.
+1. Apply `pnpm --filter @glacier/generator db:migrate` through `014_comments.sql`. Deploy the dashboard with Google sign-in. In **Automation**, save each Postiz account against the right brand. Video and comment automation are separate switches.
 2. Run one always-on Railway replica, repo root `/`, Dockerfile `apps/distributor/railway/comments.Dockerfile`, health check `/health`. Set [these variables](apps/distributor/railway/comments.env.example). Leave `POSTIZ_READER_URL` unset for callback verification only (`awaiting accounts`).
 3. Reuse Postiz connections. In the **Postiz** database (not Neon), run `psql -v org=WORKSPACE_ID -v integrations=ID1,ID2 -f apps/distributor/railway/postiz-comments.sql` as owner. Use the complete list of allowed Postiz integration IDs each time. Set the reader password with `\\password glacier_comments` on first setup. Set `POSTIZ_READER_URL` to the private connection URL for **glacier_comments**, never the database owner. The reader can only see active access tokens in the allowlist. Postiz handles refresh. This view targets self-hosted v2.30.0 without token encryption; encrypted values are excluded. Check the view before upgrading Postiz.
    - Verify the native IDs under **Comments → Accounts**. Registration starts **Off**. Reconnect in Postiz if permissions expire. A different native account cannot inherit an existing authorization.
@@ -450,7 +450,7 @@ Automated checks replace per-video review, so posts go out without anyone approv
 
 ## Dashboard
 
-`apps/dashboard` is the control room for routine work. It drives Postiz through its public API, so connecting accounts, posting and fixing failed posts don't need the Postiz web app. Monitoring is public. Every change, and the composer and studio, need the dashboard password.
+`apps/dashboard` is the control room for routine work. It drives Postiz through its public API, so connecting accounts, posting and fixing failed posts don't need the Postiz web app. Monitoring is public. Every change, and the composer and studio, need Google sign-in as the admin.
 
 | Page | Anyone can see | Unlocked, you can also |
 |---|---|---|
@@ -479,8 +479,9 @@ The private Railway **YouTube** job runs both syncs at `5,15,25,35,45,55 * * * *
 ### Access
 
 - **Locked by default.** Monitoring stays public, including scripts sent to video generation, captions, channel names, schedules and errors. Unselected studio drafts and every control stay private, and the server checks the session on every change, including uploads.
-- **Unlock** with `DASHBOARD_PASSWORD` on any management page (Publishing, Channels, Automation, Products, the composer or the studio). One session covers the whole dashboard and lasts 12 hours; **Lock** ends it early. Use a long, random password over HTTPS.
-- **Read-only deployment:** without `DASHBOARD_PASSWORD` and a writable `DATABASE_URL`, a hosted dashboard shows monitoring only and its controls stay unavailable. Local `pnpm dev` on loopback opens directly unless a password is set.
+- **Sign in with Google** on any management page (Publishing, Channels, Automation, the composer or the studio). Only `abhimore74@gmail.com` (`ADMIN` in `lib/studio.ts`) gets a session. One session covers the whole dashboard and lasts 12 hours; **Sign out** ends it early.
+- **Google client:** a Web OAuth client with the redirect URI `https://dashboard.glaciersocials.com/auth/callback` (add `http://127.0.0.1:3000/auth/callback` to sign in locally). Sign-in only works on hosts whose callback is registered, not on preview URLs.
+- **Read-only deployment:** without the Google variables, `AUTH_SECRET` and a writable `DATABASE_URL`, a hosted dashboard shows monitoring only and its controls stay unavailable. Local `pnpm dev` on loopback opens directly unless the Google variables are set.
 
 ### Brands and automation
 
@@ -547,7 +548,8 @@ To deploy to Vercel, create a project with root directory `apps/dashboard`, then
 |---|---|
 | `DASHBOARD_DATABASE_URL` | Optional read-only Neon pooled URL for reads. Needs select on every table, including `script_requests` and the `010_publishing.sql` tables. Defaults to `DATABASE_URL`. |
 | `DATABASE_URL` | Neon pooled URL used for changes. Needs read access plus insert, update and delete on `script_requests`, `videos`, `niches`, `channels`, `products`, `tip_products`, `publication_control`, `manual_uploads`, `deliveries`, `post_operations`, `upload_staging`, `upload_chunks`, `comment_settings`, `comment_templates` and `comments`. |
-| `DASHBOARD_PASSWORD` | Password for changes. Omit for a read-only deployment. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Web OAuth client for admin sign-in. Omit for a read-only deployment. |
+| `AUTH_SECRET` | Random string that signs sessions, e.g. `openssl rand -hex 32`. Changing it signs everyone out. |
 | `POSTIZ_URL`, `POSTIZ_API_KEY` | Same as the distributor |
 
 ## Generator

@@ -1,8 +1,9 @@
 import 'server-only';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
+import { NextResponse, type NextRequest } from 'next/server';
 import postgres from 'postgres';
 import { isOnline, read, type Beat, type Script } from './data';
 
@@ -14,20 +15,24 @@ export type Draft = {
 };
 
 export const STUDIO = '/pipelines/new';
-const password = process.env.DASHBOARD_PASSWORD;
-// One site-wide session, renamed from the old studio-only cookie, which now expires unused.
+/** The only Google account that can sign in. */
+export const ADMIN = 'abhimore74@gmail.com';
+const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret, AUTH_SECRET: secret } = process.env;
+// One site-wide session.
 const SESSION = 'glacier-session';
+const OAUTH = 'glacier-oauth';
 const MAX_AGE = 12 * 3600;
-// Secure follows the validated Origin, so Vercel (https) and local production QA on http://127.0.0.1 both work.
+// Secure follows the origin, so Vercel (https) and local production QA on http://127.0.0.1 both work.
 const cookie = (origin: string) => ({ httpOnly: true, secure: origin.startsWith('https:'), sameSite: 'lax', path: '/' } as const);
 
-export function studioNeedsLogin() { return !!password; }
+export function studioNeedsLogin() { return !!(clientId && clientSecret && secret); }
 
-const signature = (value: string) => createHmac('sha256', password!).update(`session:${value}`).digest('hex');
+// AUTH_SECRET signs sessions; rotating it signs everyone out.
+const signature = (value: string) => createHmac('sha256', secret!).update(`session:${value}`).digest('hex');
 
 export async function studioAccess(): Promise<'open' | 'locked' | 'disabled'> {
   if (!process.env.DATABASE_URL) return 'disabled';
-  if (!password) {
+  if (!studioNeedsLogin()) {
     // Only the loopback-bound `pnpm dev` command opts in. Never trust Host alone on a deployment.
     if (process.env.NODE_ENV !== 'development' || process.env.GLACIER_LOCAL_STUDIO !== '1') return 'disabled';
     const host = (await headers()).get('host') ?? '';
@@ -58,7 +63,7 @@ async function sameOrigin() {
 /** Call first in every server action and upload route. Throws unless this is a same-origin request with an open session. */
 export async function requireWrite(): Promise<void> {
   await sameOrigin();
-  if (await studioAccess() !== 'open') throw new Error('Unlock the dashboard to make changes.');
+  if (await studioAccess() !== 'open') throw new Error('Sign in to make changes.');
 }
 
 let pool: postgres.Sql | undefined;
@@ -69,18 +74,60 @@ export function writeDb(): postgres.Sql {
   return pool ??= postgres(url, { max: 2, idle_timeout: 20, connect_timeout: 10, onnotice: () => {} });
 }
 
-/** Starts a signed 12h session. Returns a message for the form, empty on success. */
-export async function openSession(input: FormDataEntryValue | null): Promise<string> {
-  let origin: string;
-  try { origin = await sameOrigin(); } catch { return 'Reload the page and try again.'; }
-  if (!password || !process.env.DATABASE_URL) return 'Studio access is not configured.';
-  if (typeof input !== 'string') return 'Enter the password.';
-  const digest = (text: string) => createHash('sha256').update(text).digest();
-  // ponytail: no attempt limit; rely on a long DASHBOARD_PASSWORD. Add one if the dashboard gets targeted.
-  if (!timingSafeEqual(digest(input), digest(password))) return 'Incorrect password.';
+/**
+ * The origin the browser used: x-forwarded-* on Vercel, Host locally. nextUrl rewrites 127.0.0.1 to localhost in dev, which
+ * would break the registered redirect URI and drop the session cookie on the way back.
+ */
+function publicOrigin(request: NextRequest) {
+  const first = (name: string) => request.headers.get(name)?.split(',')[0].trim();
+  return `${first('x-forwarded-proto') ?? request.nextUrl.protocol.slice(0, -1)}://${first('x-forwarded-host') ?? first('host')}`;
+}
+
+/** GET /auth/google: sends the browser to Google with a one-time state cookie that also remembers where to return. */
+export function googleSignIn(request: NextRequest) {
+  if (!studioNeedsLogin()) return new Response('Google sign-in is not configured.', { status: 503 });
+  const origin = publicOrigin(request);
+  const { searchParams } = request.nextUrl;
+  const wanted = searchParams.get('next') ?? '/';
+  // Same-site paths only: "//host" and "/\host" would leave the dashboard.
+  const next = /^\/(?![/\\])/.test(wanted) ? wanted : '/';
+  const state = randomBytes(16).toString('hex');
+  const google = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  google.search = new URLSearchParams({
+    client_id: clientId!, redirect_uri: `${origin}/auth/callback`, response_type: 'code', scope: 'openid email', state, login_hint: ADMIN,
+  }).toString();
+  const response = NextResponse.redirect(google);
+  response.cookies.set(OAUTH, `${state}:${next}`, { ...cookie(origin), path: '/auth', maxAge: 600 });
+  return response;
+}
+
+/** GET /auth/callback: exchanges Google's code and starts a signed 12h session for ADMIN only. */
+export async function googleCallback(request: NextRequest) {
+  const origin = publicOrigin(request);
+  const { searchParams } = request.nextUrl;
+  const saved = request.cookies.get(OAUTH)?.value ?? '';
+  const cut = saved.indexOf(':');
+  const code = searchParams.get('code');
+  // The state cookie is the CSRF check: Google's redirect carries no Origin header.
+  if (!studioNeedsLogin() || cut < 0 || searchParams.get('state') !== saved.slice(0, cut)) return new Response('Sign-in expired. Go back and try again.', { status: 400 });
+  if (!code) return new Response('Sign-in was cancelled.', { status: 400 });
+  const token = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    body: new URLSearchParams({ code, client_id: clientId!, client_secret: clientSecret!, redirect_uri: `${origin}/auth/callback`, grant_type: 'authorization_code' }),
+  });
+  if (!token.ok) return new Response('Google rejected the sign-in. Try again.', { status: 502 });
+  const { id_token } = await token.json() as { id_token: string };
+  // Received directly from Google's token endpoint over TLS, so the signature needs no check (OpenID Connect Core 3.1.3.7).
+  const claims = JSON.parse(Buffer.from(id_token.split('.')[1], 'base64url').toString()) as { aud?: string; iss?: string; email?: string; email_verified?: boolean };
+  const issuer = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
+  if (claims.aud !== clientId || !issuer || claims.email_verified !== true || claims.email?.toLowerCase() !== ADMIN) {
+    return new Response(`${claims.email ?? 'This account'} does not have access to this dashboard.`, { status: 403 });
+  }
   const expires = String(Date.now() + MAX_AGE * 1000);
-  (await cookies()).set(SESSION, `${expires}.${signature(expires)}`, { ...cookie(origin), maxAge: MAX_AGE });
-  return '';
+  const response = NextResponse.redirect(new URL(saved.slice(cut + 1), origin));
+  response.cookies.set(SESSION, `${expires}.${signature(expires)}`, { ...cookie(origin), maxAge: MAX_AGE });
+  response.cookies.set(OAUTH, '', { ...cookie(origin), path: '/auth', maxAge: 0 });
+  return response;
 }
 
 export async function closeSession() {

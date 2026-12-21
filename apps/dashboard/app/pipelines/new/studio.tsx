@@ -2,18 +2,18 @@
 
 import { LoaderCircle } from 'lucide-react';
 import Link from 'next/link';
-import { useActionState, useId, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { useActionState, useState } from 'react';
 import { Status, type Tone } from '../../../components/bits';
 import { LocalTime } from '../../../components/client';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { ago } from '../../../lib/format';
 import type { Draft, Tip } from '../../../lib/studio';
 import { cn } from '../../../lib/utils';
-import { createScript, generateVideo, retryScript, retryVideo, unlock } from './actions';
+import { createScript, generateVideo, retryScript, retryVideo } from './actions';
 
 type Action = (previous: string, form: FormData) => Promise<string>;
 
@@ -38,28 +38,11 @@ function Act({ action, fields, primary, children }: { action: Action; fields: Re
   );
 }
 
-/** Password form for the site-wide session. `inline` is the compact bar used by <Access/>. */
-export function Unlock({ inline }: { inline?: boolean }) {
-  const [error, run, pending] = useActionState(unlock, '');
-  const id = useId();
-  if (inline) return (
-    <form action={run} className="flex flex-wrap items-center gap-2">
-      <Input name="password" type="password" required autoComplete="current-password" aria-label="Password" placeholder="Password"
-        className="w-full sm:w-48" />
-      <Submit pending={pending} primary>Unlock</Submit>
-      <FieldError className="w-full">{error}</FieldError>
-    </form>
-  );
-  return (
-    <form action={run} className="flex flex-col gap-3 px-5 py-5">
-      <Field>
-        <FieldLabel htmlFor={id}>Password</FieldLabel>
-        <Input id={id} name="password" type="password" required autoComplete="current-password" />
-      </Field>
-      <FieldError>{error}</FieldError>
-      <Submit pending={pending} primary>Unlock</Submit>
-    </form>
-  );
+/** Google sign-in for the site-wide session; returns to this page. `inline` is the compact bar used by <Access/>. */
+export function SignIn({ inline }: { inline?: boolean }) {
+  const path = usePathname();
+  const button = <Button nativeButton={false} render={<a href={`/auth/google?next=${encodeURIComponent(path)}`} />}>Sign in with Google</Button>;
+  return inline ? button : <div className="px-5 py-5">{button}</div>;
 }
 
 export function RequestForm({ tips }: { tips: Tip[] }) {

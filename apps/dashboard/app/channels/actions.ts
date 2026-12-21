@@ -32,7 +32,7 @@ async function denied() {
     await requireWrite();
     return '';
   } catch (error) {
-    return error instanceof Error ? error.message : 'Unlock the dashboard to make changes.';
+    return error instanceof Error ? error.message : 'Sign in to make changes.';
   }
 }
 

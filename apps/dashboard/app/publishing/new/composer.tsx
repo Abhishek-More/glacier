@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, LoaderCircle, LockKeyhole, Pencil, Plus, Send, Tag, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, LoaderCircle, LogOut, Pencil, Plus, Send, Tag, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
@@ -182,7 +182,7 @@ function Form({ brands, destinations, products, renders, preselect, logo, lockab
         </li>)}
       </ol>
       <div className="flex items-center justify-end gap-4 text-sm font-medium text-muted-foreground sm:w-[200px]">
-        {lockable && <form action={lockStudio}><Button type="submit" variant="ghost" disabled={sending} aria-label="Lock dashboard"><LockKeyhole /><span className="hidden lg:inline">Lock</span></Button></form>}
+        {lockable && <form action={lockStudio}><Button type="submit" variant="ghost" disabled={sending} aria-label="Sign out"><LogOut /><span className="hidden lg:inline">Sign out</span></Button></form>}
         <Button variant="ghost" nativeButton={false} aria-label="Close" render={<Link href="/publishing" />}><span className="hidden sm:inline">Close</span><X /></Button>
       </div>
     </header>

@@ -22,7 +22,7 @@ async function guard(request: Request) {
   try {
     await requireWrite();
   } catch {
-    return { denied: fail(403, 'Unlock the dashboard to upload videos.'), id: null };
+    return { denied: fail(403, 'Sign in to upload videos.'), id: null };
   }
   const id = new URL(request.url).searchParams.get('id');
   return { denied: null, id: id && UUID.test(id) ? id : null };

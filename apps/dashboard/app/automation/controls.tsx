@@ -17,7 +17,7 @@ import { Textarea } from '../../components/ui/textarea';
 import type { Brand } from '../../lib/automation';
 import { platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
-import { Unlock } from '../pipelines/new/studio';
+import { SignIn } from '../pipelines/new/studio';
 import { holdAgain, saveAutomation, setPaused, type Result } from './actions';
 
 type Account = {
@@ -131,9 +131,9 @@ function Editor({ selected, unlocked, close }: {
   return <Dialog open onOpenChange={open => !open && !pending && close(null)}>
     <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-[528px]">
       <DialogHeader className="px-5 pt-5 sm:px-6">
-        <DialogTitle className="text-xl">{!unlocked ? 'Unlock automation' : account ? 'Edit automation' : 'Edit brand'}</DialogTitle>
+        <DialogTitle className="text-xl">{!unlocked ? 'Sign in to edit automation' : account ? 'Edit automation' : 'Edit brand'}</DialogTitle>
       </DialogHeader>
-      {!unlocked ? <Unlock /> : <form onSubmit={event => {
+      {!unlocked ? <SignIn /> : <form onSubmit={event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         setError('');
