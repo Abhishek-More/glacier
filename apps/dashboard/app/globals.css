@@ -1,81 +1,90 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
 
-@theme {
+/* Light only; keeps the components' dark: variants from following the OS. */
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.625rem;
+  --background: #ffffff;
+  --foreground: #17191d;
+  --card: #ffffff;
+  --card-foreground: #17191d;
+  --popover: #ffffff;
+  --popover-foreground: #17191d;
+  --primary: #2455e6;
+  --primary-foreground: #ffffff;
+  --secondary: #f3f4f7;
+  --secondary-foreground: #17191d;
+  --muted: #f3f4f7;
+  --muted-foreground: #606772;
+  --accent: #f3f4f7;
+  --accent-foreground: #17191d;
+  --destructive: #bc3838;
+  --success: #087651;
+  --warning: #9a5700;
+  --border: #e3e6eb;
+  --input: #e3e6eb;
+  --ring: #2455e6;
+  --sidebar: #f8f9fb;
+  --sidebar-foreground: #424952;
+  --sidebar-primary: #2455e6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e5edff;
+  --sidebar-accent-foreground: #2455e6;
+  --sidebar-border: #e3e6eb;
+  --sidebar-ring: #2455e6;
+}
+
+@theme inline {
   --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-heading: var(--font-geist-sans), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --color-background: #ffffff;
-  --color-foreground: #17191d;
-  --color-card: #ffffff;
-  --color-card-foreground: #17191d;
-  --color-muted: #f3f4f7;
-  --color-muted-foreground: #606772;
-  --color-border: #e3e6eb;
-  --color-sidebar: #f8f9fb;
-  --color-sidebar-foreground: #424952;
-  --color-accent: #2455e6;
-  --color-accent-soft: #e5edff;
-  --color-success: #087651;
-  --color-success-soft: #e2f3ec;
-  --color-warning: #9a5700;
-  --color-warning-soft: #fbefdc;
-  --color-danger: #bc3838;
-  --color-danger-soft: #f9e6e6;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 @layer base {
-  *, ::before, ::after { border-color: var(--color-border); }
+  * { @apply border-border outline-ring/50; }
+  html { @apply font-sans; }
   body {
-    background: var(--color-background);
-    color: var(--color-foreground);
-    font-family: var(--font-sans);
+    @apply bg-background text-foreground antialiased;
     font-size: 14px;
     line-height: 20px;
-    -webkit-font-smoothing: antialiased;
   }
-  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-}
-
-/* Shared controls; utilities still override (same specificity, later layer). */
-@layer components {
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    min-height: 40px;
-    padding: 0 14px;
-    border: 1px solid var(--color-border);
-    border-radius: 9px;
-    background: var(--color-card);
-    color: var(--color-foreground);
-    font-weight: 560;
-    letter-spacing: -0.01em;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background-color 120ms, border-color 120ms;
-  }
-  .btn:hover { background: var(--color-muted); }
-  .btn-primary { border-color: var(--color-accent); background: var(--color-accent); color: #fff; }
-  .btn-primary:hover { border-color: #1d47c4; background: #1d47c4; }
-  .btn:disabled, .btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
-  @media (min-width: 64rem) { .btn { min-height: 36px; } }
-
-  .field {
-    display: block;
-    width: 100%;
-    min-height: 40px;
-    padding: 8px 12px;
-    border: 1px solid var(--color-border);
-    border-radius: 9px;
-    background: var(--color-card);
-    color: var(--color-foreground);
-    font-size: 16px; /* 16px keeps iOS from zooming into focused inputs. */
-    line-height: 22px;
-  }
-  @media (min-width: 64rem) { .field { min-height: 36px; padding: 7px 11px; font-size: 14px; line-height: 20px; } }
-  .field::placeholder { color: var(--color-muted-foreground); }
-  .field:focus-visible { border-color: var(--color-accent); outline: 2px solid var(--color-accent-soft); outline-offset: 0; }
-  .field:disabled { background: var(--color-muted); color: var(--color-muted-foreground); cursor: not-allowed; }
-  .field[aria-invalid='true'] { border-color: var(--color-danger); }
-  textarea.field { min-height: 96px; resize: vertical; }
+  button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
 }

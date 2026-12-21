@@ -4,6 +4,7 @@ import { Empty, Kpis, Panel, Status, Unavailable } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { PostRow, When, type Item } from '../../components/posts';
 import { Shell } from '../../components/shell';
+import { Button } from '@/components/ui/button';
 import { read } from '../../lib/data';
 import { ago, today } from '../../lib/format';
 import { channels, excerpt, POST_STATE, posts, settle, type Post } from '../../lib/postiz';
@@ -161,7 +162,7 @@ function Reconcile({ ops, deliveries, posts, claimed, names }: {
 
   return (
     <Panel title="Needs reconciliation" action={<Status tone="warning">{stuck.length + unknown.length + rejected.length} open</Status>}>
-      {(!ops || !deliveries) && <p role="alert" className={`${row} text-danger`}>Couldn&apos;t load {!ops ? 'post updates' : 'manual deliveries'}. Check the database before changing posts.</p>}
+      {(!ops || !deliveries) && <p role="alert" className={`${row} text-destructive`}>Couldn&apos;t load {!ops ? 'post updates' : 'manual deliveries'}. Check the database before changing posts.</p>}
       <ul>
         {stuck.map(o => {
           const post = byId.get(o.post_id);
@@ -191,13 +192,13 @@ function Reconcile({ ops, deliveries, posts, claimed, names }: {
               <span className="flex flex-wrap items-center gap-2 font-[570]"><Status tone="warning">Outcome unknown</Status>{name}</span>
               <span className="text-[13px] text-muted-foreground">
                 Sent <When value={d.created_at.toISOString()} /> ({ago(d.created_at)}) · delivery {d.id.slice(0, 8)}
-                {d.video_id && <> · <Link href={`/videos/${d.video_id}`} className="text-accent">{d.title ?? 'Video'}</Link></>}
-                {url(d.media_path) && <> · <a href={url(d.media_path)!} target="_blank" rel="noreferrer" className="text-accent">Media</a></>}
+                {d.video_id && <> · <Link href={`/videos/${d.video_id}`} className="text-primary">{d.title ?? 'Video'}</Link></>}
+                {url(d.media_path) && <> · <a href={url(d.media_path)!} target="_blank" rel="noreferrer" className="text-primary">Media</a></>}
               </span>
-              {d.error && <span className="text-[13px] text-danger">{d.error}</span>}
+              {d.error && <span className="text-[13px] text-destructive">{d.error}</span>}
               <span className="text-[13px]">
                 {matches.length
-                  ? <>Possible matches on {name}: {matches.map((p, i) => <span key={p.id}>{i > 0 && ', '}<Link href={`/publishing?month=${p.publishDate.slice(0, 7)}`} className="text-accent">{POST_STATE[p.state][0]} <When value={p.publishDate} /></Link></span>)}. </>
+                  ? <>Possible matches on {name}: {matches.map((p, i) => <span key={p.id}>{i > 0 && ', '}<Link href={`/publishing?month=${p.publishDate.slice(0, 7)}`} className="text-primary">{POST_STATE[p.state][0]} <When value={p.publishDate} /></Link></span>)}. </>
                   : <>No matching post on {name} in the synced window. </>}
                 Check {name} before sending this again, or it may post twice.
               </span>
@@ -211,11 +212,11 @@ function Reconcile({ ops, deliveries, posts, claimed, names }: {
               <span className="flex flex-wrap items-center gap-2 font-[570]"><Status tone="danger">Rejected</Status>{name}</span>
               <span className="text-[13px] text-muted-foreground">
                 <When value={d.created_at.toISOString()} /> ({ago(d.created_at)})
-                {d.video_id && <> · <Link href={`/videos/${d.video_id}`} className="text-accent">{d.title ?? 'Video'}</Link></>}
+                {d.video_id && <> · <Link href={`/videos/${d.video_id}`} className="text-primary">{d.title ?? 'Video'}</Link></>}
               </span>
-              {d.error && <span className="text-[13px] text-danger">{d.error}</span>}
+              {d.error && <span className="text-[13px] text-destructive">{d.error}</span>}
               <span className="text-[13px]">
-                Nothing went out on {name}. To retry, <Link href={d.video_id ? `/publishing/new?video=${d.video_id}` : '/publishing/new'} className="font-medium text-accent">create a new post</Link> with only {name} selected so other channels don&apos;t post twice.
+                Nothing went out on {name}. To retry, <Link href={d.video_id ? `/publishing/new?video=${d.video_id}` : '/publishing/new'} className="font-medium text-primary">create a new post</Link> with only {name} selected so other channels don&apos;t post twice.
               </span>
             </li>
           );

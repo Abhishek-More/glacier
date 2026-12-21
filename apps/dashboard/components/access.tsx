@@ -2,8 +2,9 @@ import { LockKeyhole, LockKeyholeOpen } from 'lucide-react';
 import { lockStudio } from '../app/pipelines/new/actions';
 import { Unlock } from '../app/pipelines/new/studio';
 import { studioAccess, studioNeedsLogin } from '../lib/studio';
+import { Button } from './ui/button';
 
-const bar = 'flex flex-wrap items-center justify-between gap-3 rounded-[13px] border bg-white px-4 py-3';
+const bar = 'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10';
 const note = 'flex items-center gap-2 text-muted-foreground';
 
 /** Session status for management surfaces: unlock form, lock button, or why changes are off. Reads cookies, so render under Suspense. */
@@ -26,7 +27,7 @@ export async function Access() {
   return (
     <form action={lockStudio} className={bar}>
       <p className={note}><LockKeyholeOpen size={15} aria-hidden className="shrink-0" /> Unlocked for 12 hours on this browser.</p>
-      <button className="btn">Lock</button>
+      <Button type="submit" variant="outline">Lock</Button>
     </form>
   );
 }

@@ -1,8 +1,10 @@
 import { Plus } from 'lucide-react';
 import Link from 'next/link';
-import { Empty, Kpis, Panel, Progress, VideoStatus, elapsed, isStalled } from '../../components/bits';
+import { Empty, Kpis, Panel, VideoStatus, elapsed, isStalled } from '../../components/bits';
 import { LocalTime, Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
+import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { recentVideos } from '../../lib/data';
 import { clock } from '../../lib/format';
@@ -26,9 +28,9 @@ async function Pipelines() {
         { label: 'Rendered', value: String(runs.filter(v => v.rendered_at && v.rendered_at.getTime() > dayAgo).length), note: `Last 24 hours · ${recent('scheduled')} scheduled` },
       ]} />
       <Panel title="Runs" action={
-        <Link href="/pipelines/new" className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-white! hover:brightness-95">
-          <Plus size={16} aria-hidden />New pipeline
-        </Link>
+        <Button nativeButton={false} render={<Link href="/pipelines/new" />}>
+          <Plus aria-hidden />New pipeline
+        </Button>
       }>
         {runs.length ? (
           <Table>
@@ -42,14 +44,14 @@ async function Pipelines() {
               {runs.map(v => (
                 <TableRow key={v.id} className="[&_td]:py-3 [&_td:first-child]:pl-5 [&_td:last-child]:pr-5">
                   <TableCell className="max-w-80">
-                    <Link href={`/videos/${v.id}`} className="block truncate font-[570] hover:text-accent">{v.title ?? v.tip}</Link>
+                    <Link href={`/videos/${v.id}`} className="block truncate font-[570] hover:text-primary">{v.title ?? v.tip}</Link>
                     <span className="block truncate text-muted-foreground">{v.niche}</span>
                   </TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">#{v.id.slice(0, 8)}</TableCell>
                   <TableCell><VideoStatus video={v} /></TableCell>
                   <TableCell>
                     {v.progress == null ? <span className="text-muted-foreground">–</span> : (
-                      <span className="flex items-center gap-3"><Progress value={v.progress} /><span className="w-9 text-right font-mono text-xs">{v.progress}%</span></span>
+                      <span className="flex items-center gap-3"><Progress value={v.progress} className="flex-1" /><span className="w-9 text-right font-mono text-xs">{v.progress}%</span></span>
                     )}
                   </TableCell>
                   <TableCell className="text-right font-mono">{clock(elapsed(v))}</TableCell>

@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
+import { Button } from '../../components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { automation } from '../../lib/automation';
 import { channelLinks } from '../../lib/channel-mapping';
 import { platform, today } from '../../lib/format';
@@ -19,7 +21,7 @@ export default function Page({ searchParams }: PageProps<'/automation'>) {
   </Suspense>;
 }
 
-const warning = 'flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-soft px-4 py-3 text-warning';
+const warning = 'flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning/10 px-4 py-3 text-warning';
 
 async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'searchParams'>) {
   await io();
@@ -50,12 +52,12 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
   const header = <>
     <BrandFilter brands={data.brands.map(({ id, name }) => ({ id, name }))} selected={scope?.id ?? ''} />
     {open && studioNeedsLogin() && <form action={lockStudio}>
-      <button className="flex cursor-pointer items-center gap-2 py-2 font-medium text-muted-foreground hover:text-foreground"><LockKeyhole size={16} />Lock</button>
+      <Button type="submit" variant="ghost" className="text-muted-foreground"><LockKeyhole />Lock</Button>
     </form>}
-    {access === 'locked' && <>
-      <button popoverTarget="unlock-automation" className="flex cursor-pointer items-center gap-2 py-2 font-medium text-muted-foreground hover:text-foreground"><LockKeyhole size={16} />Unlock</button>
-      <div id="unlock-automation" popover="auto" className="m-auto w-[min(360px,90vw)] rounded-xl border bg-white shadow-xl backdrop:bg-black/25"><Unlock /></div>
-    </>}
+    {access === 'locked' && <Popover>
+      <PopoverTrigger render={<Button variant="ghost" className="text-muted-foreground" />}><LockKeyhole />Unlock</PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(360px,90vw)] p-0"><Unlock /></PopoverContent>
+    </Popover>}
     {access === 'disabled' && <span className="text-muted-foreground">Read-only</span>}
   </>;
   return (

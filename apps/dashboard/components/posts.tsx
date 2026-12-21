@@ -45,14 +45,14 @@ export function PostRow({ item, children }: { item: Item; children?: React.React
       <ChannelCell name={item.channel.name} picture={item.channel.picture} identifier={item.channel.identifier} />
       <div className="min-w-0 max-md:order-last max-md:col-span-2">
         {item.video
-          ? <Link href={`/videos/${item.video.id}`} className="line-clamp-1 font-[570] hover:text-accent">{item.video.title}</Link>
+          ? <Link href={`/videos/${item.video.id}`} className="line-clamp-1 font-[570] hover:text-primary">{item.video.title}</Link>
           : <span className="line-clamp-1">{item.text || 'No caption'}</span>}
-        {item.error && <span className="line-clamp-2 text-danger">{item.error}</span>}
+        {item.error && <span className="line-clamp-2 text-destructive">{item.error}</span>}
       </div>
       <Status tone={item.status[1]}>{item.status[0]}</Status>
       <div className="flex flex-wrap items-center justify-end gap-2 max-md:order-last max-md:col-span-2 max-md:justify-start">
         {item.url && (
-          <a href={item.url} target="_blank" rel="noreferrer" aria-label={`View on ${item.channel.name}`} className="inline-flex p-1 text-muted-foreground hover:text-accent">
+          <a href={item.url} target="_blank" rel="noreferrer" aria-label={`View on ${item.channel.name}`} className="inline-flex p-1 text-muted-foreground hover:text-primary">
             <ExternalLink size={15} aria-hidden />
           </a>
         )}

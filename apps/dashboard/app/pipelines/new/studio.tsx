@@ -2,9 +2,14 @@
 
 import { LoaderCircle } from 'lucide-react';
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
+import { useActionState, useId, useState } from 'react';
 import { Status, type Tone } from '../../../components/bits';
 import { LocalTime } from '../../../components/client';
+import { Button } from '@/components/ui/button';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import { ago } from '../../../lib/format';
 import type { Draft, Tip } from '../../../lib/studio';
 import { cn } from '../../../lib/utils';
@@ -12,22 +17,13 @@ import { createScript, generateVideo, retryScript, retryVideo, unlock } from './
 
 type Action = (previous: string, form: FormData) => Promise<string>;
 
-const field = 'w-full rounded-lg border bg-white px-3 py-2 placeholder:text-muted-foreground/70';
-const label = 'flex flex-col gap-1.5 font-medium';
-
 function Submit({ pending, primary, children }: { pending: boolean; primary?: boolean; children: React.ReactNode }) {
   return (
-    <button disabled={pending} aria-busy={pending} className={cn(
-      'inline-flex h-9 w-fit items-center gap-2 rounded-lg px-3.5 font-medium whitespace-nowrap disabled:cursor-wait disabled:opacity-60',
-      primary ? 'bg-accent text-white hover:bg-accent/90' : 'border bg-white hover:bg-muted')}>
-      {pending && <LoaderCircle size={15} className="animate-spin" aria-hidden />}
+    <Button type="submit" variant={primary ? 'default' : 'outline'} disabled={pending} aria-busy={pending} className="w-fit">
+      {pending && <LoaderCircle className="animate-spin" aria-hidden />}
       {children}
-    </button>
+    </Button>
   );
-}
-
-function Alert({ message }: { message: string }) {
-  return message ? <p role="alert" className="text-[13px] text-danger">{message}</p> : null;
 }
 
 /** One-button form posting hidden fields; disabled while the action runs so it can't be sent twice. */
@@ -37,7 +33,7 @@ function Act({ action, fields, primary, children }: { action: Action; fields: Re
     <form action={run} className="flex flex-col gap-1.5">
       {Object.entries(fields).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
       <Submit pending={pending} primary={primary}>{children}</Submit>
-      <Alert message={error} />
+      <FieldError>{error}</FieldError>
     </form>
   );
 }
@@ -45,21 +41,22 @@ function Act({ action, fields, primary, children }: { action: Action; fields: Re
 /** Password form for the site-wide session. `inline` is the compact bar used by <Access/>. */
 export function Unlock({ inline }: { inline?: boolean }) {
   const [error, run, pending] = useActionState(unlock, '');
+  const id = useId();
   if (inline) return (
     <form action={run} className="flex flex-wrap items-center gap-2">
-      <input name="password" type="password" required autoComplete="current-password" aria-label="Password" placeholder="Password"
-        className="field w-full sm:w-48" />
+      <Input name="password" type="password" required autoComplete="current-password" aria-label="Password" placeholder="Password"
+        className="w-full sm:w-48" />
       <Submit pending={pending} primary>Unlock</Submit>
-      {error && <p role="alert" className="w-full text-[13px] text-danger">{error}</p>}
+      <FieldError className="w-full">{error}</FieldError>
     </form>
   );
   return (
     <form action={run} className="flex flex-col gap-3 px-5 py-5">
-      <label className={label}>
-        Password
-        <input name="password" type="password" required autoComplete="current-password" className={field} />
-      </label>
-      <Alert message={error} />
+      <Field>
+        <FieldLabel htmlFor={id}>Password</FieldLabel>
+        <Input id={id} name="password" type="password" required autoComplete="current-password" />
+      </Field>
+      <FieldError>{error}</FieldError>
       <Submit pending={pending} primary>Unlock</Submit>
     </form>
   );
@@ -73,29 +70,29 @@ export function RequestForm({ tips }: { tips: Tip[] }) {
   const niches = [...new Set(tips.map(t => t.niche))];
   return (
     <form action={run} className="flex flex-col gap-4 px-5 py-5">
-      <label className={label}>
-        Approved tip
-        <select name="tipId" required value={tip.id} onChange={e => setTipId(e.target.value)} className={field}>
+      <Field>
+        <FieldLabel htmlFor="request-tip">Approved tip</FieldLabel>
+        <NativeSelect id="request-tip" name="tipId" required value={tip.id} onChange={e => setTipId(e.target.value)} className="w-full">
           {niches.map(niche => (
-            <optgroup key={niche} label={niche}>
-              {tips.filter(t => t.niche === niche).map(t => <option key={t.id} value={t.id}>{t.mistake}</option>)}
-            </optgroup>
+            <NativeSelectOptGroup key={niche} label={niche}>
+              {tips.filter(t => t.niche === niche).map(t => <NativeSelectOption key={t.id} value={t.id}>{t.mistake}</NativeSelectOption>)}
+            </NativeSelectOptGroup>
           ))}
-        </select>
-      </label>
+        </NativeSelect>
+      </Field>
       {tip && (
         <div className="rounded-lg bg-muted px-3 py-2.5">
           <p className="text-xs text-muted-foreground">{tip.niche} · the fix</p>
           <p>{tip.fix}</p>
         </div>
       )}
-      <label className={label}>
-        <span>Creative angle <span className="font-normal text-muted-foreground">(optional)</span></span>
-        <textarea name="brief" maxLength={500} rows={3} className={cn(field, 'resize-y')}
+      <Field>
+        <FieldLabel htmlFor="request-brief">Creative angle <span className="font-normal text-muted-foreground">(optional)</span></FieldLabel>
+        <Textarea id="request-brief" name="brief" maxLength={500} rows={3}
           placeholder="e.g. Open on the fall, then explain the fix like a coach who's tired of watching it." />
-        <span className="text-xs font-normal text-muted-foreground">Up to 500 characters. Each request writes one version; send more to compare.</span>
-      </label>
-      <Alert message={error} />
+        <FieldDescription>Up to 500 characters. Each request writes one version; send more to compare.</FieldDescription>
+      </Field>
+      <FieldError>{error}</FieldError>
       <Submit pending={pending} primary>Write script</Submit>
     </form>
   );
@@ -130,15 +127,15 @@ export function Drafts({ drafts }: { drafts: Draft[] }) {
           const [text, tone] = state(d);
           return (
             <li key={d.id} className="border-b last:border-b-0">
-              <button type="button" aria-pressed={d.id === current.id} onClick={() => setSelected(d.id)}
-                className={cn('flex w-full flex-col gap-1.5 px-5 py-3 text-left hover:bg-muted/50', d.id === current.id && 'bg-accent-soft/60 hover:bg-accent-soft/60')}>
+              <Button variant="ghost" aria-pressed={d.id === current.id} onClick={() => setSelected(d.id)}
+                className="h-auto w-full flex-col items-stretch gap-1.5 rounded-none px-5 py-3 text-left font-normal whitespace-normal aria-pressed:bg-primary/5">
                 <span className="flex items-center justify-between gap-2">
                   <Status tone={tone}>{text}</Status>
                   <span className="text-xs text-muted-foreground">{ago(d.created_at)}</span>
                 </span>
                 <span className="line-clamp-1 font-[570]">{d.narration?.title ?? d.mistake}</span>
                 <span className="line-clamp-2 text-[13px] text-muted-foreground">{d.narration?.hook || d.brief || d.niche}</span>
-              </button>
+              </Button>
             </li>
           );
         })}
@@ -174,7 +171,7 @@ function Detail({ draft: d }: { draft: Draft }) {
       )}
       {d.error && !script && (
         <div className="flex flex-col gap-3">
-          <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2.5 text-danger">{d.error}</p>
+          <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive">{d.error}</p>
           <Act action={retryScript} fields={{ id: d.id }}>Try again</Act>
         </div>
       )}
@@ -205,11 +202,11 @@ function Detail({ draft: d }: { draft: Draft }) {
         <div className="flex flex-col gap-3 rounded-lg border px-4 py-3">
           <p className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-[570]">Video</span>
-            <Link href={`/videos/${d.video_id}`} className="font-medium text-accent">Open video #{d.video_id.slice(0, 8)}</Link>
+            <Link href={`/videos/${d.video_id}`} className="font-medium text-primary">Open video #{d.video_id.slice(0, 8)}</Link>
           </p>
           {d.video_status === 'generating' && <p className="text-muted-foreground">{d.video_stage ?? 'Queued'}. Renders on the Mac mini, then stops. Nothing is uploaded or published.</p>}
           {d.video_status === 'failed' && <>
-            {d.video_error && <p role="alert" className="text-danger">{d.video_error}</p>}
+            {d.video_error && <p role="alert" className="text-destructive">{d.video_error}</p>}
             <Act action={retryVideo} fields={{ id: d.id }}>Retry video</Act>
           </>}
           {d.video_status !== 'generating' && d.video_status !== 'failed' && <p className="text-muted-foreground">Rendered. Publishing stays manual.</p>}

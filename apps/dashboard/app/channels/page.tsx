@@ -33,7 +33,7 @@ async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchPa
     </div>
     <Access />
     <Refresh active={false} />
-    <div className="overflow-hidden rounded-[13px] border bg-white lg:mt-1">
+    <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 lg:mt-1">
       <Accounts open={open} />
     </div>
   </>;

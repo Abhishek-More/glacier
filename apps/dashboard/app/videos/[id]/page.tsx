@@ -1,9 +1,13 @@
 import { ChevronLeft, ExternalLink, Send } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ChannelCell, Empty, Panel, Progress, Status, VideoStatus, elapsed, runEnd } from '../../../components/bits';
+import { ChannelCell, Empty, Panel, Status, VideoStatus, elapsed, runEnd } from '../../../components/bits';
 import { LocalTime, Refresh } from '../../../components/client';
 import { Shell } from '../../../components/shell';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
 import { video as getVideo, read, type Visual } from '../../../lib/data';
 import { studioAccess } from '../../../lib/studio';
 import { publishableRenders } from '../../publishing/new/types';
@@ -70,21 +74,21 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                     : 'The preview appears once the video is uploaded to Postiz'}
                 </span>}
           </div>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2.5 rounded-[13px] border px-5 py-4">
+          <Card><CardContent className="px-5"><dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2.5">
             <dt className="text-muted-foreground">Run</dt><dd className="truncate font-mono text-xs leading-5">{v.id}</dd>
             <dt className="text-muted-foreground">Length</dt><dd>{v.duration_seconds == null ? '–' : clock(v.duration_seconds)}</dd>
             <dt className="text-muted-foreground">Started</dt><dd><LocalTime value={v.created_at} /></dd>
             <dt className="text-muted-foreground">Rendered</dt><dd>{v.rendered_at ? <LocalTime value={v.rendered_at} /> : '–'}</dd>
             <dt className="text-muted-foreground">Total time</dt><dd className="font-mono">{clock(elapsed(v))}</dd>
-          </dl>
+          </dl></CardContent></Card>
         </div>
 
         <div className="flex min-w-0 flex-col gap-5">
           {v.error && (
-            <div role="alert" className="rounded-[13px] border border-danger/25 bg-danger-soft px-5 py-4 text-danger">
-              <p className="font-semibold">Failed{v.stage ? ` during ${v.stage}` : ''}</p>
-              <pre className="mt-1.5 font-mono text-xs leading-5 whitespace-pre-wrap">{v.error}</pre>
-            </div>
+            <Alert variant="destructive">
+              <AlertTitle>Failed{v.stage ? ` during ${v.stage}` : ''}</AlertTitle>
+              <AlertDescription><pre className="font-mono text-xs leading-5 whitespace-pre-wrap">{v.error}</pre></AlertDescription>
+            </Alert>
           )}
 
           <Panel title="Run timeline">
@@ -96,14 +100,14 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                 const seconds = ((next ? Date.parse(next.at) : end) - Date.parse(stage.at)) / 1000;
                 return (
                   <li key={stage.name + stage.at} className="grid grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b px-5 py-3 last:border-b-0">
-                    <span aria-hidden className={cn('size-2.5 rounded-full', failed ? 'bg-danger' : current ? 'animate-pulse bg-accent' : 'bg-success')} />
+                    <span aria-hidden className={cn('size-2.5 rounded-full', failed ? 'bg-destructive' : current ? 'animate-pulse bg-primary' : 'bg-success')} />
                     <span>
                       <span className="block font-medium">{stage.name}{failed && ' (failed)'}</span>
                       <span className="block text-xs text-muted-foreground"><LocalTime value={stage.at} /></span>
                     </span>
                     <span className="font-mono text-muted-foreground">{next || current || failed ? clock(seconds) : ''}</span>
                     {current && v.progress != null && v.progress < 100 && <span className="col-start-2 col-end-4 flex items-center gap-3">
-                      <Progress value={v.progress} /><span className="font-mono text-xs">{v.progress}%</span>
+                      <Progress value={v.progress} className="flex-1" /><span className="font-mono text-xs">{v.progress}%</span>
                     </span>}
                   </li>
                 );
@@ -123,8 +127,8 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                     <Status tone={tone}>{label}</Status>
                     <span className="text-muted-foreground">{compact(value(find(metrics[i], VIEWS)))} views</span>
                     <span className="text-muted-foreground">{compact(value(find(metrics[i], LIKES)))} likes</span>
-                    {post.error && <p className="col-span-full text-danger">{post.error}</p>}
-                    {post.releaseURL && <a href={post.releaseURL} target="_blank" rel="noreferrer" className="col-span-full flex w-fit items-center gap-1 text-accent">
+                    {post.error && <p className="col-span-full text-destructive">{post.error}</p>}
+                    {post.releaseURL && <a href={post.releaseURL} target="_blank" rel="noreferrer" className="col-span-full flex w-fit items-center gap-1 text-primary">
                       View post<ExternalLink size={13} aria-hidden />
                     </a>}
                   </div>

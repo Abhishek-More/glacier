@@ -29,7 +29,7 @@ async function Library() {
               )}
             </div>
             <div className="min-w-0">
-              <p className="line-clamp-2 font-[570] group-hover:text-accent">{v.title ?? v.tip}</p>
+              <p className="line-clamp-2 font-[570] group-hover:text-primary">{v.title ?? v.tip}</p>
               <p className="truncate text-muted-foreground">{v.niche} · {ago(v.created_at)}</p>
             </div>
             <VideoStatus video={v} />

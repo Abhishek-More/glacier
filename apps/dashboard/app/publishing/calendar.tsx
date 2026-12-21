@@ -2,17 +2,19 @@
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { PostRow, When, useZone, type Item } from '../../components/posts';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '../../lib/utils';
 import { PostActions } from './controls';
 
 const TONE = {
   neutral: 'bg-muted text-foreground',
-  accent: 'bg-accent-soft text-accent',
-  success: 'bg-success-soft text-success',
-  warning: 'bg-warning-soft text-warning',
-  danger: 'bg-danger-soft text-danger',
+  accent: 'bg-primary/10 text-primary',
+  success: 'bg-success/10 text-success',
+  warning: 'bg-warning/10 text-warning',
+  danger: 'bg-destructive/10 text-destructive',
 };
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const SHOWN = 3;
@@ -42,7 +44,7 @@ export function Calendar({ month, items, open, prev, next, current }: {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
         <h3 className="font-[610]" aria-live="polite">{title}</h3>
         <nav aria-label="Calendar months" className="flex items-center gap-2">
-          {month !== current && <Link href="/publishing" className="btn">This month</Link>}
+          {month !== current && <Button variant="outline" nativeButton={false} render={<Link href="/publishing" />}>This month</Button>}
           <NavLink href={prev} label="Previous month"><ChevronLeft size={16} aria-hidden /></NavLink>
           <NavLink href={next} label="Next month"><ChevronRight size={16} aria-hidden /></NavLink>
         </nav>
@@ -58,7 +60,7 @@ export function Calendar({ month, items, open, prev, next, current }: {
           return (
             <section key={date} aria-label={label(date)}
               className={cn('flex min-w-0 flex-col gap-1 border-b px-5 py-3 sm:min-h-28 sm:border-r sm:px-1.5 sm:py-1.5 sm:nth-[7n]:border-r-0', !posts.length && 'max-sm:hidden')}>
-              <span className={cn('w-fit text-xs font-medium sm:px-1', date === today && 'rounded-full bg-accent px-1.5 text-white sm:px-1.5')}>
+              <span className={cn('w-fit text-xs font-medium sm:px-1', date === today && 'rounded-full bg-primary px-1.5 text-white sm:px-1.5')}>
                 <span className="sm:hidden">{label(date)}</span><span className="max-sm:hidden">{i + 1}</span>
               </span>
               {posts.map((item, n) => (
@@ -70,38 +72,36 @@ export function Calendar({ month, items, open, prev, next, current }: {
                 </button>
               ))}
               {posts.length > SHOWN && (
-                <button type="button" onClick={() => setDay(date)} aria-haspopup="dialog" className="hidden px-1.5 text-left text-xs font-medium text-accent sm:block">
+                <Button variant="link" size="xs" onClick={() => setDay(date)} aria-haspopup="dialog" className="hidden justify-start sm:inline-flex">
                   +{posts.length - SHOWN} more
-                </button>
+                </Button>
               )}
             </section>
           );
         })}
       </div>
-      {day && <Day date={day} label={label(day)} items={byDay.get(day) ?? []} open={open} onClose={() => setDay(null)} />}
+      {day && <Day label={label(day)} items={byDay.get(day) ?? []} open={open} onClose={() => setDay(null)} />}
     </div>
   );
 }
 
 function NavLink({ href, label, children }: { href: string | null; label: string; children: React.ReactNode }) {
   return href
-    ? <Link href={href} aria-label={label} className="btn px-2">{children}</Link>
-    : <span aria-disabled="true" className="btn px-2" title="Outside the navigable range">{children}<span className="sr-only">{label} unavailable</span></span>;
+    ? <Button variant="outline" size="icon" nativeButton={false} aria-label={label} render={<Link href={href} />}>{children}</Button>
+    : <Button variant="outline" size="icon" disabled aria-label={`${label} unavailable`} title="Outside the navigable range">{children}</Button>;
 }
 
-function Day({ date, label, items, open, onClose }: { date: string; label: string; items: Item[]; open: boolean; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current?.showModal(), []);
+function Day({ label, items, open, onClose }: { label: string; items: Item[]; open: boolean; onClose: () => void }) {
   return (
-    <dialog ref={ref} aria-labelledby={`day-${date}`} onClose={onClose}
-      className="m-auto w-[min(960px,calc(100vw-2rem))] rounded-[13px] border p-0 shadow-xl backdrop:bg-black/30">
-      <div className="flex items-center justify-between gap-3 border-b px-5 py-3">
-        <h2 id={`day-${date}`} className="text-[17px] font-[610] tracking-[-0.026em]">{label}</h2>
-        <button type="button" className="btn" onClick={() => ref.current?.close()}>Close</button>
-      </div>
-      {items.length
-        ? <ul>{items.map(item => <PostRow key={item.id} item={item}>{open && <PostActions item={item} />}</PostRow>)}</ul>
-        : <p className="px-5 py-10 text-center text-muted-foreground">No posts left on this day.</p>}
-    </dialog>
+    <Dialog open onOpenChange={next => { if (!next) onClose(); }}>
+      <DialogContent className="gap-0 p-0 sm:max-w-[960px]">
+        <DialogHeader className="border-b px-5 py-3 pr-12">
+          <DialogTitle className="text-[17px] font-[610] tracking-[-0.026em]">{label}</DialogTitle>
+        </DialogHeader>
+        {items.length
+          ? <ul className="max-h-[80dvh] overflow-y-auto">{items.map(item => <PostRow key={item.id} item={item}>{open && <PostActions item={item} />}</PostRow>)}</ul>
+          : <p className="px-5 py-10 text-center text-muted-foreground">No posts left on this day.</p>}
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,7 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useTransition } from 'react';
+import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from './ui/avatar';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { compact } from '../lib/format';
 
@@ -25,13 +26,12 @@ export function Refresh({ active }: { active: boolean }) {
 }
 
 export function Avatar({ src, name }: { src?: string; name: string }) {
-  const [broken, setBroken] = useState<string>();
-  if (!src || broken === src) return <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">{name[0]}</span>;
-  // A cached error can arrive before React attaches onError.
-  // eslint-disable-next-line @next/next/no-img-element -- avatars come from many platform CDNs
-  return <img key={src} src={src} alt="" onError={() => setBroken(src)} ref={image => {
-    if (image?.complete && !image.naturalWidth) setBroken(src);
-  }} className="size-7 shrink-0 rounded-full bg-muted object-cover" />;
+  return (
+    <AvatarRoot className="size-7" aria-hidden>
+      {src && <AvatarImage src={src} alt="" />}
+      <AvatarFallback className="text-xs font-semibold text-foreground">{name[0]}</AvatarFallback>
+    </AvatarRoot>
+  );
 }
 
 export function LocalTime({ value }: { value: Date | string }) {

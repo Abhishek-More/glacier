@@ -1,9 +1,13 @@
 'use client';
 
 import { Check, Copy, ExternalLink, LoaderCircle, Pencil, Plus, Trash2 } from 'lucide-react';
-import { startTransition, useActionState, useState } from 'react';
+import { startTransition, useActionState, useId, useState } from 'react';
 import { Empty, Panel, Status } from '../../components/bits';
-import { cn } from '../../lib/utils';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { deleteProduct, saveProduct, type Result } from './actions';
 
 export type Brand = { id: string; brand: string; status: string };
@@ -15,8 +19,6 @@ export type Product = {
 };
 
 const IDLE: Result = { ok: false, message: '' };
-const label = 'flex flex-col gap-1.5 font-medium';
-const hint = 'text-xs font-normal text-muted-foreground';
 const ALL = '';
 
 /** Submits without React's automatic form reset, so a rejected save keeps what was typed. */
@@ -44,21 +46,21 @@ export function Catalog({ brands, products, tips }: { brands: Brand[]; products:
   return (
     <>
       <div className="flex flex-wrap items-end gap-3">
-        <label className={cn(label, 'min-w-44 flex-1 sm:max-w-60')}>
-          Brand
-          <select className="field" value={brand} onChange={e => setBrand(e.target.value)}>
-            <option value={ALL}>All brands</option>
-            {brands.map(b => <option key={b.id} value={b.id}>{b.brand}{b.status === 'paused' ? ' (paused)' : ''}</option>)}
-          </select>
-        </label>
-        <label className={cn(label, 'min-w-44 flex-1 sm:max-w-72')}>
-          Search
-          <input type="search" className="field" value={query} onChange={e => setQuery(e.target.value)} placeholder="Name, ASIN or category" />
-        </label>
+        <Field className="min-w-44 flex-1 sm:max-w-60">
+          <FieldLabel htmlFor="catalog-brand">Brand</FieldLabel>
+          <NativeSelect id="catalog-brand" className="w-full" value={brand} onChange={e => setBrand(e.target.value)}>
+            <NativeSelectOption value={ALL}>All brands</NativeSelectOption>
+            {brands.map(b => <NativeSelectOption key={b.id} value={b.id}>{b.brand}{b.status === 'paused' ? ' (paused)' : ''}</NativeSelectOption>)}
+          </NativeSelect>
+        </Field>
+        <Field className="min-w-44 flex-1 sm:max-w-72">
+          <FieldLabel htmlFor="catalog-search">Search</FieldLabel>
+          <Input id="catalog-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Name, ASIN or category" />
+        </Field>
         {editable && brands.length > 0 && (
-          <button type="button" className="btn btn-primary ml-auto" onClick={() => { setNotice(''); setEditing('new'); }} disabled={editing === 'new'}>
-            <Plus size={15} aria-hidden /> Add product
-          </button>
+          <Button className="ml-auto" onClick={() => { setNotice(''); setEditing('new'); }} disabled={editing === 'new'}>
+            <Plus aria-hidden /> Add product
+          </Button>
         )}
       </div>
       <p role="status" className="text-[13px] text-success empty:hidden">{notice}</p>
@@ -107,18 +109,19 @@ function Row({ product: p, brand, tips, onEdit, onDeleted }: {
         </div>
         {assigned.length > 0 && <p className="text-[13px] text-muted-foreground">Tips: {assigned.map(t => t.mistake).join(' · ')}</p>}
         {link
-          ? <a href={link} target="_blank" rel="noopener noreferrer nofollow" className="w-fit font-mono text-xs text-accent break-all hover:underline">{link}</a>
-          : <p className="text-xs text-danger">No valid https link saved.</p>}
+          ? <a href={link} target="_blank" rel="noopener noreferrer nofollow" className="w-fit font-mono text-xs text-primary break-all hover:underline">{link}</a>
+          : <p className="text-xs text-destructive">No valid https link saved.</p>}
       </div>
       <div className="flex shrink-0 flex-wrap items-start gap-2">
         {link && <CopyLink text={link} />}
         {link && (
-          <a href={link} target="_blank" rel="noopener noreferrer nofollow" className="btn" aria-label={`Preview ${p.name} link`}>
-            <ExternalLink size={15} aria-hidden /> Preview
-          </a>
+          <Button variant="outline" nativeButton={false} aria-label={`Preview ${p.name} link`}
+            render={<a href={link} target="_blank" rel="noopener noreferrer nofollow" />}>
+            <ExternalLink aria-hidden /> Preview
+          </Button>
         )}
         {tips && <>
-          <button type="button" className="btn" onClick={onEdit} aria-label={`Edit ${p.name}`}><Pencil size={15} aria-hidden /> Edit</button>
+          <Button variant="outline" onClick={onEdit} aria-label={`Edit ${p.name}`}><Pencil aria-hidden /> Edit</Button>
           <Delete product={p} onDeleted={onDeleted} />
         </>}
       </div>
@@ -133,10 +136,10 @@ function CopyLink({ text }: { text: string }) {
     setTimeout(() => setState('idle'), 2000);
   });
   return (
-    <button type="button" className="btn" onClick={copy} aria-live="polite">
-      {state === 'copied' ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
+    <Button variant="outline" onClick={copy} aria-live="polite">
+      {state === 'copied' ? <Check aria-hidden /> : <Copy aria-hidden />}
       {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy link'}
-    </button>
+    </Button>
   );
 }
 
@@ -150,10 +153,10 @@ function Delete({ product: p, onDeleted }: { product: Product; onDeleted: (messa
   return (
     <form onSubmit={submit(run, `Delete "${p.name}"?${used} Published posts keep their links. This can't be undone.`)} className="flex flex-col gap-1.5">
       <input type="hidden" name="id" value={p.id} />
-      <button disabled={pending} aria-busy={pending} className="btn text-danger" aria-label={`Delete ${p.name}`}>
-        {pending ? <LoaderCircle size={15} className="animate-spin" aria-hidden /> : <Trash2 size={15} aria-hidden />} Delete
-      </button>
-      {state.message && !state.ok && <p role="alert" className="max-w-56 text-[13px] text-danger">{state.message}</p>}
+      <Button type="submit" variant="destructive" disabled={pending} aria-busy={pending} aria-label={`Delete ${p.name}`}>
+        {pending ? <LoaderCircle className="animate-spin" aria-hidden /> : <Trash2 aria-hidden />} Delete
+      </Button>
+      {!state.ok && <FieldError className="max-w-56">{state.message}</FieldError>}
     </form>
   );
 }
@@ -169,61 +172,62 @@ function ProductForm({ product: p, brands, tips, nicheId: initial, onCancel, onD
   }, IDLE);
   const options = tips.filter(t => t.niche_id === nicheId);
   const changedBrand = p && nicheId !== p.niche_id && p.tip_ids.length > 0;
+  const id = useId();
   return (
     <form onSubmit={submit(run)} className="grid gap-4 px-5 py-5 sm:grid-cols-2">
       <input type="hidden" name="id" value={p?.id ?? ''} />
-      <label className={label}>
-        Brand
-        <select name="nicheId" required className="field" value={nicheId} onChange={e => setNicheId(e.target.value)}>
-          {brands.map(b => <option key={b.id} value={b.id}>{b.brand}</option>)}
-        </select>
-        {changedBrand && <span className="text-xs font-normal text-warning">Moving brands removes its current tip assignments.</span>}
-      </label>
-      <label className={label}>
-        Category
-        <input name="category" required maxLength={80} defaultValue={p?.category} className="field" placeholder="e.g. Chalk bags" />
-      </label>
-      <label className={label}>
-        Product name
-        <input name="name" required maxLength={200} defaultValue={p?.name} className="field" />
-        <span className={hint}>Scripts may mention this name.</span>
-      </label>
-      <label className={label}>
-        ASIN or SKU
-        <input name="asin" required maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" defaultValue={p?.asin} className="field font-mono" />
-      </label>
-      <label className={label}>
-        Product page
-        <input name="url" type="url" required maxLength={2048} pattern="https://.*" defaultValue={p?.url} className="field" placeholder="https://www.amazon.com/dp/…" />
-        <span className={hint}>Canonical https link, used when there's no affiliate link.</span>
-      </label>
-      <label className={label}>
-        <span>Affiliate link <span className="font-normal text-muted-foreground">(optional)</span></span>
-        <input name="affiliateUrl" type="url" maxLength={2048} pattern="https://.*" defaultValue={p?.affiliate_url} className="field" placeholder="https://amzn.to/…" />
-        <span className={hint}>Captions and the composer use this when set.</span>
-      </label>
-      <fieldset key={nicheId} className="flex flex-col gap-1.5 sm:col-span-2">
-        <legend className="mb-1.5 font-medium">Use in tips <span className="font-normal text-muted-foreground">(same brand only)</span></legend>
+      <Field>
+        <FieldLabel htmlFor={`${id}-brand`}>Brand</FieldLabel>
+        <NativeSelect id={`${id}-brand`} name="nicheId" required className="w-full" value={nicheId} onChange={e => setNicheId(e.target.value)}>
+          {brands.map(b => <NativeSelectOption key={b.id} value={b.id}>{b.brand}</NativeSelectOption>)}
+        </NativeSelect>
+        {changedBrand && <FieldDescription className="text-warning">Moving brands removes its current tip assignments.</FieldDescription>}
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`${id}-category`}>Category</FieldLabel>
+        <Input id={`${id}-category`} name="category" required maxLength={80} defaultValue={p?.category} placeholder="e.g. Chalk bags" />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`${id}-name`}>Product name</FieldLabel>
+        <Input id={`${id}-name`} name="name" required maxLength={200} defaultValue={p?.name} />
+        <FieldDescription>Scripts may mention this name.</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`${id}-asin`}>ASIN or SKU</FieldLabel>
+        <Input id={`${id}-asin`} name="asin" required maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" defaultValue={p?.asin} className="font-mono" />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`${id}-url`}>Product page</FieldLabel>
+        <Input id={`${id}-url`} name="url" type="url" required maxLength={2048} pattern="https://.*" defaultValue={p?.url} placeholder="https://www.amazon.com/dp/…" />
+        <FieldDescription>Canonical https link, used when there's no affiliate link.</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`${id}-affiliate`}>Affiliate link <span className="font-normal text-muted-foreground">(optional)</span></FieldLabel>
+        <Input id={`${id}-affiliate`} name="affiliateUrl" type="url" maxLength={2048} pattern="https://.*" defaultValue={p?.affiliate_url} placeholder="https://amzn.to/…" />
+        <FieldDescription>Captions and the composer use this when set.</FieldDescription>
+      </Field>
+      <FieldSet key={nicheId} className="gap-1.5 sm:col-span-2">
+        <FieldLegend variant="label">Use in tips <span className="font-normal text-muted-foreground">(same brand only)</span></FieldLegend>
         {options.length ? (
           <div className="grid max-h-56 gap-1 overflow-y-auto rounded-lg border p-2 sm:grid-cols-2">
             {options.map(t => (
-              <label key={t.id} className="flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-muted">
-                <input type="checkbox" name="tipIds" value={t.id} defaultChecked={p?.tip_ids.includes(t.id)} className="mt-0.5 accent-accent" />
-                <span className="min-w-0 wrap-anywhere">
+              <Field key={t.id} orientation="horizontal" className="items-start rounded-md px-2 py-1.5 hover:bg-muted">
+                <Checkbox id={`${id}-tip-${t.id}`} name="tipIds" value={t.id} defaultChecked={p?.tip_ids.includes(t.id)} className="mt-0.5" />
+                <FieldLabel htmlFor={`${id}-tip-${t.id}`} className="block min-w-0 font-normal wrap-anywhere">
                   {t.mistake}
                   {t.status !== 'approved' && <span className="text-muted-foreground"> · {t.status}</span>}
-                </span>
-              </label>
+                </FieldLabel>
+              </Field>
             ))}
           </div>
-        ) : <p className={hint}>This brand has no tips yet.</p>}
-      </fieldset>
-      {state.message && !state.ok && <p role="alert" className="text-[13px] text-danger sm:col-span-2">{state.message}</p>}
+        ) : <FieldDescription>This brand has no tips yet.</FieldDescription>}
+      </FieldSet>
+      {!state.ok && <FieldError className="sm:col-span-2">{state.message}</FieldError>}
       <div className="flex flex-wrap gap-2 sm:col-span-2">
-        <button disabled={pending} aria-busy={pending} className="btn btn-primary">
-          {pending && <LoaderCircle size={15} className="animate-spin" aria-hidden />} {p ? 'Save product' : 'Add product'}
-        </button>
-        <button type="button" className="btn" onClick={onCancel} disabled={pending}>Cancel</button>
+        <Button type="submit" disabled={pending} aria-busy={pending}>
+          {pending && <LoaderCircle className="animate-spin" aria-hidden />} {p ? 'Save product' : 'Add product'}
+        </Button>
+        <Button variant="outline" onClick={onCancel} disabled={pending}>Cancel</Button>
       </div>
     </form>
   );

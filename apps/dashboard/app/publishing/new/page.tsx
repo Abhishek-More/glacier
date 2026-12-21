@@ -25,7 +25,7 @@ const SUPPORTED: Record<string, true> = { youtube: true, instagram: true, facebo
 
 function UnavailableComposer({ children }: { children?: React.ReactNode }) {
   return <Shell title="New post" section="/publishing">
-    <Link href="/publishing" className="flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-accent">
+    <Link href="/publishing" className="flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-primary">
       <ArrowLeft size={15} aria-hidden /> Publishing
     </Link>
     <Access />
@@ -73,7 +73,7 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   if (!destinations.length) return <UnavailableComposer>
     <Panel title="No channels">
       <p className="px-5 py-10 text-center text-muted-foreground">
-        Connect a YouTube, Instagram or Facebook account on <Link href="/channels" className="text-accent">Channels</Link> first.
+        Connect a YouTube, Instagram or Facebook account on <Link href="/channels" className="text-primary">Channels</Link> first.
       </p>
     </Panel>
   </UnavailableComposer>;

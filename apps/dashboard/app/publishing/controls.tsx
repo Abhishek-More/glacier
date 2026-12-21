@@ -3,9 +3,15 @@
 import { LoaderCircle, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import { useActionState, useState, useTransition } from 'react';
 import { ChannelCell, Status } from '../../components/bits';
 import { When, useZone, type Item } from '../../components/posts';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '../../lib/utils';
 import { changePost, refreshPublishing } from './actions';
 
@@ -29,10 +35,10 @@ export function PostActions({ item }: { item: Item }) {
   const [notice, setNotice] = useState('');
   if (item.busy) return <Status tone="warning">Updating · {item.busy}</Status>;
   const button = (k: Kind, label: string, primary?: boolean) => (
-    <button type="button" onClick={() => { setNotice(''); setKind(k); }} aria-haspopup="dialog"
-      className={cn('btn', primary && 'btn-primary', k === 'cancel' && 'text-danger')}>
+    <Button onClick={() => { setNotice(''); setKind(k); }} aria-haspopup="dialog"
+      variant={primary ? 'default' : k === 'cancel' ? 'destructive' : 'outline'}>
       {label}<span className="sr-only">: {item.channel.name}, {item.video?.title ?? item.text}</span>
-    </button>
+    </Button>
   );
   return (
     <>
@@ -46,7 +52,6 @@ export function PostActions({ item }: { item: Item }) {
 }
 
 function Confirm({ kind, item, onDone }: { kind: Kind; item: Item; onDone: (message?: string) => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const zone = useZone();
   const future = Date.parse(item.date) > Date.now();
@@ -71,50 +76,54 @@ function Confirm({ kind, item, onDone }: { kind: Kind; item: Item; onDone: (mess
       return 'The connection dropped before the change was confirmed. Refresh and check this post before trying again.';
     }
   }, '');
-  useEffect(() => ref.current?.showModal(), []);
 
   return (
-    <dialog ref={ref} aria-labelledby={`${item.id}-title`} onClose={() => onDone()} onCancel={e => pending && e.preventDefault()}
-      className="m-auto w-[min(520px,calc(100vw-2rem))] rounded-[13px] border p-0 text-left shadow-xl backdrop:bg-black/30">
-      <form action={run} className="flex flex-col gap-4 p-5">
-        <h2 id={`${item.id}-title`} className="text-[17px] font-[610] tracking-[-0.026em]">{copy.title}</h2>
-        <p className="text-muted-foreground">{copy.body(item)}</p>
+    <Dialog open onOpenChange={open => { if (!open && !pending) onDone(); }}>
+      <DialogContent showCloseButton={false} className="text-left sm:max-w-[520px]">
+      <form action={run} className="contents">
+        <DialogHeader>
+          <DialogTitle className="text-[17px] font-[610] tracking-[-0.026em]">{copy.title}</DialogTitle>
+          <DialogDescription>{copy.body(item)}</DialogDescription>
+        </DialogHeader>
         <div className="flex flex-col gap-3 rounded-lg border p-3 wrap-anywhere">
           <div className="flex items-center justify-between gap-3">
             <ChannelCell name={item.channel.name} picture={item.channel.picture} identifier={item.channel.identifier} />
             <Status tone={item.status[1]}>{item.status[0]}</Status>
           </div>
           <p className="text-[13px] text-muted-foreground">Currently <When value={item.date} /></p>
-          {item.video && <Link href={`/videos/${item.video.id}`} className="font-[570] text-accent">{item.video.title}</Link>}
+          {item.video && <Link href={`/videos/${item.video.id}`} className="font-[570] text-primary">{item.video.title}</Link>}
           {item.preview && <video src={item.preview} controls preload="metadata" playsInline className="max-h-72 w-full rounded-lg bg-black" />}
           <p className="max-h-40 overflow-y-auto text-[13px] whitespace-pre-line">{item.caption || 'No caption'}</p>
-          {item.error && <p className="text-[13px] text-danger">{item.error}</p>}
+          {item.error && <p className="text-[13px] text-destructive">{item.error}</p>}
         </div>
         {kind === 'approve' && (
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-1.5 font-medium">When</legend>
-            <label className="flex items-center gap-2"><input type="radio" name="when" checked={now} onChange={() => setNow(true)} /> Publish now</label>
-            <label className="flex items-center gap-2"><input type="radio" name="when" checked={!now} onChange={() => setNow(false)} /> Schedule</label>
-          </fieldset>
+          <FieldSet className="gap-2">
+            <FieldLegend variant="label">When</FieldLegend>
+            <RadioGroup name="when" value={now ? 'now' : 'schedule'} onValueChange={value => setNow(value === 'now')}>
+              <Label className="font-normal"><RadioGroupItem value="now" /> Publish now</Label>
+              <Label className="font-normal"><RadioGroupItem value="schedule" /> Schedule</Label>
+            </RadioGroup>
+          </FieldSet>
         )}
         {(kind === 'reschedule' || (kind === 'approve' && !now)) && (
-          <label className="flex flex-col gap-1.5 font-medium">
-            Publish at
-            <input type="datetime-local" name="at" required className="field" min={local(Date.now())} max={local(Date.now() + YEAR)}
+          <Field>
+            <FieldLabel htmlFor={`${item.id}-at`}>Publish at</FieldLabel>
+            <Input id={`${item.id}-at`} type="datetime-local" name="at" required min={local(Date.now())} max={local(Date.now() + YEAR)}
               defaultValue={local(future ? Date.parse(item.date) : Math.ceil(Date.now() / 3_600_000 + 1) * 3_600_000)} />
-            <span className="text-xs font-normal text-muted-foreground">Your timezone: {zone}</span>
-          </label>
+            <FieldDescription className="text-xs">Your timezone: {zone}</FieldDescription>
+          </Field>
         )}
-        {error && <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2.5 text-[13px] text-danger">{error}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn" disabled={pending} onClick={() => ref.current?.close()}>Keep as is</button>
-          <button className={cn('btn btn-primary', kind === 'cancel' && 'border-danger bg-danger hover:border-danger hover:bg-danger/90')} disabled={pending} aria-busy={pending}>
+        {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2.5 text-[13px] text-destructive">{error}</p>}
+        <DialogFooter>
+          <DialogClose disabled={pending} render={<Button variant="outline" />}>Keep as is</DialogClose>
+          <Button type="submit" variant={kind === 'cancel' ? 'destructive' : 'default'} disabled={pending} aria-busy={pending}>
             {pending && <LoaderCircle size={15} className="animate-spin" aria-hidden />}
             {kind === 'approve' && now ? 'Publish now' : copy.confirm}
-          </button>
-        </div>
+          </Button>
+        </DialogFooter>
       </form>
-    </dialog>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -125,7 +134,7 @@ export function RefreshButton() {
   const [error, setError] = useState('');
   return (
     <>
-      <button type="button" className="btn" disabled={pending} aria-busy={pending} onClick={() => start(async () => {
+      <Button variant="outline" disabled={pending} aria-busy={pending} onClick={() => start(async () => {
         try {
           await refreshPublishing();
           setError('');
@@ -136,8 +145,8 @@ export function RefreshButton() {
       })}>
         <RefreshCw size={15} className={cn(pending && 'animate-spin')} aria-hidden />
         {pending ? 'Refreshing' : 'Refresh'}
-      </button>
-      {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
+      </Button>
+      {error && <p role="alert" className="text-[13px] text-destructive">{error}</p>}
     </>
   );
 }

@@ -219,7 +219,7 @@ function Slots({ label, t }: { label: string; t: Timing }) {
       {t.slots.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={`${label} results`}>
           {t.slots.map(s => (
-            <li key={s.key} className={s.key === t.best?.key ? 'rounded-md bg-accent-soft px-2 py-1 text-xs text-accent'
+            <li key={s.key} className={s.key === t.best?.key ? 'rounded-md bg-primary/10 px-2 py-1 text-xs text-primary'
               : s.posts < MIN_POSTS ? 'rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground' : 'rounded-md bg-muted px-2 py-1 text-xs'}>
               {s.label}: <span className="font-mono">{compact(s.median)}</span> median, {s.posts} {s.posts === 1 ? 'post' : 'posts'}
               {s.posts < MIN_POSTS && <span className="sr-only"> (too few to compare)</span>}

@@ -5,6 +5,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { PlatformIcon } from '../../../components/platform-icon';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText, InputGroupTextarea } from '@/components/ui/input-group';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
 import { platform } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
 import { lockStudio } from '../../pipelines/new/actions';
@@ -26,10 +35,7 @@ const VISIBILITY: Record<Visibility, string> = { public: 'Public', unlisted: 'Un
 const MODES = [
   ['schedule', 'Schedule', CalendarDays], ['now', 'Publish now', Send], ['draft', 'Save as draft', Bookmark],
 ] as const;
-const label = 'flex min-w-0 flex-col gap-2 font-[570]';
 const hint = 'text-sm font-normal text-muted-foreground';
-const primary = 'btn btn-primary min-h-11 px-[18px] text-[15px]';
-const link = 'inline-flex cursor-pointer items-center gap-2 font-medium text-accent hover:underline';
 const normalizeTags = (raw: string) => raw.split(/[\s,]+/).filter(Boolean).map(t => t.startsWith('#') ? t : `#${t}`).join(' ');
 
 export function Composer(props: Props) {
@@ -166,32 +172,32 @@ function Form({ brands, destinations, products, renders, preselect, logo, lockab
   const fields = active?.fields ?? shared;
   const issue = step === 0 ? videoProblem : videoProblem || problems.join(' ');
   return <div className="min-h-dvh text-[15px] leading-[21px] tracking-[-0.01em]">
-    <header className="flex h-16 items-center justify-between gap-3 border-b bg-white px-4 lg:sticky lg:top-0 lg:z-40 lg:h-[76px] lg:px-[42px]">
+    <header className="flex h-16 items-center justify-between gap-3 border-b bg-background px-4 lg:sticky lg:top-0 lg:z-40 lg:h-[76px] lg:px-[42px]">
       <Link className="hidden w-[200px] sm:block" href="/">{logo}</Link>
       <ol aria-label="New post" className="flex items-center gap-2 sm:gap-4">
         {['Video', 'Compose', 'Review'].map((text, i) => <li key={text} aria-current={!done && step === i ? 'step' : undefined} className="flex items-center gap-2">
-          {i > 0 && <span className={cn('mr-2 hidden h-px w-12 bg-border lg:block', step >= i && 'bg-accent')} />}
-          <span className={cn('grid size-[26px] place-items-center rounded-full bg-muted text-[13px] font-semibold text-muted-foreground', step >= i && 'bg-accent text-white')}>{step > i || done ? <Check size={16} /> : i + 1}</span>
+          {i > 0 && <span className={cn('mr-2 hidden h-px w-12 bg-border lg:block', step >= i && 'bg-primary')} />}
+          <span className={cn('grid size-[26px] place-items-center rounded-full bg-muted text-[13px] font-semibold text-muted-foreground', step >= i && 'bg-primary text-white')}>{step > i || done ? <Check size={16} /> : i + 1}</span>
           <span className={cn('text-sm font-medium text-muted-foreground sm:text-[15px]', step !== i && 'sr-only md:not-sr-only', step === i && 'font-semibold text-foreground')}>{text}</span>
         </li>)}
       </ol>
       <div className="flex items-center justify-end gap-4 text-sm font-medium text-muted-foreground sm:w-[200px]">
-        {lockable && <form action={lockStudio}><button disabled={sending} className="flex cursor-pointer items-center gap-1.5 py-2 hover:text-foreground" aria-label="Lock dashboard"><LockKeyhole size={16} /><span className="hidden lg:inline">Lock</span></button></form>}
-        <Link href="/publishing" className="flex items-center gap-2 py-2 hover:text-foreground" aria-label="Close"><span className="hidden sm:inline">Close</span><X size={19} /></Link>
+        {lockable && <form action={lockStudio}><Button type="submit" variant="ghost" disabled={sending} aria-label="Lock dashboard"><LockKeyhole /><span className="hidden lg:inline">Lock</span></Button></form>}
+        <Button variant="ghost" nativeButton={false} aria-label="Close" render={<Link href="/publishing" />}><span className="hidden sm:inline">Close</span><X /></Button>
       </div>
     </header>
     <main className="grid lg:grid-cols-[min(38.33%,552px)_minmax(0,1fr)]">
       <Media key={source?.id} source={source} render={render} />
       <div className="mx-auto flex min-w-0 w-full max-w-[744px] flex-col px-5 sm:px-8 lg:min-h-[calc(100dvh-76px)]">
         <div className={cn('flex flex-1 flex-col gap-[22px] py-6 lg:pt-[46px]', done && 'gap-8 lg:pt-[110px]')}>
-          {done && <span className="grid size-[54px] place-items-center rounded-full bg-success-soft text-success"><Check size={30} /></span>}
+          {done && <span className="grid size-[54px] place-items-center rounded-full bg-success/10 text-success"><Check size={30} /></span>}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 tabIndex={-1} ref={heading} className="text-[27px] leading-10 font-[650] tracking-[-0.04em] outline-none sm:text-[32px]">{done ? receipt : ['Choose a video', 'Compose post', 'Review and schedule'][step]}</h1>
-            {step === 1 && <select aria-label="Brand" className="field w-auto max-w-full font-medium" value={brandKey} onChange={e => changeBrand(e.target.value)}>
-              <option value="" disabled>Choose a brand</option>
-              {brands.filter(b => !render || b.id === render.brandId).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-              <option value={NONE}>No brand (unmatched)</option>
-            </select>}
+            {step === 1 && <NativeSelect aria-label="Brand" className="max-w-full" value={brandKey} onChange={e => changeBrand(e.target.value)}>
+              <NativeSelectOption value="" disabled>Choose a brand</NativeSelectOption>
+              {brands.filter(b => !render || b.id === render.brandId).map(b => <NativeSelectOption key={b.id} value={b.id}>{b.name}</NativeSelectOption>)}
+              <NativeSelectOption value={NONE}>No brand (unmatched)</NativeSelectOption>
+            </NativeSelect>}
           </div>
           {step === 0 && <>
             <p className="-mt-4 text-base text-muted-foreground">Pick a render from your library or upload a finished MP4.</p>
@@ -199,12 +205,13 @@ function Form({ brands, destinations, products, renders, preselect, logo, lockab
           </>}
           {step === 1 && <>
             {brandKey && <ChannelPicker channels={channels} selected={chosen} posted={render?.postedTo ?? []} onChange={setSelected} />}
-            <div role="group" aria-label="Post text" className="flex flex-wrap gap-x-5 border-b sm:gap-x-7">
-              {[SHARED, ...platforms.map(p => p.key)].map(key => <button key={key} aria-pressed={current === key} onClick={() => setTab(key)}
-                className={cn('flex h-11 cursor-pointer items-center gap-1.5 border-b-2 border-transparent text-sm font-medium text-muted-foreground sm:text-[15px]', current === key && 'border-accent font-semibold text-accent')}>
-                {key === SHARED ? 'Shared copy' : <><PlatformIcon identifier={key} size={18} />{platform(key).name}{edits[key] && <span className="size-1.5 rounded-full bg-accent" title="Customized" />}</>}
-              </button>)}
-            </div>
+            <Tabs value={current} onValueChange={value => setTab(String(value))}>
+              <TabsList variant="line" aria-label="Post text" className="w-full flex-wrap justify-start border-b">
+                {[SHARED, ...platforms.map(p => p.key)].map(key => <TabsTrigger key={key} value={key} className="flex-none">
+                  {key === SHARED ? 'Shared copy' : <><PlatformIcon identifier={key} size={18} />{platform(key).name}{edits[key] && <span className="size-1.5 rounded-full bg-primary" title="Customized" />}</>}
+                </TabsTrigger>)}
+              </TabsList>
+            </Tabs>
             <Editor fields={fields} active={active} platforms={platforms} customized={!!edits[current]}
               onChange={change => setEdits(all => ({ ...all, [current]: { ...all[current], ...change } }))}
               reset={() => setEdits(({ [current]: _, ...rest }) => rest)} />
@@ -214,26 +221,28 @@ function Form({ brands, destinations, products, renders, preselect, logo, lockab
           {step === 2 && !done && <>
             <fieldset disabled={locked} className="flex min-w-0 flex-col gap-5" onChange={() => setTimingError('')}>
               <legend className="sr-only">When to post</legend>
-              <div className="grid grid-cols-3 rounded-xl bg-muted p-1">
-                {MODES.map(([id, text, Icon]) => <button key={id} aria-pressed={mode === id} onClick={() => { setMode(id); setTimingError(''); }}
-                  className={cn('flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg text-[13px] font-medium text-muted-foreground sm:text-[15px]', mode === id && 'bg-white font-semibold text-accent shadow-sm')}>
-                  <Icon size={18} className="hidden sm:block" />{text}
-                </button>)}
-              </div>
+              <RadioGroup variant="pills" disabled={locked} aria-label="When to post"
+                value={mode} onValueChange={next => { setMode(next as Mode); setTimingError(''); }}>
+                {MODES.map(([id, text, Icon]) => <RadioGroupPill key={id} value={id} className="min-h-10">
+                  <Icon className="hidden sm:block" />{text}
+                </RadioGroupPill>)}
+              </RadioGroup>
               {mode === 'now' ? <p className={hint}>Posts go out as soon as Postiz processes them.</p> : <>
                 {mode === 'draft' && <p className={hint}>Planned time is optional. Drafts won’t publish until you approve them.</p>}
                 <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-[1fr_0.8fr_1.2fr]">
-                  <label className={label}>Date<input type="date" className="field h-11 min-w-0" value={date} onChange={e => setDate(e.target.value)} /></label>
-                  <label className={label}>Time<input type="time" className="field h-11 min-w-0" value={time} onChange={e => setTime(e.target.value)} /></label>
-                  <label className={cn(label, 'col-span-2 sm:col-span-1')}>Time zone<select className="field h-11" value={utc ? 'utc' : 'local'} onChange={e => setUtc(e.target.value === 'utc')}>
-                    <option value="local">{zone.replaceAll('_', ' ')}</option>{zone !== 'UTC' && <option value="utc">UTC</option>}
-                  </select></label>
+                  <Field className="min-w-0"><FieldLabel htmlFor="post-date">Date</FieldLabel><Input id="post-date" type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
+                  <Field className="min-w-0"><FieldLabel htmlFor="post-time">Time</FieldLabel><Input id="post-time" type="time" value={time} onChange={e => setTime(e.target.value)} /></Field>
+                  <Field className="col-span-2 min-w-0 sm:col-span-1"><FieldLabel htmlFor="post-zone">Time zone</FieldLabel>
+                    <NativeSelect id="post-zone" className="w-full" value={utc ? 'utc' : 'local'} onChange={e => setUtc(e.target.value === 'utc')}>
+                      <NativeSelectOption value="local">{zone.replaceAll('_', ' ')}</NativeSelectOption>{zone !== 'UTC' && <NativeSelectOption value="utc">UTC</NativeSelectOption>}
+                    </NativeSelect>
+                  </Field>
                 </div>
               </>}
             </fieldset>
             <div className="flex items-center justify-between gap-2 border-t pt-5">
               <h2 className="text-xl font-semibold tracking-tight">{n} post{plural} {brand && `for ${brand.name}`}</h2>
-              {!locked && <button className={cn(link, 'shrink-0 text-sm')} onClick={() => go(1)}><Pencil size={16} />Edit posts</button>}
+              {!locked && <Button variant="link" className="shrink-0" onClick={() => go(1)}><Pencil />Edit posts</Button>}
             </div>
           </>}
           {done && <>
@@ -257,25 +266,25 @@ function Form({ brands, destinations, products, renders, preselect, logo, lockab
             </li>)}
           </ul>}
           {done && <div className="flex flex-wrap gap-3">
-            <Link className={primary} href={scheduled ? `/publishing?month=${scheduled.toISOString().slice(0, 7)}` : '/publishing'}>View calendar <ArrowRight size={18} /></Link>
-            <button className="btn" onClick={restart}>Create another post</button>
+            <Button size="lg" nativeButton={false} render={<Link href={scheduled ? `/publishing?month=${scheduled.toISOString().slice(0, 7)}` : '/publishing'} />}>View calendar <ArrowRight /></Button>
+            <Button size="lg" variant="outline" onClick={restart}>Create another post</Button>
           </div>}
-          {result && !done && <div role="alert" className="rounded-lg bg-danger-soft p-4 text-danger">
+          {result && !done && <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-destructive">
             <p className="whitespace-pre-line wrap-anywhere">{result.message}</p>
             <p className="mt-2 text-foreground">Retry keeps this request intact. Check <Link className="underline" href="/publishing">Publishing</Link> before creating another post.</p>
           </div>}
         </div>
-        {!done && <footer className="sticky bottom-0 z-20 border-t bg-white py-4 sm:py-[26px]">
+        {!done && <footer className="sticky bottom-0 z-20 border-t bg-background py-4 sm:py-[26px]">
           {issue && <p role="status" className="mb-3 text-sm text-muted-foreground">{issue}</p>}
-          {step === 2 && timingError && <p role="alert" className="mb-3 text-sm text-danger">{timingError}</p>}
+          {step === 2 && timingError && <p role="alert" className="mb-3 text-sm text-destructive">{timingError}</p>}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {step === 0 ? <Link href="/publishing" className="font-medium text-muted-foreground">Cancel</Link>
-              : result ? <button className={link} disabled={sending} onClick={restart}>Create another post</button>
-              : <button className="flex cursor-pointer items-center gap-2 font-medium text-muted-foreground" disabled={sending} onClick={() => go(step - 1)}><ArrowLeft size={18} />Back</button>}
-            {step < 2 ? <button className={primary} disabled={!!issue || uploading} onClick={() => go(step + 1)}>{step === 0 ? 'Continue' : 'Review post'} <ArrowRight size={18} /></button>
-              : <button className={primary} aria-busy={sending} disabled={!!issue || sending} onClick={send}>
-                  {sending ? <><LoaderCircle size={17} className="animate-spin" />Sending…</> : <>{result ? `Retry: ${action.toLowerCase()}` : action}{mode === 'schedule' && <CalendarDays size={18} />}</>}
-                </button>}
+            {step === 0 ? <Button variant="ghost" size="lg" nativeButton={false} render={<Link href="/publishing" />}>Cancel</Button>
+              : result ? <Button variant="link" size="lg" disabled={sending} onClick={restart}>Create another post</Button>
+              : <Button variant="ghost" size="lg" disabled={sending} onClick={() => go(step - 1)}><ArrowLeft />Back</Button>}
+            {step < 2 ? <Button size="lg" disabled={!!issue || uploading} onClick={() => go(step + 1)}>{step === 0 ? 'Continue' : 'Review post'} <ArrowRight /></Button>
+              : <Button size="lg" aria-busy={sending} disabled={!!issue || sending} onClick={send}>
+                  {sending ? <><LoaderCircle className="animate-spin" />Sending…</> : <>{result ? `Retry: ${action.toLowerCase()}` : action}{mode === 'schedule' && <CalendarDays />}</>}
+                </Button>}
           </div>
         </footer>}
       </div>
@@ -296,31 +305,34 @@ function Editor({ fields, active, platforms, customized, onChange, reset }: {
   const count = targets.reduce<Post | undefined>((worst, p) =>
     !worst || p.text.length / limit(p.key) > worst.text.length / limit(worst.key) ? p : worst, undefined);
   return <>
-    {(active || titled.length > 0 || !targets.length) && <label className={label}>
-      <span className="flex flex-wrap items-center justify-between gap-1">{key === 'instagram' ? 'Opening line (optional)' : 'Title'}
+    {(active || titled.length > 0 || !targets.length) && <Field>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <FieldLabel htmlFor="title">{key === 'instagram' ? 'Opening line (optional)' : 'Title'}</FieldLabel>
         <span className={hint}>{!active && titled.length > 0 && `${titled.join(' and ')} · `}{fields.title.trim().length} / 100</span>
-      </span>
-      <input className="field h-11 font-normal lg:text-base" value={fields.title} onChange={e => onChange({ title: e.target.value })} />
-    </label>}
-    <div className="flex flex-col gap-2">
-      <label htmlFor="caption" className="flex flex-wrap justify-between gap-1 font-[570]">{key === 'youtube' ? 'Description' : 'Caption'}
-        <span className={hint}>{targets.map(p => platform(p.key).name).join(', ')}</span>
-      </label>
-      <div className="flex flex-col rounded-[9px] border p-4 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft">
-        <textarea id="caption" rows={4} className="resize-y text-base leading-6 outline-none focus-visible:outline-none" placeholder="Write a caption…" value={fields.body} onChange={e => onChange({ body: e.target.value })} />
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <label className="flex min-w-0 flex-1 items-center gap-1.5 text-accent"><Plus size={16} /><input aria-label="Hashtags" className="min-w-0 flex-1 py-1 text-base placeholder:text-accent focus-visible:outline-none" placeholder="Add hashtags" value={fields.hashtags} onChange={e => onChange({ hashtags: e.target.value })} /></label>
-          {count && <span className={cn(hint, count.text.length > limit(count.key) && 'text-danger')}>{count.text.length.toLocaleString()} / {limit(count.key).toLocaleString()}</span>}
-        </div>
       </div>
-    </div>
+      <Input id="title" value={fields.title} onChange={e => onChange({ title: e.target.value })} />
+    </Field>}
+    <Field>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <FieldLabel htmlFor="caption">{key === 'youtube' ? 'Description' : 'Caption'}</FieldLabel>
+        <span className={hint}>{targets.map(p => platform(p.key).name).join(', ')}</span>
+      </div>
+      <InputGroup>
+        <InputGroupTextarea id="caption" rows={4} placeholder="Write a caption…" value={fields.body} onChange={e => onChange({ body: e.target.value })} />
+        <InputGroupAddon align="block-end" className="border-t">
+          <InputGroupInput aria-label="Hashtags" className="h-7 px-0" placeholder="Add hashtags" value={fields.hashtags} onChange={e => onChange({ hashtags: e.target.value })} />
+          {count && <InputGroupText className={cn('font-normal tabular-nums', count.text.length > limit(count.key) && 'text-destructive')}>{count.text.length.toLocaleString()} / {limit(count.key).toLocaleString()}</InputGroupText>}
+        </InputGroupAddon>
+      </InputGroup>
+    </Field>
     {(key === 'youtube' || customized) && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-      {key === 'youtube' && <label className="flex items-center gap-2 font-medium">Visibility
-        <select className="field w-auto" value={fields.visibility} onChange={e => onChange({ visibility: e.target.value as Visibility })}>
-          {Object.entries(VISIBILITY).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-        </select>
-      </label>}
-      {customized && <button className={link} onClick={reset}>{active ? 'Use shared copy' : 'Reset to defaults'}</button>}
+      {key === 'youtube' && <Field orientation="horizontal" className="w-auto">
+        <FieldLabel htmlFor="visibility">Visibility</FieldLabel>
+        <NativeSelect id="visibility" value={fields.visibility} onChange={e => onChange({ visibility: e.target.value as Visibility })}>
+          {Object.entries(VISIBILITY).map(([value, name]) => <NativeSelectOption key={value} value={value}>{name}</NativeSelectOption>)}
+        </NativeSelect>
+      </Field>}
+      {customized && <Button variant="link" onClick={reset}>{active ? 'Use shared copy' : 'Reset to defaults'}</Button>}
     </div>}
   </>;
 }
@@ -333,14 +345,14 @@ function Products({ products, tipId, selected, onToggle }: {
     <div className="flex items-center gap-3">
       <Tag size={21} className="hidden text-muted-foreground sm:block" />
       <div className="flex-1"><h2 className="font-[570]">Product links</h2><p className={hint}>Affiliate links include your brand disclosure.</p></div>
-      {products.length ? <button className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : selected.length ? `${selected.length} linked` : <>Add products <Plus size={16} /></>}</button>
-        : <Link className="btn" href="/products" target="_blank">Add products <Plus size={16} /></Link>}
+      {products.length ? <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : selected.length ? `${selected.length} linked` : <>Add products <Plus /></>}</Button>
+        : <Button variant="outline" nativeButton={false} render={<Link href="/products" target="_blank" />}>Add products <Plus /></Button>}
     </div>
     {open && <ul className="mt-3 max-h-60 divide-y overflow-y-auto">
       {products.map(p => <li key={p.id} className="flex items-center gap-3 py-3">
-        <input id={p.id} type="checkbox" className="size-4 shrink-0 accent-accent" checked={selected.includes(p.id)} onChange={() => onToggle(p.id)} />
-        <div className="min-w-0 flex-1"><label htmlFor={p.id} className="block cursor-pointer truncate font-medium">{p.name}</label>
-          <a className="block truncate text-sm text-accent" href={p.link} target="_blank" rel="noreferrer">{p.link}</a></div>
+        <Checkbox id={p.id} checked={selected.includes(p.id)} onCheckedChange={() => onToggle(p.id)} />
+        <div className="min-w-0 flex-1"><Label htmlFor={p.id} className="block cursor-pointer truncate">{p.name}</Label>
+          <a className="block truncate text-sm text-primary" href={p.link} target="_blank" rel="noreferrer">{p.link}</a></div>
         <span className={hint}>{tipId && p.tipIds.includes(tipId) ? 'In this video' : p.category}</span>
       </li>)}
     </ul>}

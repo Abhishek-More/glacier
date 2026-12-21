@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Panel, Status } from '../../../components/bits';
 import { Refresh } from '../../../components/client';
 import { Shell } from '../../../components/shell';
+import { Button } from '@/components/ui/button';
 import { studioAccess, studioData, studioNeedsLogin } from '../../../lib/studio';
 import { lockStudio } from './actions';
 import { Drafts, RequestForm, Unlock } from './studio';
@@ -12,7 +13,7 @@ export default function Page() {
 }
 
 const back = (
-  <Link href="/pipelines" className="-mt-3 flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-accent">
+  <Link href="/pipelines" className="-mt-3 flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-primary">
     <ArrowLeft size={15} aria-hidden /> Pipelines
   </Link>
 );
@@ -36,7 +37,7 @@ async function Studio() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         {back}
         {studioNeedsLogin() && (
-          <form action={lockStudio}><button className="font-medium text-muted-foreground hover:text-accent">Lock studio</button></form>
+          <form action={lockStudio}><Button type="submit" variant="ghost" className="text-muted-foreground">Lock studio</Button></form>
         )}
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
