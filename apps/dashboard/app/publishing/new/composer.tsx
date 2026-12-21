@@ -341,12 +341,12 @@ function Products({ products, tipId, selected, onToggle }: {
   products: Product[]; tipId?: string; selected: string[]; onToggle: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  if (!products.length) return null;
   return <section className="border-t pt-5">
     <div className="flex items-center gap-3">
       <Tag size={21} className="hidden text-muted-foreground sm:block" />
       <div className="flex-1"><h2 className="font-[570]">Product links</h2><p className={hint}>Affiliate links include your brand disclosure.</p></div>
-      {products.length ? <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : selected.length ? `${selected.length} linked` : <>Add products <Plus /></>}</Button>
-        : <Button variant="outline" nativeButton={false} render={<Link href="/products" target="_blank" />}>Add products <Plus /></Button>}
+      <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : selected.length ? `${selected.length} linked` : <>Add products <Plus /></>}</Button>
     </div>
     {open && <ul className="mt-3 max-h-60 divide-y overflow-y-auto">
       {products.map(p => <li key={p.id} className="flex items-center gap-3 py-3">

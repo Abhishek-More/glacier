@@ -1,4 +1,4 @@
-import { Activity, CalendarDays, ChartLine, Clapperboard, Ellipsis, LayoutGrid, MessageSquare, Package, RadioTower, Server, SquarePen, Wallet, Workflow } from 'lucide-react';
+import { Activity, CalendarDays, ChartLine, Clapperboard, Ellipsis, LayoutGrid, MessageSquare, RadioTower, Server, SquarePen, Wallet, Workflow } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -13,7 +13,6 @@ const NAV = [
   { href: '/channels', label: 'Channels', icon: RadioTower },
   { href: '/automation', label: 'Automation', icon: Workflow },
   { href: '/comments', label: 'Comments', icon: MessageSquare },
-  { href: '/products', label: 'Products', icon: Package },
   { href: '/analytics', label: 'Analytics', icon: ChartLine },
   { href: '/costs', label: 'Costs', icon: Wallet },
   { href: '/system', label: 'System health', icon: Server },

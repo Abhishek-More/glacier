@@ -460,7 +460,6 @@ Automated checks replace per-video review, so posts go out without anyone approv
 | `/channels` | One table of accounts, platforms, status, followers and recent posts | **New** connects Facebook, Instagram or YouTube. The row menu lets you reauthorize or disconnect. |
 | `/automation` | One row per channel with its brand, publishing mode and daily UTC times | Select a channel to enable automation or edit shared settings. Filter by brand to edit it directly. Pause or resume all automated publishing. |
 | `/comments` | Private | Review comments and reply banks, manage accounts and pause sending |
-| `/products` | The product catalog and which tips each product fits | Add, edit and delete products, map them to tips, and set tagged affiliate links |
 | `/analytics` | Compare channels and brands, chart reach and engagement, find breakout posts, and export channel results | |
 | `/pipelines/new` | | Write and render studio scripts (below) |
 
