@@ -4,7 +4,7 @@ export type Visibility = 'public' | 'private' | 'unlisted';
 
 /**
  * One manual publish request. `date` is ISO UTC. Each caption already holds links, brand default text and the
- * Instagram title; the server prepends the brand disclosure (standard text without a brand) and appends hashtags.
+ * Instagram title; the server only appends hashtags.
  * Reuse `requestId` when repeating a submission so destinations that already went out are not posted again.
  */
 export type PublishInput = {
@@ -17,11 +17,11 @@ export type PublishInput = {
 };
 
 export type Brand = { id: string; name: string; defaultCaption: string; hashtags: string; disclosure: string };
-/** A live Postiz channel; brandId comes from the channels table, null when unassigned. */
+/** A live Postiz channel; brandId is null if neither a saved route nor a unique name matches. */
 export type Destination = {
   id: string; name: string; picture: string; identifier: string; brandId: string | null; disabled: boolean; reconnect: boolean;
 };
-export type Product = { id: string; brandId: string; name: string; category: string; link: string; tipIds: string[] };
+export type Product = { id: string; brandId: string; name: string; category: string; link: string; affiliate: boolean; tipIds: string[] };
 /**
  * A finished render made outside the automated pipeline. `ready` means its preview is uploaded to Postiz.
  * `postedTo` holds channels with a live dashboard delivery; `unsettled` means one is still pending or unknown.

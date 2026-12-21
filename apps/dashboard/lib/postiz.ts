@@ -173,7 +173,7 @@ export function value(metric: Metric | undefined) {
 export const total = (values: (number | null)[]) =>
   values.some(v => v != null) ? values.reduce<number>((a, b) => a + (b ?? 0), 0) : null;
 
-/** Caption text without the disclosure line the distributor prepends. */
+/** Omit the legacy disclosure prefix from older posts. */
 export const excerpt = (content: string) =>
   content.replace(/<[^>]+>/g, ' ').replace(/^\s*I earn commissions[^\n]*?AI-generated voice\.\s*/i, '').replace(/\s+/g, ' ').trim();
 

@@ -1,0 +1,43 @@
+{
+  "niche": "beauty",
+  "title": "Why Squeezing Limes in the Sun Can Burn Your Skin",
+  "hook": "Why lime juice and sunshine can burn your hands",
+  "caption": "Lime juice on your skin plus the sun's UVA rays can cause a delayed reaction that shows up as streaky burns, blisters and dark marks. If you squeeze limes outdoors, wash the juice off your hands and arms with soap and water promptly, before more sun, and cover exposed skin. Source: https://health.clevelandclinic.org/margarita-burn",
+  "beats": [
+    {
+      "narration": "You squeeze limes for a party, outside, in full sun. Your hands smell amazing.",
+      "shotHint": "Under a grinning sun, Apricot squeezes a lime half over a glass. Juice drops spray onto its paws and arms as scent swirls rise.",
+      "visual": { "camera": "lime-sun", "step": 1, "heading": "Lime squeezing" }
+    },
+    {
+      "narration": "A day or two later, odd streaks appear exactly where the juice dripped.",
+      "shotHint": "A sun and moon trade places across the sky. Then drip-shaped streaks draw down a big furry forearm as Apricot gasps.",
+      "visual": { "camera": "lime-sun", "step": 2, "heading": "Delayed streaks" }
+    },
+    {
+      "narration": "Compounds in lime juice react with ultraviolet light. On your skin, that can leave burns, blisters or lingering dark marks.",
+      "shotHint": "Skin close-up: wavy rays hit lime drops on the surface. The skin under each drop reddens, a blister bubbles up, then a dark spot stays.",
+      "visual": { "camera": "lime-sun", "step": 3, "heading": "Juice plus UVA" }
+    },
+    {
+      "narration": "If you get splashed, head for the shade. Wash your hands and arms right away with soap and water.",
+      "shotHint": "Paws scrub under a running tap in soap bubbles. Lime drops slide into the drain, then window blinds lift to let the sun in.",
+      "visual": { "camera": "lime-sun", "step": 4, "heading": "Soap and water" }
+    },
+    {
+      "narration": "Then cover exposed skin, so any drip you missed stays in the shade.",
+      "shotHint": "A sun hat drops on Apricot and long sleeves roll down over a missed lime drop. Sun rays bounce off the fabric.",
+      "visual": { "camera": "lime-sun", "step": 5, "heading": "Cover up" }
+    },
+    {
+      "narration": "Now the only thing at your party that smells like lime is the drink.",
+      "shotHint": "Apricot sniffs a clean paw with a lime drink in hand. Scent swirls curl up, stars twinkle and the sun smiles.",
+      "visual": { "camera": "lime-sun", "step": 6, "heading": "Still smells great" }
+    },
+    {
+      "narration": "Follow for more.",
+      "shotHint": "Apricot hugs a heart as the follow invitation appears.",
+      "visual": { "camera": "follow", "heading": "Follow for more" }
+    }
+  ]
+}

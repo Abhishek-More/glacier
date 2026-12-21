@@ -1,9 +1,10 @@
 import { ThreeCanvas } from '@remotion/three';
-import { AbsoluteFill, Html5Audio, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Html5Audio, Sequence, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { FACE_COLOR, GolfScene, PATH_COLOR } from './golf/Scene';
 import type { Tone } from './golf/visual';
 import type { Script } from '../src/script';
 import { ChalkBagScene } from './ChalkBagScene';
+import { GlowTheory } from './GlowTheory';
 
 export const FPS = 30;
 
@@ -37,10 +38,23 @@ const pill = (color: string): React.CSSProperties => ({
 export const Short = ({ hook, words, beats, narrated }: ShortProps) => {
   const { fps, width, height } = useVideoConfig();
   const time = useCurrentFrame() / fps;
-  const lines = toLines(words);
-  const line = lines[lines.findLastIndex(candidate => candidate[0].start <= time)] ?? [];
   const beatIndex = Math.max(beats.findLastIndex(beat => beat.start <= time), 0);
   const { visual, start, end } = beats[beatIndex];
+  if ('heading' in visual) {
+    return (
+      <AbsoluteFill>
+        {narrated && <Html5Audio src={staticFile('voice.wav')} />}
+        {visual.camera === 'moisturizer-picks' && (
+          <Sequence from={Math.ceil(start * fps)} layout="none">
+            <Html5Audio src={staticFile('beauty/moisturizer-picks/pop.wav')} />
+          </Sequence>
+        )}
+        <GlowTheory visual={visual} time={time} progress={(time - start) / (end - start)} elapsed={time - start} words={words} />
+      </AbsoluteFill>
+    );
+  }
+  const lines = toLines(words);
+  const line = lines[lines.findLastIndex(candidate => candidate[0].start <= time)] ?? [];
 
   return (
     <AbsoluteFill style={{ fontFamily: 'Helvetica Neue, Arial, sans-serif' }}>

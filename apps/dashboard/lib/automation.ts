@@ -1,4 +1,5 @@
 import 'server-only';
+import { savedChannels } from './channel-mapping';
 import { read } from './data';
 import { freshPosts, invalidatePostiz, postiz, PostizError, type Post } from './postiz';
 import { writeDb } from './studio';
@@ -31,8 +32,7 @@ export const automation = () => read(async tx => {
     tx<Brand[]>`select n.id, n.xmin::text as version, coalesce(nullif(n.brand_name, ''), n.name) as name, n.name as niche, n.brand_name, n.status,
         array(select to_char(t, 'HH24:MI') from unnest(n.publish_times) t order by t) as times,
         n.default_caption, n.hashtags, n.disclosure, n.approval_required,
-        coalesce((select json_agg(json_build_object('id', c.postiz_integration_id, 'platform', c.platform, 'automated', c.automated)
-          order by c.platform) from channels c where c.niche_id = n.id), '[]') as channels
+        ${savedChannels(tx)} as channels
       from niches n order by 3`,
     tx<{ paused: boolean }[]>`select paused from publication_control`,
     tx<{ post: string; niche: string }[]>`select p as post, v.pipeline_niche_id as niche

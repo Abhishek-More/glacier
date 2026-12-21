@@ -51,10 +51,15 @@ export async function renderVideo(sql: postgres.Sql, id: string, tipSlug: string
     await stage('Word timings');
     const end = duration + 0.5;
     let firstWord = 0;
+    let cut = 0;
     const beats = script.beats.map((beat, i) => {
-      const start = i === 0 ? 0 : words[firstWord].start;
+      const start = cut;
       firstWord += beatWordCounts[i];
-      return { start, end: i === script.beats.length - 1 ? end : words[firstWord].start, visual: beat.visual };
+      const next = script.beats[i + 1];
+      cut = next ? words[firstWord].start : end;
+      // Finish the pop and staggered reveal before Brian starts describing the picks.
+      if (next?.visual.camera === 'moisturizer-picks') cut -= Math.min(.85, (cut-start)/2);
+      return { start, end: cut, visual: beat.visual };
     });
 
     console.log('render: Remotion');
@@ -64,6 +69,9 @@ export async function renderVideo(sql: postgres.Sql, id: string, tipSlug: string
     const publicDir = join(work, 'public');
     await mkdir(publicDir);
     if (script.niche === 'golf') await cp(root('public/golf'), join(publicDir, 'golf'), { recursive: true });
+    if (script.beats.some(beat => beat.visual.camera === 'moisturizer-picks')) {
+      await cp(root('public/beauty/moisturizer-picks'), join(publicDir, 'beauty/moisturizer-picks'), { recursive: true });
+    }
     await copyFile(join(dir, 'voice.wav'), join(publicDir, 'voice.wav'));
     const serveUrl = await bundle({ entryPoint: root('remotion/index.ts'), publicDir, outDir: join(work, 'bundle') });
     const composition = await selectComposition({ serveUrl, id: 'Short', inputProps });

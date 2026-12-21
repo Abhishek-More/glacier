@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
 import { automation } from '../../lib/automation';
+import { channelLinks } from '../../lib/channel-mapping';
 import { platform, today } from '../../lib/format';
 import { channels, posts, settle } from '../../lib/postiz';
 import { studioAccess, studioNeedsLogin } from '../../lib/studio';
@@ -25,6 +26,7 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
   const [data, access, connected, query] = await Promise.all([automation(), studioAccess(), settle(channels()), searchParams]);
   const open = access === 'open';
   const scope = data.brands.find(b => b.id === query.brand);
+  const links = channelLinks(connected?.data ?? [], data.brands);
   const accounts = new Map(connected?.data.map(c => [c.id, c]));
   const rows = data.brands.flatMap(brand => brand.channels.map(mapping => {
     const account = accounts.get(mapping.id);
@@ -38,7 +40,7 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
   }));
   for (const account of accounts.values()) {
     rows.push({ id: account.id, identifier: account.identifier, name: account.name, profile: account.profile,
-      brandId: '', automated: false, issue: account.disabled ? 'Disabled' : '' });
+      brandId: links.get(account.id)?.brandId ?? '', automated: false, issue: account.disabled ? 'Disabled' : '' });
   }
 
   // A queue read is only needed when there may be posts to hold.
@@ -60,7 +62,7 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
     <Shell section="/automation" header={header}>
       <Refresh active={false} />
       <AutomationList rows={rows} brands={data.brands} scope={scope?.id} access={access} paused={data.paused} />
-      {!connected && <p className={warning}>Postiz is unavailable. Only saved channel assignments are shown.</p>}
+      {!connected && <p className={warning}>Postiz is unavailable. Only saved channels are shown.</p>}
       {checkQueue && !scheduled ? <p className={warning}>Could not check queued posts in Postiz.</p> : null}
       {data.paused && <div className={warning}>
         <span>Automation is paused. Held drafts stay in <Link className="underline" href="/publishing">Publishing</Link> until approved.</span>

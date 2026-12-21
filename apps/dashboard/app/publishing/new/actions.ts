@@ -2,6 +2,7 @@
 
 import postgres from 'postgres';
 import { z } from 'zod';
+import { currentLinks } from '../../../lib/channel-mapping';
 import { freshChannels, invalidatePostiz, postiz, PostizError } from '../../../lib/postiz';
 import { requireWrite, wakeStudio, writeDb } from '../../../lib/studio';
 import type { PublishInput } from './types';
@@ -15,7 +16,6 @@ type VideoRow = {
   leased: boolean; niche_id: string; unresolved: boolean; manual: boolean;
 };
 
-const STANDARD_DISCLOSURE = 'I earn commissions from qualifying purchases. AI-generated voice.';
 const Created = z.object({ postId: z.string().min(1), integration: z.string() });
 
 // Strict objects: clients never send media URLs or provider settings; both are resolved here.
@@ -36,15 +36,14 @@ const Input = z.strictObject({
 
 // Mirrors the distributor's settings(); only YouTube visibility is chosen per post.
 function settings(provider: string, title: string, visibility: string) {
-  const ai = { __type: provider, made_with_ai: true };
   switch (provider) {
     case 'youtube':
-      return { ...ai, title, type: visibility, selfDeclaredMadeForKids: 'no' };
+      return { __type: provider, title, type: visibility, selfDeclaredMadeForKids: 'no' };
     case 'facebook':
-      return { ...ai, title, post_type: 'post' };
+      return { __type: provider, title, post_type: 'post' };
     case 'instagram':
     case 'instagram-standalone':
-      return { ...ai, post_type: 'post' };
+      return { __type: provider, made_with_ai: true, post_type: 'post' };
     // ponytail: TikTok stays deferred like the distributor's automated PLATFORMS.
     default:
       return null;
@@ -139,8 +138,6 @@ export async function publish(input: PublishInput): Promise<Result> {
   }
 
   let media: { id: string; path: string };
-  let disclosure = STANDARD_DISCLOSURE;
-  let mapped: Map<string, { niche_id: string; platform: string }>;
   try {
     if (videoId) {
       const [row] = await sql.begin('read only', tx => videoRow(tx, videoId, false));
@@ -153,14 +150,6 @@ export async function publish(input: PublishInput): Promise<Result> {
       if (!upload) return { ok: false, message: 'This upload is no longer available. Upload the video again.' };
       media = { id: upload.media_id, path: upload.path };
     }
-    if (brandId) {
-      const [brand] = await sql<{ disclosure: string }[]>`select disclosure from niches where id = ${brandId}`;
-      if (!brand) return { ok: false, message: 'This brand no longer exists.' };
-      disclosure = brand.disclosure.trim() || STANDARD_DISCLOSURE;
-    }
-    const rows = await sql<{ postiz_integration_id: string; niche_id: string; platform: string }[]>`
-      select postiz_integration_id, niche_id, platform from channels where postiz_integration_id = any(${destinations.map(d => d.id)}::text[])`;
-    mapped = new Map(rows.map(r => [r.postiz_integration_id, r]));
   } catch (error) {
     console.error(error);
     return { ok: false, message: 'Could not load the video, brand or channel records.' };
@@ -174,21 +163,27 @@ export async function publish(input: PublishInput): Promise<Result> {
     console.error(error);
     return { ok: false, message: 'Could not reach Postiz to check the channels. Nothing was posted.' };
   }
+  let links;
+  try {
+    links = await currentLinks(sql, live);
+  } catch (error) {
+    console.error(error);
+    return { ok: false, message: 'Could not verify the channel brands. Nothing was posted.' };
+  }
   const posts = [];
   for (const d of destinations) {
     const channel = live.find(c => c.id === d.id);
     if (!channel || channel.disabled) return { ok: false, message: `${channel?.name ?? 'A channel'} is disconnected or disabled in Postiz.` };
-    const route = mapped.get(d.id);
-    // Unassigned accounts (no channels row) only go out with no brand, and branded ones only with their brand.
-    if ((route?.niche_id ?? null) !== brandId) return { ok: false, message: `${channel.name} belongs to ${route ? 'another brand' : 'no brand'}.` };
-    if (route && route.platform !== (channel.identifier === 'instagram-standalone' ? 'instagram' : channel.identifier)) {
+    const route = links.get(d.id);
+    if ((route?.brandId ?? null) !== brandId) return { ok: false, message: `${channel.name} belongs to ${route ? 'another brand' : 'no brand'}.` };
+    if (route?.platform && route.platform !== (channel.identifier === 'instagram-standalone' ? 'instagram' : channel.identifier)) {
       return { ok: false, message: `${channel.name} is ${channel.identifier} in Postiz but registered as ${route.platform}.` };
     }
     const providerSettings = settings(channel.identifier, d.title, d.visibility);
     if (!providerSettings) return { ok: false, message: `${channel.name} (${channel.identifier}) is not supported.` };
     if (channel.identifier === 'youtube' && !d.title) return { ok: false, message: `Add a YouTube title for ${channel.name}.` };
     const hashtags = d.hashtags.split(/[\s,]+/).filter(Boolean).map(t => t.startsWith('#') ? t : `#${t}`).join(' ');
-    const content = [disclosure, d.caption, hashtags].filter(Boolean).join('\n\n');
+    const content = [d.caption, hashtags].filter(Boolean).join('\n\n');
     posts.push({ integration: { id: d.id }, value: [{ content, image: [media] }], settings: providerSettings });
   }
 

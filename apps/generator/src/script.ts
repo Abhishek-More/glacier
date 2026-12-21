@@ -14,6 +14,25 @@ const Bouldering = z.object({
   label,
 }).strict();
 
+// Each Glow Theory episode is one camera; its six beats pick a scene with step.
+export const EPISODES = [
+  'missed-ears', 'pool-spf', 'face-wash', 'brush-day', 'lip-balm', 'hot-shower', 'retinol-pace', 'patch-test', 'hairline', 'gym-skin',
+  'patch-myth', 'nose-dots', 'nail-eyes', 'lime-sun', 'hidden-scent', 'tinted-spf', 'back-wash', 'arm-bumps', 'bedtime-sweat', 'spot-treatment',
+  'moisturizer-timing',
+] as const;
+export type Episode = typeof EPISODES[number];
+const episodes: readonly string[] = EPISODES;
+const Beauty = z.object({
+  camera: z.enum(['vanity', 'clock', 'reapply', 'dive', 'city', 'cells', 'lipids', 'escape', 'serum', 'attract', 'pair', 'repair', 'seal', 'damp', 'hold', 'follow', 'moisturizer-picks', ...EPISODES]),
+  heading: z.string().trim().min(1).max(24),
+  // The pilot's shots predate steps.
+  step: z.number().int().min(1).max(6).optional(),
+}).strict().superRefine((visual, ctx) => {
+  if (episodes.includes(visual.camera) && visual.step === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['step'], message: `${visual.camera} needs a step from 1 to 6` });
+  }
+});
+
 const beat = z.object({
   narration: z.string().trim().min(1),
   // Handwritten scripts and saved drafts may predate shot hints.
@@ -44,6 +63,7 @@ const spoken = (script: { beats: { narration: string }[] }, ctx: z.core.$Refinem
 };
 
 export const Script = z.discriminatedUnion('niche', [
+  base.extend({ niche: z.literal('beauty'), beats: beats(Beauty) }),
   base.extend({ niche: z.literal('bouldering'), beats: beats(Bouldering) }),
   base.extend({ niche: z.literal('golf'), beats: beats(Golf) }),
 ]).superRefine(spoken);
@@ -52,7 +72,7 @@ export type Script = z.infer<typeof Script>;
 
 // The writer suggests what to show; only the director supplies executable visuals.
 export const Narration = base.extend({
-  niche: z.enum(['bouldering', 'golf']),
+  niche: z.enum(['bouldering', 'golf', 'beauty']),
   beats: z.array(beat).min(1),
 }).superRefine(spoken);
 

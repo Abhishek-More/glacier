@@ -2,8 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
 import { basename } from 'node:path';
 
-// Manual CLI drafts, and the fallback when a brand's niches.disclosure is empty.
-const DISCLOSURE = 'I earn commissions from qualifying purchases. AI-generated voice.';
 // ponytail: TikTok is drafted by hand (SELF_ONLY), never scheduled by the pipeline.
 const PLATFORMS = ['youtube', 'instagram', 'facebook'];
 const platformOf = identifier => identifier === 'instagram-standalone' ? 'instagram' : identifier;
@@ -13,15 +11,14 @@ const entry = (sql, name) => sql`jsonb_build_array(jsonb_build_object('name', ${
 export class PublicationPaused extends Error {}
 
 function settings(provider, title) {
-  const ai = { __type: provider, made_with_ai: true };
   switch (provider) {
     case 'youtube':
-      return { ...ai, title, type: 'public', selfDeclaredMadeForKids: 'no' };
+      return { __type: provider, title, type: 'public', selfDeclaredMadeForKids: 'no' };
     case 'facebook':
-      return { ...ai, title, post_type: 'post' };
+      return { __type: provider, title, post_type: 'post' };
     case 'instagram':
     case 'instagram-standalone':
-      return { ...ai, post_type: 'post' };
+      return { __type: provider, made_with_ai: true, post_type: 'post' };
     case 'tiktok':
       return {
         __type: provider, content_posting_method: 'UPLOAD', privacy_level: 'SELF_ONLY',
@@ -93,7 +90,7 @@ async function submit(type, date, posts, media, content) {
 // Drafts a file that has no videos row. Returns [{integration, postId}].
 export async function draftFile(file, title, caption, channelIds) {
   const posts = await postsFor(channelIds.map(id => ({ id })), title);
-  const ids = await submit('draft', new Date(), posts, await upload(file), `${DISCLOSURE}\n\n${caption}`);
+  const ids = await submit('draft', new Date(), posts, await upload(file), caption);
   return channelIds.map((integration, i) => ({ integration, postId: ids[i] }));
 }
 
@@ -223,19 +220,19 @@ async function distribute(sql, id, file, { date, title, channels, check, plan, f
 export async function draftVideo(sql, id, file, title, caption, channelIds) {
   const { postIds: ids } = await distribute(sql, id, file, {
     date: new Date(), title, channels: channelIds.map(id => ({ id })), failStatus: 'rendered',
-    plan: () => ({ type: 'draft', content: `${DISCLOSURE}\n\n${caption}` }),
+    plan: () => ({ type: 'draft', content: caption }),
     check: row => row.pipeline_niche_id ? 'is a pipeline video; the pipeline schedules it. Not drafting.'
       : row.status !== 'rendered' ? `is ${row.status}, not rendered` : null,
   });
   return channelIds.map((integration, i) => ({ integration, postId: ids[i] }));
 }
 
-// Brand copy, read at handoff: disclosure (standard one if blank), the video caption, the tip's product
-// affiliate links not already in the copy, the brand's default caption and its hashtags.
 function brandContent(row, caption) {
   const copy = `${caption}\n${row.default_caption}\n${row.hashtags}`;
-  const links = row.affiliate_urls.filter(url => !copy.includes(url)).join('\n');
-  return [row.disclosure?.trim() || DISCLOSURE, caption, links, row.default_caption, row.hashtags]
+  const links = row.affiliate_urls.filter(url => !copy.includes(url));
+  const disclosure = row.disclosure?.trim() || 'I earn commissions from qualifying purchases.';
+  if (row.affiliate_urls.length && !copy.includes(disclosure)) links.unshift(disclosure);
+  return [caption, links.join('\n'), row.default_caption, row.hashtags]
     .map(part => part?.trim()).filter(Boolean).join('\n\n');
 }
 

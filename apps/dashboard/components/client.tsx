@@ -25,10 +25,13 @@ export function Refresh({ active }: { active: boolean }) {
 }
 
 export function Avatar({ src, name }: { src?: string; name: string }) {
-  const [broken, setBroken] = useState(!src);
-  if (broken) return <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">{name[0]}</span>;
+  const [broken, setBroken] = useState<string>();
+  if (!src || broken === src) return <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">{name[0]}</span>;
+  // A cached error can arrive before React attaches onError.
   // eslint-disable-next-line @next/next/no-img-element -- avatars come from many platform CDNs
-  return <img src={src} alt="" onError={() => setBroken(true)} className="size-7 shrink-0 rounded-full bg-muted object-cover" />;
+  return <img key={src} src={src} alt="" onError={() => setBroken(src)} ref={image => {
+    if (image?.complete && !image.naturalWidth) setBroken(src);
+  }} className="size-7 shrink-0 rounded-full bg-muted object-cover" />;
 }
 
 export function LocalTime({ value }: { value: Date | string }) {

@@ -1,0 +1,38 @@
+{
+  "niche": "beauty",
+  "title": "Why Your Skin Feels Tight After a Hot Shower",
+  "hook": "Tight, itchy skin after a hot shower?",
+  "caption": "Keep showers to five to ten minutes with warm, not hot, water. Close the bathroom door to keep the steam in, then gently pat your skin dry with a clean towel instead of rubbing. Source: https://www.aad.org/public/everyday-care/skin-care-basics/dry/dermatologists-tips-relieve-dry-skin",
+  "beats": [
+    {
+      "narration": "Your hot shower feels like a warm hug. So you stay in for ages.",
+      "shotHint": "Apricot hugs itself under a steamy shower of hot orange water. Steam clouds puff up and a little clock spins round and round.",
+      "visual": { "camera": "hot-shower", "step": 1, "heading": "Hot shower hug" }
+    },
+    {
+      "narration": "Then you step out, and your skin feels tight and itchy.",
+      "shotHint": "Apricot slides onto a bath mat wrapped in a towel. Its face turns worried and its paw scratches as itch zigzags appear.",
+      "visual": { "camera": "hot-shower", "step": 2, "heading": "Tight and itchy" }
+    },
+    {
+      "narration": "Long, hot showers can leave your skin even drier.",
+      "shotHint": "A thermometer climbs and a clock ticks as a smiling skin tile frowns. Water drops float off it and dry flakes curl up.",
+      "visual": { "camera": "hot-shower", "step": 3, "heading": "Long, hot showers" }
+    },
+    {
+      "narration": "Try this. Keep it warm, not hot, and keep it to five to ten minutes.",
+      "shotHint": "A shower dial turns from red hot to warm peach. A timer lights a five to ten minute wedge and its hand stops inside it.",
+      "visual": { "camera": "hot-shower", "step": 4, "heading": "Warm, 5 to 10 min" }
+    },
+    {
+      "narration": "Shut the door so the steam stays in. Then pat dry, do not rub.",
+      "shotHint": "The bathroom door swings shut as steam puffs stay inside. Apricot gently pats its damp cheek with a soft blue towel.",
+      "visual": { "camera": "hot-shower", "step": 5, "heading": "Shut door, pat dry" }
+    },
+    {
+      "narration": "You still get your warm hug. It just ends a bit sooner.",
+      "shotHint": "Apricot hugs itself under a gentle blue shower. A timer dings inside the green wedge and two hearts float up.",
+      "visual": { "camera": "hot-shower", "step": 6, "heading": "Still a warm hug" }
+    }
+  ]
+}

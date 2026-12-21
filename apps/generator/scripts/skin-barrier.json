@@ -1,0 +1,83 @@
+{
+  "niche": "beauty",
+  "title": "Why Your Skin Feels Dry Even After Moisturizing",
+  "hook": "Still dry after moisturizer?",
+  "caption": "Try applying a fragrance-free cream to slightly damp skin. Ceramides support the barrier and petrolatum helps reduce water loss. Source: https://www.aad.org/public/everyday-care/skin-care-basics/dry/dermatologists-tips-relieve-dry-skin",
+  "beats": [
+    {
+      "narration": "You spent sixty dollars on a moisturizer.",
+      "shotHint": "Apricot pats cream onto one cheek as a sixty dollar tag pops out of the jar.",
+      "visual": { "camera": "vanity", "heading": "Still dry?" }
+    },
+    {
+      "narration": "Twenty minutes later, your skin feels dry again.",
+      "shotHint": "A tiny gold clock spins ahead twenty minutes as the cream disappears.",
+      "visual": { "camera": "clock", "heading": "Still dry?" }
+    },
+    {
+      "narration": "So you apply more.",
+      "shotHint": "Apricot scoops another dab and pats the same cheek.",
+      "visual": { "camera": "reapply", "heading": "Still dry?" }
+    },
+    {
+      "narration": "But what if your skin isn't struggling to get moisture? What if it's struggling to keep it?",
+      "shotHint": "Zoom in on the cheek. A water droplet floats out of Apricot's paws.",
+      "visual": { "camera": "dive", "heading": "Where does it go?" }
+    },
+    {
+      "narration": "Imagine the outermost layer of your skin as a tiny brick wall.",
+      "shotHint": "Apricot watches three rows of peach-colored bricks stack up above the water.",
+      "visual": { "camera": "city", "heading": "Your skin barrier" }
+    },
+    {
+      "narration": "Your skin cells are the bricks.",
+      "shotHint": "Lift a single smiling brick out of the top row.",
+      "visual": { "camera": "cells", "heading": "Skin cells" }
+    },
+    {
+      "narration": "Natural fats, including ceramides, are the mortar holding everything together.",
+      "shotHint": "Light up the golden seams between cells.",
+      "visual": { "camera": "lipids", "heading": "Ceramides" }
+    },
+    {
+      "narration": "When that barrier becomes damaged, water escapes more easily.",
+      "shotHint": "A seam opens. Teal beads escape through the gap into the sky.",
+      "visual": { "camera": "escape", "heading": "Water loss" }
+    },
+    {
+      "narration": "And that expensive hyaluronic acid serum?",
+      "shotHint": "A pearl of serum falls from a glass pipette.",
+      "visual": { "camera": "serum", "heading": "Hyaluronic acid" }
+    },
+    {
+      "narration": "It helps attract water, but it can't do everything alone.",
+      "shotHint": "Five little water droplets gather around a lavender serum drop. One drifts away.",
+      "visual": { "camera": "attract", "heading": "Attracts water" }
+    },
+    {
+      "narration": "That's where ceramides and ingredients like petrolatum come in.",
+      "shotHint": "A golden block representing ceramides bounces in next to a dollop of petrolatum.",
+      "visual": { "camera": "pair", "heading": "Two different jobs" }
+    },
+    {
+      "narration": "One helps rebuild your barrier.",
+      "shotHint": "Gold fills the seam as the cells draw back together.",
+      "visual": { "camera": "repair", "heading": "Ceramides" }
+    },
+    {
+      "narration": "The other slows water loss.",
+      "shotHint": "A pearly film spreads over the wall. More water stays below it.",
+      "visual": { "camera": "seal", "heading": "Petrolatum" }
+    },
+    {
+      "narration": "Try applying a moisturizer containing both while your skin is still slightly damp.",
+      "shotHint": "Apricot pats cream onto a cheek still dotted with water.",
+      "visual": { "camera": "damp", "heading": "Apply on damp skin" }
+    },
+    {
+      "narration": "Because sometimes, your skin doesn't need more water. It needs a better way to hold onto it.",
+      "shotHint": "Apricot catches the little water droplet and cuddles it with both paws.",
+      "visual": { "camera": "hold", "heading": "Hold onto it." }
+    }
+  ]
+}

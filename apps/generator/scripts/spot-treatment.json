@@ -1,0 +1,43 @@
+{
+  "niche": "beauty",
+  "title": "Why Dotting Acne Cream Can Miss New Pimples",
+  "hook": "Your acne cream is playing whack a mole",
+  "caption": "Some acne medications are meant to prevent new breakouts across the whole acne-prone area. Dabbing them only on visible pimples can miss ones that are still developing. When the directions say so, spread a thin layer evenly over the affected area. Not every spot product or patch works this way, so follow the label. Source: https://www.aad.org/public/diseases/acne/skin-care/habits-stop",
+  "beats": [
+    {
+      "narration": "You find three pimples and dot each one with acne cream. Very precise. Very proud.",
+      "shotHint": "Apricot's paw guides a lilac tube from pimple to pimple, leaving a neat white dot on each. Then it beams as sparkles pop.",
+      "visual": { "camera": "spot-treatment", "step": 1, "heading": "Dot, dot, dot" }
+    },
+    {
+      "narration": "Next week, a fresh pimple pops up between your dots.",
+      "shotHint": "A calendar page flips to a circled day. A new pink bump boings up on the forehead between the dotted ones and Apricot gasps.",
+      "visual": { "camera": "spot-treatment", "step": 2, "heading": "Sneaky new spot" }
+    },
+    {
+      "narration": "New pimples can start forming under your skin before you see them.",
+      "shotHint": "Skin cross-section: cream lands only on two red domes. A magnifier glides over and reveals an oily clog growing in the middle pore.",
+      "visual": { "camera": "spot-treatment", "step": 3, "heading": "Hidden starters" }
+    },
+    {
+      "narration": "Check your instructions. Many preventive acne treatments are meant for the whole breakout area, not just the dots.",
+      "shotHint": "Dashed ghost circles pulse across Apricot's face. A lilac wash spreads over the whole face zone and the ghosts shrink away.",
+      "visual": { "camera": "spot-treatment", "step": 4, "heading": "Treat the area" }
+    },
+    {
+      "narration": "Spread a thin, even layer over your acne prone skin, as directed. Thin, not thick.",
+      "shotHint": "A thick lilac glob gets a red cross and melts. A paw sweeps a thin even layer across the skin as hidden clogs sparkle. Directions check off.",
+      "visual": { "camera": "spot-treatment", "step": 5, "heading": "Thin, even layer" }
+    },
+    {
+      "narration": "Some spot products and patches are made for single pimples, so read the label. Still precise. Bigger map.",
+      "shotHint": "A magnifier checks a patch sheet and a cream tube. Apricot wears a pink star patch and unrolls a map with the whole face zone shaded.",
+      "visual": { "camera": "spot-treatment", "step": 6, "heading": "Read the label" }
+    },
+    {
+      "narration": "Follow for more.",
+      "shotHint": "Apricot hugs a heart as the follow invitation appears.",
+      "visual": { "camera": "follow", "heading": "Follow for more" }
+    }
+  ]
+}

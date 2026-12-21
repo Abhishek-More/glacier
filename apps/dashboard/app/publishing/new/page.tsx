@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Access } from '../../../components/access';
 import { Panel, Unavailable } from '../../../components/bits';
 import { Shell } from '../../../components/shell';
+import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read } from '../../../lib/data';
 import { platform } from '../../../lib/format';
 import { channels, settle } from '../../../lib/postiz';
@@ -26,11 +27,12 @@ const back = (
 
 // Private: brand defaults, products and unpublished renders only load for an unlocked session.
 const composerData = (wanted: string | null) => read(async tx => {
-  const [brands, mappings, products, renders] = await Promise.all([
-    tx<Brand[]>`select id, coalesce(nullif(brand_name, ''), name) as name, default_caption as "defaultCaption", hashtags, disclosure
-      from niches order by 2`,
-    tx<{ id: string; brandId: string }[]>`select postiz_integration_id as id, niche_id as "brandId" from channels`,
-    tx<Product[]>`select p.id, p.niche_id as "brandId", p.name, p.category, coalesce(nullif(p.affiliate_url, ''), p.url) as link,
+  const [brands, products, renders] = await Promise.all([
+    tx<(Brand & { channels: { id: string; platform: string }[] })[]>`
+      select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
+        ${savedChannels(tx)} as channels from niches n order by 2`,
+    tx<Product[]>`select p.id, p.niche_id as "brandId", p.name, p.category, coalesce(nullif(btrim(p.affiliate_url), ''), p.url) as link,
+        nullif(btrim(p.affiliate_url), '') is not null as affiliate,
         coalesce(array_agg(tp.tip_id) filter (where tp.tip_id is not null), '{}') as "tipIds"
       from products p left join tip_products tp on tp.product_id = p.id group by p.id order by p.name`,
     // ponytail: the 50 newest manual renders (plus ?video); paginate if the library outgrows a select.
@@ -42,7 +44,7 @@ const composerData = (wanted: string | null) => read(async tx => {
       from ${publishableRenders(tx)}
       order by v.id = ${wanted} desc nulls last, v.rendered_at desc limit 50`,
   ]);
-  return { brands: [...brands], mappings: [...mappings], products: [...products], renders: [...renders] };
+  return { brands: [...brands], products: [...products], renders: [...renders] };
 });
 
 async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'>['searchParams'] }) {
@@ -53,9 +55,9 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   const [data, live] = await Promise.all([composerData(wanted), settle(channels())]);
   if (!live) return <>{back}<Access /><Panel title="Channels"><Unavailable /></Panel></>;
 
-  const brandOf = new Map(data.mappings.map(m => [m.id, m.brandId]));
+  const links = channelLinks(live.data, data.brands);
   const destinations: Destination[] = live.data.filter(c => SUPPORTED[platform(c.identifier).key]).map(c => ({
-    id: c.id, name: c.name, picture: c.picture, identifier: c.identifier, brandId: brandOf.get(c.id) ?? null,
+    id: c.id, name: c.name, picture: c.picture, identifier: c.identifier, brandId: links.get(c.id)?.brandId ?? null,
     disabled: c.disabled, reconnect: !!c.reconnectSuggested,
   }));
   const preselect = wanted && data.renders.some(r => r.id === wanted) ? wanted : null;

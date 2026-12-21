@@ -3,12 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { planAssignment } from '../../lib/channel-mapping';
 import { platform } from '../../lib/format';
 import { freshChannels, invalidatePostiz, postiz, PostizError, type Channel } from '../../lib/postiz';
 import { requireWrite, writeDb } from '../../lib/studio';
 
-const DB_ERROR = 'Could not save the brand mapping. Check the dashboard database permissions and migrations.';
+const DB_ERROR = 'Could not update the channel. Check the dashboard database permissions and migrations.';
 // Provider -> the only hosts its OAuth may start on. Anything else from Postiz is refused before the browser goes there.
 const OAUTH: Record<string, RegExp> = {
   facebook: /(^|\.)facebook\.com$/,
@@ -65,7 +64,6 @@ export async function connect(_: string, form: FormData) {
   if (!origin) return 'Open the dashboard from its HTTPS address or localhost to connect accounts.';
   let url: string;
   try {
-    // The query only shows a reminder on return; the inventory is always reread from Postiz.
     ({ url } = await postiz<{ url: string }>('integrations/connect', {
       method: 'POST',
       body: JSON.stringify({ integration, redirectUrl: `${origin}/channels?connected=1` }),
@@ -92,7 +90,7 @@ export async function reconnect(_: string, form: FormData) {
   } catch (error) {
     return failed(error);
   }
-  if (!channel) return 'This account is no longer connected in Postiz. Refresh the inventory.';
+  if (!channel) return 'This account is no longer connected in Postiz.';
   const host = Object.hasOwn(OAUTH, channel.identifier) ? OAUTH[channel.identifier] : null;
   if (!host) return `Reauthorize ${platform(channel.identifier).name} accounts in Postiz.`;
   let url: string;
@@ -107,6 +105,7 @@ export async function reconnect(_: string, form: FormData) {
   } catch {
     return 'Postiz returned an unexpected sign-in address, so it was not opened.';
   }
+  invalidatePostiz();
   redirect(url);
 }
 
@@ -117,7 +116,7 @@ export async function disconnect(_: string, form: FormData) {
   const id = text(form, 'id');
   if (form.get('confirm') !== 'on') return 'Confirm that this deletes the account and its scheduled posts.';
   try {
-    if (!(await live(id))) return 'This account is already gone from Postiz. Refresh the inventory.';
+    if (!(await live(id))) return 'This account is already disconnected.';
   } catch (error) {
     return failed(error);
   }
@@ -138,23 +137,26 @@ export async function disconnect(_: string, form: FormData) {
     invalidatePostiz();
     revalidatePath('/channels');
     return step === 'commit'
-      ? 'Disconnected in Postiz, but the brand mapping could not be removed. Remove it from the brand below.'
-      : 'Postiz did not confirm the disconnect, so the brand mapping was kept. If the account is gone after this refresh, remove its mapping.';
+      ? 'Disconnected in Postiz. Remove the disconnected channel from the table.'
+      : 'Postiz did not confirm the disconnect. Check the channel status before retrying.';
   }
   invalidatePostiz();
   revalidatePath('/channels');
   return '';
 }
 
-/** Binds a live account to a brand, moves it, or unassigns it. `current` is the brand the form showed. */
-export async function assign(_: string, form: FormData) {
+/** Only clean up a saved route if the live account really is gone. */
+export async function forget(_: string, form: FormData) {
   const refused = await denied();
   if (refused) return refused;
-  const apply = await planAssignment(form);
-  if (typeof apply === 'string') return apply;
+  const id = text(form, 'id');
   try {
-    const error = await writeDb().begin(apply);
-    if (error) return error;
+    if (await live(id)) return 'This channel is still connected.';
+  } catch (error) {
+    return failed(error);
+  }
+  try {
+    await writeDb()`delete from channels where postiz_integration_id = ${id}`;
   } catch {
     return DB_ERROR;
   }
@@ -163,10 +165,8 @@ export async function assign(_: string, form: FormData) {
   return '';
 }
 
-/** Rereads accounts and posts from Postiz, then drops the return query. */
-export async function refreshInventory(_: string) {
-  const refused = await denied();
-  if (refused) return refused;
-  invalidatePostiz();
+/** Expire the shared cache once, after Postiz finishes OAuth, not while the user is signing in. */
+export async function finishConnection() {
+  if (!(await denied())) invalidatePostiz();
   redirect('/channels');
 }

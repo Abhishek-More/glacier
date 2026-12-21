@@ -31,7 +31,7 @@ Amazon Associates:
 
 Direct brand affiliate programs often pay 10 to 30%, so consider them alongside Amazon.
 
-Every video must disclose the affiliate relationship, both in the video and near the link. Each account must also show: "As an Amazon Associate I earn from qualifying purchases." OpenAI's and the platforms' policies also call for disclosing that the voice is AI-generated.
+Disclose affiliate relationships in the video and near the link. Each Amazon Associates account must also show: "As an Amazon Associate I earn from qualifying purchases." Glacier does not automatically request an AI label on Facebook or YouTube. Review disclosures before publishing: [Facebook](https://www.facebook.com/help/7434563519957988) requires a label for realistic AI audio, and [YouTube](https://support.google.com/youtube/answer/14328491) requires disclosure of realistic synthetic content.
 
 ## Reference videos
 
@@ -213,7 +213,7 @@ Current setup (account `854d211d7f82881a91501c880fd46da9`, following the [Postiz
 | Item | Value |
 |---|---|
 | Bucket | `glacier-media`, Standard storage, location ENAM |
-| Public URL | `https://pub-78833d90084b4071a88e1a07d5fe281e.r2.dev/`. Meta downloads media from here, so treat every uploaded file as public |
+| Public URL | `https://pub-78833d90084b4071a88e1a07d5fe281e.r2.dev`. Set `CLOUDFLARE_BUCKET_URL` without a trailing slash or YouTube uploads fail the file size check. Treat every uploaded file as public |
 | Lifecycle | `expire-30d`: deletes objects after 30 days. The rule must outlast the furthest-ahead scheduled post; a shorter rule deletes media for posts still on the calendar. The script and assets saved for each video can re-render any MP4 |
 | API token | R2 Account API token `postiz`, **Object Read & Write** on `glacier-media` only. Its keys live only in Railway (`CLOUDFLARE_ACCESS_KEY`, `CLOUDFLARE_SECRET_ACCESS_KEY`) |
 | Postiz variables | In [postiz.env.example](apps/distributor/railway/postiz.env.example), and set on the Railway Postiz service |
@@ -298,7 +298,7 @@ pnpm channels
 pnpm draft /absolute/path/video.mp4 "Why your chalk bag leaks" "Check the sleeve inside the rim before packing up." "$YOUTUBE_ID" "$FACEBOOK_ID" "$INSTAGRAM_ID"
 ```
 
-The CLI adds affiliate and AI voice disclosures to the caption. Check the video itself, product links, native labels, audience and visibility in Postiz before scheduling. Native affiliate tags may require the platform's own tools. Nothing is published by the CLI. Check the calendar and each post's status before rerunning a failed batch, since rerunning can create duplicates.
+The CLI uses your caption as written. Include any required disclosures and check the video itself, product links, native labels, audience and visibility in Postiz before scheduling. Native affiliate tags may require the platform's own tools. Nothing is published by the CLI. Check the calendar and each post's status before rerunning a failed batch, since rerunning can create duplicates.
 
 Drafting a generated `apps/generator/out/<video id>/video.mp4` also marks its `videos` row `drafted` with the Postiz post IDs and the uploaded media URL, and refuses to draft the same video twice. It also refuses pipeline videos; those are scheduled by the pipeline only.
 
@@ -316,7 +316,7 @@ TikTok is deferred; see [TikTok is deferred](#tiktok-is-deferred). [Postiz's Tik
 6. `Directing (Astra)`: `@glacier/generator/direct` asks GPT-6.3 Astra, through `codex exec -m gpt-6.3-astra`, to pick each beat's shot from the niche's shot list, plus optional instructional labels. Timing comes from the TTS word timestamps, not Astra. It returns data only, never code, and Claude's words are kept as written. The complete script is saved to `videos.script` before rendering.
 7. Renders with the generator's shared render code (voice, word timings, Remotion), into `apps/generator/out/<video id>/`.
 8. Runs `@glacier/quality-checks`: ffprobe and FFmpeg confirm a readable 1080x1920 H.264 MP4 of 30 to 60 seconds, with audible audio and no sustained black or silence. Claude checks sampled frames for blank, broken or clipped visuals and unreadable text. A pass is saved as `qa_passed_at`.
-9. Uploads the MP4 to Postiz once and schedules a post at the slot time on each of the niche's automated YouTube, Instagram or Facebook channels. The caption is the brand's disclosure, the generated caption, affiliate links for the tip's products that have an `affiliate_url`, the brand's default caption and its hashtags. The row ends `scheduled` with the Postiz post IDs. If the brand requires approval, the posts are created as Postiz drafts at the slot time and the row ends `drafted`; approve them in the dashboard's **Publishing** page. The approval setting and the global pause are read at the moment of submission, so a change during rendering or upload is honored.
+9. Uploads the MP4 to Postiz once and schedules a post at the slot time on each of the niche's automated YouTube, Instagram or Facebook channels. The generated caption comes first, followed by any affiliate links with their disclosure, the brand's default caption and its hashtags. The row ends `scheduled` with the Postiz post IDs. If the brand requires approval, the posts are created as Postiz drafts at the slot time and the row ends `drafted`; approve them in the dashboard's **Publishing** page. The approval setting and the global pause are read at the moment of submission, so a change during rendering or upload is honored.
 
 Pipeline rows stay `generating` through every stage and end `scheduled`, `drafted` or `failed`. **`scheduled` means Postiz accepted the posts for a future time, not that they're live.** Postiz publishes at the slot time; the pipeline never marks a row `published`. Check the Postiz calendar or the dashboard's publishing page for what actually went out.
 
@@ -358,7 +358,7 @@ pnpm install
 pnpm --filter @glacier/generator db:migrate   # through 010_publishing.sql; idempotent
 ```
 
-In the [dashboard](#brands-and-automation), connect each account on **Channels**, assign it to its brand and mark the ones the pipeline should post to as automated. Then set the brand's UTC publish times on **Automation**; that is the switch that starts automatic posting.
+In the [dashboard](#brands-and-automation), use **Channels → New** to connect each account. On **Automation**, enable the channels the pipeline should post to and set the brand's UTC publish times.
 
 Run once by hand and watch the dashboard, then install the timer:
 
@@ -415,7 +415,7 @@ Never clear `submission_started_at` without checking Postiz first; that is how p
 Automated checks replace per-video review, so posts go out without anyone approving them. People still:
 
 - Vet and approve tips, their source URLs and their product mappings. Approval is the editorial gate.
-- Connect accounts, assign them to brands and set publish times in the [dashboard](#dashboard). Turn on **approval required** for a brand to review its posts before they go out.
+- Connect accounts and set publish times in the [dashboard](#dashboard). Turn on **approval required** for a brand to review its posts before they go out.
 - Add native affiliate tags: Amazon product links on Instagram and Facebook Reels and YouTube Shopping tags may only be addable in each platform's own app, after the post is live. Set each product's `affiliate_url` on **Products** once Amazon tracking IDs exist; until then automated captions carry no product link.
 - Check audience, visibility and disclosure settings on each account, and spot-check a sample of scheduled videos. Cancel a queued post from **Publishing** to stop it.
 - Reconcile failed submissions (above), retry failures worth keeping, and watch for depleted tips.
@@ -429,8 +429,8 @@ Automated checks replace per-video review, so posts go out without anyone approv
 | `/` | What needs attention, when there is any: failed posts and jobs, accounts needing a reconnect, drafts awaiting approval | |
 | `/publishing` | Calendar of drafts, queued, published and failed posts with their dates, accounts and videos | Approve a draft now or for its date, move a queued post back to draft, reschedule or cancel a queued post, retry a failed post |
 | `/publishing/new` | | Compose a post from a rendered video (`?video=<uuid>` preselects it) or an uploaded MP4, for one or more accounts, as a draft, now or scheduled |
-| `/channels` | Accounts by brand (including Unassigned), health, followers and last post | Connect Facebook, Instagram and YouTube accounts, reauthorize, disconnect, assign an account to a brand and choose whether automation posts to it |
-| `/automation` | One row per channel with its brand, publishing mode and daily UTC times | Select a channel to assign a brand, enable automation or edit shared settings. Filter by brand to edit it without assigning a channel. Pause or resume all automated publishing. |
+| `/channels` | One table of accounts, platforms, status, followers and recent posts | **New** connects Facebook, Instagram or YouTube. The row menu lets you reauthorize or disconnect. |
+| `/automation` | One row per channel with its brand, publishing mode and daily UTC times | Select a channel to enable automation or edit shared settings. Filter by brand to edit it directly. Pause or resume all automated publishing. |
 | `/products` | The product catalog and which tips each product fits | Add, edit and delete products, map them to tips, and set tagged affiliate links |
 | `/analytics` | Postiz channel and post analytics | |
 | `/pipelines/new` | | Write and render studio scripts (below) |
@@ -443,10 +443,10 @@ Automated checks replace per-video review, so posts go out without anyone approv
 
 ### Brands and automation
 
-Each niche is one brand. Its accounts are the `channels` rows assigned to it; unassigned Postiz accounts can still be used for manual posts. Automation posts only to a brand's accounts marked **automated**, which is on for accounts registered before `010_publishing.sql` and off by default for accounts assigned in the dashboard.
+Each niche is one brand. New accounts automatically match a brand or one of its linked channels by display name, ignoring case and extra spaces. Existing saved links stay in place. If there's no match or more than one brand matches, use **No brand** in the composer to post manually.
 
-- **Edit automation:** select a channel row. The switch affects only that channel. The schedule, approval mode, generation and caption defaults apply to the whole brand. New assignments start with automation off.
-- **Captions:** automated posts get the disclosure, the generated caption, links for the tip's products that have an `affiliate_url` (products without one get no link), the brand's default caption and its hashtags. Changing these applies to new posts only; posts already queued keep their caption. The composer starts from the same defaults and lets you edit them per platform.
+- **Edit automation:** select a channel row. The switch affects only that channel. The schedule, approval mode, generation and caption defaults apply to the whole brand. New channels start with automation off.
+- **Captions:** automated posts start with the generated caption and include only products with an `affiliate_url`. In the composer, select products to include their links. The brand's affiliate disclosure appears only with affiliate links. Changing defaults does not affect queued posts.
 - **Publish times** are recurring **UTC** times, for example `14:00` (9:00 in New York in winter, 10:00 in summer). An empty list opts the brand out. Nothing turns on automatically: the migration leaves every schedule as it was.
 - **Approval required:** the pipeline creates Postiz drafts at the slot time instead of scheduling them, and the video shows as `drafted`. Approve each one in **Publishing**; approval keeps its date. Switching a brand to approval also moves its queued automated posts back to drafts.
 - **Pause all** sets `publication_control.paused` and moves every queued automated post back to draft. Manual posts are untouched. While paused, the timer starts no new slots and uses no tips; jobs already rendering finish and wait, and fail only if their slot passes. Resuming affects future slots only: held drafts stay drafts until you approve them. If some posts couldn't be moved, the page lists them; run the pause again to retry them.
@@ -458,7 +458,7 @@ Each niche is one brand. Its accounts are the `channels` rows assigned to it; un
 - **Cancel** deletes only that account's post (its Postiz group, including any thread). Posts from the same submission on other accounts stay queued; cancel each one you want gone.
 - **Unknown outcomes:** if a request to Postiz times out or the dashboard stops mid-change, it can't tell whether Postiz acted. The delivery is marked `unknown`, or the post stays locked by its `post_operations` row, and the dashboard won't retry it on its own. Check the post in Postiz before doing anything else with it. Each publish request has its own ID, so submitting the same request again never creates a second post, and a video can have only one active post per account until the earlier one is cancelled or rejected.
 - **Reconnect** an account when Postiz reports it disconnected or its login expired. Sign in as the same account: Postiz refreshes the existing connection and keeps its ID, brand and queued posts.
-- **Disconnect** removes the account from Postiz, **deletes every queued post for it** and removes its `channels` row. Reconnecting later creates a new account ID with no queued posts, and you'll need to assign it to a brand again.
+- **Disconnect** removes the account from Postiz, **deletes every queued post for it** and removes its saved link. Reconnecting later creates a new account ID with no queued posts and automation off.
 
 ### Previews
 

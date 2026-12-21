@@ -1,0 +1,38 @@
+{
+  "niche": "beauty",
+  "title": "Why You Break Out After the Gym",
+  "hook": "Breakouts after leg day?",
+  "caption": "Sweat, oil, dirt and bacteria left on your skin after exercise can clog pores. Consider showering soon after a workout. If you can't, change out of sweaty clothes and wipe breakout-prone skin with a salicylic acid pad. Source: https://www.aad.org/public/diseases/acne/causes/workouts",
+  "beats": [
+    {
+      "narration": "You crush leg day, then run to the store in the same damp shirt.",
+      "shotHint": "Apricot in a mint tank and coral sweatband curls a lilac dumbbell, sweat flying, then swaps it for a grocery bag. The damp spots stay.",
+      "visual": { "camera": "gym-skin", "step": 1, "heading": "Straight to errands" }
+    },
+    {
+      "narration": "You keep getting bumps on your back and chest.",
+      "shotHint": "A crescent moon rises. Apricot leans toward a round mirror where tiny peach bumps pop up across a furry back.",
+      "visual": { "camera": "gym-skin", "step": 2, "heading": "Back and chest bumps" }
+    },
+    {
+      "narration": "So you blame the gym. But the gym may not be it.",
+      "shotHint": "Apricot points a grumpy paw at a smiling lilac kettlebell. It shrugs, and two sparkles pop beside it.",
+      "visual": { "camera": "gym-skin", "step": 3, "heading": "Blame the gym?" }
+    },
+    {
+      "narration": "It may be the sweat, oil and dirt left on your skin. That can clog pores.",
+      "shotHint": "Close-up: a damp mint shirt presses down on skin, pushing sweat, oil and dirt into three pores that plug and form whiteheads.",
+      "visual": { "camera": "gym-skin", "step": 4, "heading": "Sweat, oil and dirt" }
+    },
+    {
+      "narration": "So shower soon. If you can't, swap your shirt and use a salicylic acid pad.",
+      "shotHint": "Shower water rains on a bubbly Apricot. The shower fades, a fresh lilac shirt pops in and Apricot swipes on a salicylic acid pad.",
+      "visual": { "camera": "gym-skin", "step": 5, "heading": "Salicylic acid pad" }
+    },
+    {
+      "narration": "Then go get your milk. It can totally wait.",
+      "shotHint": "In a fresh lilac shirt, Apricot hugs a milk carton and bounces while two hearts float up.",
+      "visual": { "camera": "gym-skin", "step": 6, "heading": "Shower, then shop" }
+    }
+  ]
+}

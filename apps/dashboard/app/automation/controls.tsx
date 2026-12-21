@@ -1,9 +1,10 @@
 'use client';
 
-import { Check, ChevronDown, ChevronRight, Layers, Pause, Play, Plus, RadioTower, SlidersHorizontal, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Layers, Pause, Play, Plus, SlidersHorizontal, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import { PlatformIcon } from '../../components/platform-icon';
 import type { Brand } from '../../lib/automation';
 import { platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
@@ -38,18 +39,10 @@ export function HoldButton({ niche }: { niche?: string }) {
 }
 
 function Identity({ account }: { account: Account }) {
-  const { key, name } = platform(account.identifier);
+  const { name } = platform(account.identifier);
   const detail = account.profile ? `@${account.profile.replace(/^@/, '')}` : account.name;
   return <span className="flex min-w-0 items-center gap-2.5 pr-2 md:gap-3.5">
-    <svg width="24" height="24" viewBox="0 0 24 24" className="shrink-0" aria-hidden>
-      {key === 'youtube' ? <><rect x="1" y="5" width="22" height="14" rx="4" fill="#E52323" /><path d="M10 9v6l5-3Z" fill="white" /></>
-        : key === 'facebook' ? <><circle cx="12" cy="12" r="10.5" fill="#2366D9" /><path d="M13.6 23v-9h3l.5-3.5h-3.5V9c0-1.5.5-1.8 2-1.8h1.5V4.3c-5.5-.9-7.4.8-7.4 4.4v1.8H7V14h2.7v9Z" fill="white" /></>
-        : key === 'instagram' ? <>
-          <rect x="2" y="2" width="20" height="20" rx="6" fill="#CE3772" />
-          <rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="white" strokeWidth="1.5" />
-          <circle cx="12" cy="12" r="3.2" fill="none" stroke="white" strokeWidth="1.5" /><circle cx="16" cy="8" r="1" fill="white" />
-        </> : <RadioTower size={22} />}
-    </svg>
+    <PlatformIcon identifier={account.identifier} />
     <span className="flex min-w-0 flex-col gap-px">
       <span className="truncate text-[15px] leading-[21px] font-[570] tracking-[-0.02em]">{name}</span>
       <span className="truncate text-[13px] leading-[18px] text-muted-foreground" title={detail}>{detail}</span>
@@ -88,7 +81,7 @@ export function AutomationList({ rows, brands, scope, access, paused }: {
         <span>Channel</span><span>Brand</span><span>Publishing mode</span><span>Daily schedule (UTC)</span>
       </div>
       {!visible.length && <p className="px-5 py-12 text-center text-muted-foreground">
-        {scope ? 'No channels assigned to this brand.' : 'No channels available.'} <Link href="/channels" className="font-medium text-accent">Manage channels</Link>
+        {scope ? 'No matching channels for this brand.' : 'No channels available.'} <Link href="/channels" className="font-medium text-accent">Manage channels</Link>
       </p>}
       <ul>{visible.map(account => {
         const brand = byId.get(account.brandId);
@@ -98,39 +91,37 @@ export function AutomationList({ rows, brands, scope, access, paused }: {
           : brand.approval_required ? 'Approval required' : 'Automatic');
         const times = enabled && brand.times.length ? brand.times : null;
         return <li key={account.id} className="border-t border-[#eaedf1] first:max-md:border-0">
-          <button disabled={access === 'disabled'} aria-haspopup="dialog" onClick={() => select({ account, brand })}
+          <button disabled={access === 'disabled' || !brand} aria-haspopup="dialog" onClick={() => select({ account, brand })}
             className={cn(columns, 'min-h-[73px] w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)_16px] gap-y-2 py-3 text-left tracking-[-0.01em] focus-visible:-outline-offset-2 enabled:cursor-pointer enabled:hover:bg-[#f0f5ff]',
               selected?.account?.id === account.id && 'bg-[#f0f5ff]')}>
             <Identity account={account} />
-            <span className="truncate pr-3 font-[480] max-md:col-start-1 max-md:row-start-2 max-md:pl-[34px] max-md:text-[13px]">{brand?.name || 'Unassigned'}</span>
+            <span className="truncate pr-3 font-[480] max-md:col-start-1 max-md:row-start-2 max-md:pl-[34px] max-md:text-[13px]">{brand?.name || 'No matching brand'}</span>
             <span className={cn('flex items-center gap-2 font-[480] max-md:justify-end max-md:text-[13px]', !enabled && 'text-muted-foreground', account.issue && 'text-warning')}>
               <span className={cn('size-[7px] shrink-0 rounded-full', account.issue ? 'bg-warning' : !times || stopped ? 'bg-[#9aa1ac]' : brand?.approval_required ? 'bg-accent' : 'bg-success')} />{mode}
             </span>
             <span className="flex flex-wrap gap-x-3 tabular-nums max-md:col-start-2 max-md:row-start-2 max-md:justify-end max-md:gap-x-1.5 max-md:text-xs">
               {times ? <>{times.map(time => <span key={time}>{time}</span>)}<span className="md:sr-only">UTC</span></> : <span className="text-muted-foreground">Not scheduled</span>}
             </span>
-            {access !== 'disabled' && <ChevronRight aria-hidden size={17} className="justify-self-end text-[#78818e] max-md:col-start-3 max-md:row-span-2 max-md:row-start-1" />}
+            {access !== 'disabled' && brand && <ChevronRight aria-hidden size={17} className="justify-self-end text-[#78818e] max-md:col-start-3 max-md:row-span-2 max-md:row-start-1" />}
           </button>
         </li>;
       })}</ul>
     </div>
-    {selected && <Editor selected={selected} brands={brands} unlocked={access === 'open'} close={result => {
+    {selected && <Editor selected={selected} unlocked={access === 'open'} close={result => {
       select(null);
       setFeedback(result);
     }} />}
   </>;
 }
 
-function Editor({ selected, brands, unlocked, close }: {
-  selected: Selection; brands: Brand[]; unlocked: boolean; close: (result: Result) => void;
+function Editor({ selected, unlocked, close }: {
+  selected: Selection; unlocked: boolean; close: (result: Result) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { account, brand: original } = selected;
-  const [brand, setBrand] = useState(original);
+  const { account, brand } = selected;
   const [enabled, setEnabled] = useState(!!account?.automated);
   const [error, setError] = useState('');
   const [pending, start] = useTransition();
-  const moving = original && brand && original.id !== brand.id;
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   return <dialog ref={dialog} aria-labelledby="automation-title" onCancel={event => pending && event.preventDefault()}
@@ -158,7 +149,6 @@ function Editor({ selected, brands, unlocked, close }: {
       <fieldset disabled={pending} className="min-w-0">
         {account && <div className="flex flex-col gap-5 px-5 py-[21px] sm:px-6">
           <input type="hidden" name="id" value={account.id} />
-          <input type="hidden" name="current" value={account.brandId} />
           <div className="flex items-center justify-between gap-2">
             <Identity account={account} />
             <label className="flex shrink-0 cursor-pointer items-center gap-2.5 font-medium has-disabled:cursor-default has-disabled:opacity-60">
@@ -168,21 +158,6 @@ function Editor({ selected, brands, unlocked, close }: {
                 className="h-[22px] w-[38px] cursor-pointer appearance-none rounded-full bg-[#a6adba] p-[3px] transition-colors after:block after:size-4 after:rounded-full after:bg-white after:transition-transform checked:bg-accent checked:after:translate-x-4" />
             </label>
           </div>
-          <label className="flex items-center justify-between gap-3 font-[540]">Brand
-            <select className="field w-[min(204px,70%)] font-normal" value={brand?.id ?? ''} required
-              onChange={e => {
-                const next = brands.find(b => b.id === e.target.value);
-                setBrand(next);
-                setEnabled(next?.id === account.brandId && account.automated);
-                setError('');
-              }}>
-              <option disabled value="">Choose a brand</option>
-              {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </label>
-          {moving && <label className="flex items-start gap-2 text-warning">
-            <input type="checkbox" name="move" required className="mt-1" />Move this channel from {original.name} to {brand.name}.
-          </label>}
           {!!account.issue && <p className="text-warning">{account.issue}. Check this account in <Link href="/channels" className="underline">Channels</Link>.</p>}
         </div>}
         {brand && <SharedSettings key={brand.id} brand={brand} account={account} enabled={enabled} />}
@@ -276,7 +251,7 @@ function SharedSettings({ brand, account, enabled }: { brand: Brand; account?: A
       <div className="mt-4 flex flex-col gap-3">
         <label className={label}>Default caption<textarea name="default_caption" defaultValue={brand.default_caption} maxLength={1000} className="field font-normal" /></label>
         <label className={label}>Hashtags<input name="hashtags" defaultValue={brand.hashtags} maxLength={300} className="field font-normal" /></label>
-        <label className={label}>Disclosure<textarea name="disclosure" defaultValue={brand.disclosure} required maxLength={300} className="field font-normal" /></label>
+        <label className={label}>Affiliate link disclosure<textarea name="disclosure" defaultValue={brand.disclosure} required maxLength={300} className="field font-normal" /></label>
       </div>
     </details>
   </div>;

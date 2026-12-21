@@ -1,158 +1,104 @@
 import { Access } from '../../components/access';
-import { ChannelCell, Empty, Kpis, Panel, Status, Unavailable, type Tone } from '../../components/bits';
-import { Refresh } from '../../components/client';
+import { Empty, Status, Unavailable, type Tone } from '../../components/bits';
+import { Avatar, Refresh } from '../../components/client';
+import { PlatformIcon } from '../../components/platform-icon';
 import { Shell } from '../../components/shell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { read } from '../../lib/data';
 import { ago, compact, platform, today } from '../../lib/format';
 import { channelAnalytics, channels, find, FOLLOWERS, posts, settle, value, type Channel } from '../../lib/postiz';
 import { studioAccess } from '../../lib/studio';
-import { Connect, Manage, RemoveMapping } from './manage';
+import { Connect, FinishConnection, Forget, Manage } from './manage';
 
-type Brand = { id: string; name: string; scheduled: boolean };
-type Mapping = { id: string; niche_id: string; platform: string; automated: boolean };
+type Saved = { id: string; name: string; platform: string };
 
 export default function Page({ searchParams }: PageProps<'/channels'>) {
-  return <Shell title="Channels" section="/channels"><Channels searchParams={searchParams} /></Shell>;
+  return <Shell section="/channels"><Channels searchParams={searchParams} /></Shell>;
 }
 
-// Postiz only reports disabled and reconnect-suggested; an enabled account isn't proof its token still works.
 function health(channel: Channel): [string, Tone] {
   if (channel.disabled) return ['Disabled', 'neutral'];
-  if (channel.reconnectSuggested) return ['Reconnect suggested', 'warning'];
-  return ['Enabled', 'neutral'];
+  if (channel.reconnectSuggested) return ['Reconnect', 'warning'];
+  return ['Connected', 'success'];
 }
 
-const head = 'hover:bg-transparent [&_th]:text-muted-foreground [&_th:first-child]:pl-5 [&_th:last-child]:pr-5';
-const row = '[&_td]:py-3 [&_td:first-child]:pl-5 [&_td:last-child]:pr-5';
-
-async function Channels({ searchParams }: { searchParams: PageProps<'/channels'>['searchParams'] }) {
-  const [connected, scheduled, db, access, query] = await Promise.all([
-    settle(channels()),
-    settle(posts(today())),
-    settle(read(async tx => {
-      const [brands, mappings] = await Promise.all([
-        tx<Brand[]>`select id, coalesce(nullif(brand_name, ''), name) as name, cardinality(publish_times) > 0 as scheduled
-          from niches order by 2`,
-        tx<Mapping[]>`select postiz_integration_id as id, niche_id, platform, automated from channels order by created_at`,
-      ]);
-      return { brands: [...brands], mappings: [...mappings] };
-    })),
-    studioAccess(),
-    searchParams,
-  ]);
+async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchParams'>) {
+  const [access, query] = await Promise.all([studioAccess(), searchParams]);
   const open = access === 'open';
-  const manage = (
-    <>
-      <Access />
-      {open && <Panel title="Connect accounts"><Connect returned={query.connected != null} /></Panel>}
-    </>
-  );
-  if (!connected) return <>{manage}<Unavailable /></>;
+  if (open && query.connected === '1') return <FinishConnection />;
+  return <>
+    <div className="flex min-h-[46px] items-center justify-between gap-3">
+      <h1 className="text-[27px] leading-[38px] font-[650] tracking-[-0.045em] lg:text-[30px] lg:leading-[42px]">Channels</h1>
+      {open && <Connect />}
+    </div>
+    <Access />
+    <Refresh active={false} />
+    <div className="overflow-hidden rounded-[13px] border bg-white lg:mt-1">
+      <Accounts open={open} />
+    </div>
+  </>;
+}
 
-  const list = connected.data;
-  const liveIds = new Set(list.map(c => c.id));
-  const mapped = new Map(db?.mappings.map(m => [m.id, m]));
-  const missing = db?.mappings.filter(m => !liveIds.has(m.id)) ?? [];
-  const metrics = new Map(await Promise.all(list.map(async c => [c.id, c.disabled ? null : await settle(channelAnalytics(c.id))] as const)));
+async function Accounts({ open }: { open: boolean }) {
+  const [connected, recent, saved] = await Promise.all([
+    settle(channels()), settle(posts(today())),
+    settle(read(tx => tx<Saved[]>`select c.postiz_integration_id as id, c.platform, coalesce(nullif(n.brand_name, ''), n.name) as name
+      from channels c join niches n on n.id = c.niche_id`)),
+  ]);
+  if (!connected) return <Unavailable />;
+  const list = connected.data.toSorted((a, b) => a.name.localeCompare(b.name) || a.identifier.localeCompare(b.identifier));
+  const ids = new Set(list.map(c => c.id));
+  const missing = saved?.filter(c => !ids.has(c.id)) ?? [];
+  if (!list.length && !missing.length) return <Empty>No channels connected yet.</Empty>;
+  const metrics = await Promise.all(list.map(c => c.disabled ? null : settle(channelAnalytics(c.id))));
+  const history = Map.groupBy(recent?.data ?? [], post => post.integration.id);
   const since = Date.now() - 30 * 86_400_000;
-  const mine = (id: string, state: string) => (scheduled?.data ?? []).filter(p => p.integration.id === id && p.state === state);
-  const published = (id: string) => mine(id, 'PUBLISHED').map(p => Date.parse(p.publishDate)).filter(t => t > since);
-  const mismatch = (c: Channel) => { const m = mapped.get(c.id); return !!m && m.platform !== platform(c.identifier).key; };
-  const unassigned = list.filter(c => !mapped.has(c.id));
-  const attention = list.filter(c => health(c)[1] === 'warning' || mismatch(c)).length + missing.length;
-  const brandOptions = db?.brands.map(({ id, name }) => ({ id, name })) ?? null;
-
-  const accounts = (items: Channel[], gone: Mapping[] = []) => items.length || gone.length ? (
-    <Table>
-      <TableHeader>
-        <TableRow className={head}>
-          <TableHead>Account</TableHead><TableHead>Platform</TableHead><TableHead>Status</TableHead><TableHead>Automated</TableHead>
-          <TableHead className="text-right">Followers</TableHead><TableHead className="text-right">Published, 30 days</TableHead><TableHead>Last post</TableHead>
-          {open && <TableHead><span className="sr-only">Actions</span></TableHead>}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {items.map(channel => {
-          const [label, tone] = health(channel);
-          const mapping = mapped.get(channel.id);
-          const dates = published(channel.id);
-          return (
-            <TableRow key={channel.id} className={row}>
-              <TableCell className="max-w-64">
-                <ChannelCell name={channel.name} picture={channel.picture} identifier={channel.identifier} detail={channel.profile ? `@${channel.profile.replace(/^@/, '')}` : undefined} />
-              </TableCell>
-              <TableCell>{platform(channel.identifier).name}</TableCell>
-              <TableCell>
-                <div className="flex flex-col gap-1">
-                  <Status tone={tone}>{label}</Status>
-                  {mismatch(channel) && <Status tone="warning">Mapped as {mapping!.platform}</Status>}
-                </div>
-              </TableCell>
-              <TableCell>{mapping ? (mapping.automated ? 'Yes' : 'No') : '–'}</TableCell>
-              <TableCell className="text-right font-mono">{compact(value(find(metrics.get(channel.id), FOLLOWERS)))}</TableCell>
-              <TableCell className="text-right font-mono">{dates.length}</TableCell>
-              <TableCell className="text-muted-foreground">{dates.length ? ago(new Date(Math.max(...dates))) : 'None yet'}</TableCell>
-              {open && (
-                <TableCell className="text-right">
-                  <Manage key={`${channel.id}:${mapping?.niche_id}:${mapping?.automated}`} id={channel.id} name={channel.name}
-                    identifier={channel.identifier} brands={brandOptions} current={mapping?.niche_id ?? null}
-                    automated={mapping?.automated ?? false} queued={mine(channel.id, 'QUEUE').length} />
-                </TableCell>
-              )}
-            </TableRow>
-          );
-        })}
-        {gone.map(m => (
-          <TableRow key={m.id} className={row}>
-            <TableCell className="max-w-64">
-              <p className="truncate font-mono text-xs" title={m.id}>{m.id}</p>
-              <p className="text-xs text-muted-foreground">Mapped account</p>
-            </TableCell>
-            <TableCell>{platform(m.platform).name}</TableCell>
-            <TableCell><Status tone="danger">Not in Postiz</Status></TableCell>
-            <TableCell>{m.automated ? 'Yes' : 'No'}</TableCell>
-            <TableCell /><TableCell /><TableCell />
-            {open && <TableCell><RemoveMapping id={m.id} current={m.niche_id} /></TableCell>}
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  ) : null;
-
-  return (
-    <>
-      <Refresh active={false} />
-      <Kpis items={[
-        { label: 'Channels', value: String(list.length) },
-        { label: 'Enabled', value: String(list.filter(c => !c.disabled).length) },
-        { label: 'Need attention', value: String(attention), tone: attention ? 'warning' : undefined },
-        { label: 'Unassigned', value: db ? String(unassigned.length) : '–' },
-      ]} />
-      {manage}
-      {db ? (
-        <>
-          {db.brands.map(brand => {
-            const items = list.filter(c => mapped.get(c.id)?.niche_id === brand.id);
-            const gone = missing.filter(m => m.niche_id === brand.id);
-            const destinations = items.filter(c => mapped.get(c.id)!.automated && !c.disabled).length;
-            return (
-              <Panel key={brand.id} title={brand.name} action={brand.scheduled && !destinations
-                ? <Status tone="warning">Scheduled, no automated destination</Status>
-                : `${destinations} automated`}>
-                {accounts(items, gone) ?? <Empty>No accounts assigned.</Empty>}
-              </Panel>
-            );
-          })}
-          <Panel title="Unassigned" action={`Synced ${ago(connected.at)}`}>
-            {accounts(unassigned) ?? <Empty>{list.length ? 'Every account belongs to a brand.' : 'No accounts connected in Postiz.'}</Empty>}
-          </Panel>
-        </>
-      ) : (
-        <Panel title="Accounts" action="Brand mappings unavailable">
-          {accounts(list) ?? <Empty>No accounts connected in Postiz.</Empty>}
-        </Panel>
-      )}
-    </>
-  );
+  return <Table aria-label="Channels">
+    <TableHeader>
+      <TableRow className="bg-sidebar hover:bg-sidebar [&_th]:h-[42px] [&_th]:text-[13px] [&_th]:text-muted-foreground">
+        <TableHead className="pl-4 md:pl-5">Channel</TableHead>
+        <TableHead className="hidden sm:table-cell">Platform</TableHead>
+        <TableHead>Status</TableHead>
+        <TableHead className="hidden text-right md:table-cell">Followers</TableHead>
+        <TableHead className="hidden text-right lg:table-cell">Posts, 30 days</TableHead>
+        <TableHead className="hidden pl-7 pr-5 md:table-cell">Last post</TableHead>
+        {open && <TableHead><span className="sr-only">Actions</span></TableHead>}
+      </TableRow>
+    </TableHeader>
+    <TableBody>
+      {list.map((c, i) => {
+        const [label, tone] = health(c);
+        const provider = platform(c.identifier).name;
+        const posts = history.get(c.id) ?? [];
+        const dates = posts.filter(p => p.state === 'PUBLISHED').map(p => Date.parse(p.publishDate)).filter(t => t > since);
+        return <TableRow key={c.id}>
+          <TableCell className="max-w-[40vw] py-4 pl-4 sm:max-w-56 md:pl-5">
+            <div className="flex items-center gap-3">
+              <Avatar src={c.picture} name={c.name} />
+              <div className="min-w-0">
+                <p className="truncate text-[15px] font-[570] tracking-[-0.02em]" title={c.name}>{c.name}</p>
+                <p className="text-xs text-muted-foreground sm:hidden">{provider}</p>
+                {c.profile && <p className="hidden truncate text-[13px] text-muted-foreground sm:block">@{c.profile.replace(/^@/, '')}</p>}
+              </div>
+            </div>
+          </TableCell>
+          <TableCell className="hidden sm:table-cell"><span className="flex items-center gap-2"><PlatformIcon identifier={c.identifier} size={20} />{provider}</span></TableCell>
+          <TableCell><Status tone={tone}>{label}</Status></TableCell>
+          <TableCell className="hidden text-right tabular-nums md:table-cell">{compact(value(find(metrics[i], FOLLOWERS)))}</TableCell>
+          <TableCell className="hidden text-right tabular-nums lg:table-cell">{recent ? dates.length : '–'}</TableCell>
+          <TableCell className="hidden pl-7 pr-5 text-muted-foreground md:table-cell">{dates.length ? ago(Math.max(...dates)) : recent ? 'None in 30 days' : '–'}</TableCell>
+          {open && <TableCell className="w-12 pr-3 md:pr-5">
+            <Manage id={c.id} name={c.name} identifier={c.identifier} queued={posts.filter(p => p.state === 'QUEUE').length} />
+          </TableCell>}
+        </TableRow>;
+      })}
+      {missing.map(c => <TableRow key={c.id}>
+        <TableCell className="py-4 pl-4 md:pl-5">{c.name}<span className="block text-xs sm:hidden">{platform(c.platform).name}</span></TableCell>
+        <TableCell className="hidden sm:table-cell">{platform(c.platform).name}</TableCell>
+        <TableCell><Status tone="danger">Disconnected</Status></TableCell>
+        <TableCell className="hidden md:table-cell" colSpan={3} />
+        {open && <TableCell className="pr-3 md:pr-5"><Forget id={c.id} /></TableCell>}
+      </TableRow>)}
+    </TableBody>
+  </Table>;
 }

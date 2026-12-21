@@ -18,10 +18,7 @@ type Fields = { title: string; body: string; hashtags: string; visibility: Visib
 type Result = { ok: boolean; message: string };
 type Post = { channel: Destination; key: string; fields: Fields; caption: string; text: string };
 
-// Server fallback when no brand is chosen; shown here so the review matches what goes out.
-const STANDARD = 'I earn commissions from qualifying purchases. AI-generated voice.';
 const NONE = 'none';
-// Caption limits count the whole post: disclosure, caption, links and hashtags.
 // Titles: YouTube requires one; Facebook uses it as the optional video title; Instagram has none, so it opens the caption.
 const RULES: Record<string, { caption: number; title?: number; required?: boolean; titleHint: string; shown: string; visibility: string }> = {
   youtube: { title: 100, required: true, caption: 5000, titleHint: '', shown: '', visibility: '' },
@@ -40,7 +37,6 @@ const note = 'px-5 py-5 text-muted-foreground';
 
 // Same normalization publish() applies before appending hashtags, so previews and counts match the post.
 const normalizeTags = (raw: string) => raw.split(/[\s,]+/).filter(Boolean).map(t => t.startsWith('#') ? t : `#${t}`).join(' ');
-const tipProducts = (products: Product[], render?: Render) => render ? products.filter(p => p.tipIds.includes(render.tipId)).map(p => p.id) : [];
 
 /** Manual post composer. A successful send starts a fresh form (and request id) only when asked. */
 export function Composer(props: Props) {
@@ -53,7 +49,7 @@ function Form({ brands, destinations, products, renders, preselect, restart }: P
   const [source, setSource] = useState<Source | null>(initial ? { kind: 'video', id: initial.id } : null);
   const [brandKey, setBrandKey] = useState(initial?.brandId ?? (brands.length === 1 ? brands[0].id : ''));
   const [selected, setSelected] = useState<string[]>([]);
-  const [productIds, setProductIds] = useState(() => tipProducts(products, initial));
+  const [productIds, setProductIds] = useState<string[]>([]);
   const [edits, setEdits] = useState<Record<string, Partial<Fields>>>({});
   const [type, setType] = useState<PublishInput['type']>('schedule');
   const [when, setWhen] = useState('');
@@ -72,8 +68,11 @@ function Form({ brands, destinations, products, renders, preselect, restart }: P
   const brand = brands.find(b => b.id === brandKey);
   // publish() rejects mixed brands: a video posts under its own brand or none, and a brand only reaches its own channels.
   const brandChoices = render ? brands.filter(b => b.id === render.brandId) : brands;
-  const disclosure = brand?.disclosure.trim() || STANDARD;
-  const links = products.filter(p => productIds.includes(p.id)).map(p => `${p.name}: ${p.link}`).join('\n');
+  const selectedProducts = products.filter(p => productIds.includes(p.id));
+  const links = [
+    selectedProducts.some(p => p.affiliate) && brand?.disclosure.trim(),
+    ...selectedProducts.map(p => `${p.name}: ${p.link}`),
+  ].filter(Boolean).join('\n');
   const base: Fields = {
     title: render?.title ?? '',
     body: [render?.caption.trim(), brand?.defaultCaption.trim()].filter(Boolean).join('\n\n'),
@@ -84,7 +83,7 @@ function Form({ brands, destinations, products, renders, preselect, restart }: P
     const key = platform(channel.identifier).key;
     const fields = { ...base, ...edits[key] };
     const caption = [key === 'instagram' && fields.title.trim(), fields.body.trim(), links].filter(Boolean).join('\n\n');
-    return { channel, key, fields, caption, text: [disclosure, caption, normalizeTags(fields.hashtags)].filter(Boolean).join('\n\n') };
+    return { channel, key, fields, caption, text: [caption, normalizeTags(fields.hashtags)].filter(Boolean).join('\n\n') };
   });
   const platforms = posts.filter((post, i) => posts.findIndex(p => p.key === post.key) === i);
 
@@ -114,9 +113,8 @@ function Form({ brands, destinations, products, renders, preselect, restart }: P
   function chooseVideo(id: string) {
     const next = renders.find(r => r.id === id);
     setSource(next ? { kind: 'video', id } : null);
-    if (!next) return;
-    chooseBrand(next.brandId);
-    setProductIds(tipProducts(products, next));
+    if (next) chooseBrand(next.brandId);
+    setProductIds([]);
   }
   const toggle = (list: string[], id: string) => list.includes(id) ? list.filter(x => x !== id) : [...list, id];
   const edit = (key: string, change: Partial<Fields>) => setEdits(all => ({ ...all, [key]: { ...all[key], ...change } }));
@@ -156,7 +154,7 @@ function Form({ brands, destinations, products, renders, preselect, restart }: P
   if (reviewing) return (
     <Review posts={posts} brands={brands} brandKey={brandKey} title={render?.title ?? (source?.kind === 'upload' ? source.name : '')}
       media={source?.kind === 'upload' ? source.url : render?.preview ?? null}
-      disclosure={disclosure} type={type} when={when} result={result} sending={sending}
+      type={type} when={when} result={result} sending={sending}
       onSend={send} onBack={() => setReviewing(false)} onRestart={restart} />
   );
 
@@ -175,11 +173,11 @@ function Form({ brands, destinations, products, renders, preselect, restart }: P
               <select className="field" value={brandKey} onChange={e => chooseBrand(e.target.value)}>
                 <option value="" disabled>Choose a brand</option>
                 {brandChoices.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                <option value={NONE}>No brand (unassigned channels, standard disclosure)</option>
+                <option value={NONE}>No brand (unmatched channels)</option>
               </select>
               <span className={hint}>
-                Sets the disclosure, default text, hashtags, products and channels.
-                {render && ' A generated video posts under its own brand, or with no brand to unassigned channels.'}
+                Sets the default text, hashtags, products and channels.
+                {render && ' A generated video posts under its own brand, or with no brand to unmatched channels.'}
               </span>
             </label>
           </div>
@@ -187,21 +185,16 @@ function Form({ brands, destinations, products, renders, preselect, restart }: P
             onToggle={id => setSelected(s => toggle(s, id))} onSelect={ids => setSelected(s => [...s, ...ids.filter(id => !s.includes(id))])} />
         </Panel>
 
-        <Panel title="3. Affiliate products" action={productIds.length ? `${productIds.length} linked` : undefined}>
+        <Panel title="3. Product links (optional)" action={productIds.length ? `${productIds.length} linked` : undefined}>
           <Products products={products.filter(p => p.brandId === brandKey)} brandKey={brandKey} tipId={render?.tipId}
             selected={productIds} onToggle={id => setProductIds(s => toggle(s, id))} />
         </Panel>
 
         <Panel title="4. Post text">
-          {platforms.length ? <>
-            <p className="border-b px-5 py-3 text-muted-foreground">
-              Every post opens with the disclosure “{disclosure}”. Edits apply to one platform; product links follow the caption.
-            </p>
-            {platforms.map(post => (
-              <Editor key={post.key} post={post} count={posts.filter(p => p.key === post.key).length} edited={!!edits[post.key]}
-                onChange={change => edit(post.key, change)} onReset={() => setEdits(({ [post.key]: _, ...rest }) => rest)} />
-            ))}
-          </> : <p className={note}>Choose channels to write their text.</p>}
+          {platforms.length ? platforms.map(post => (
+            <Editor key={post.key} post={post} count={posts.filter(p => p.key === post.key).length} edited={!!edits[post.key]}
+              onChange={change => edit(post.key, change)} onReset={() => setEdits(({ [post.key]: _, ...rest }) => rest)} />
+          )) : <p className={note}>Choose channels to write their text.</p>}
         </Panel>
 
         <Panel title="5. When">
@@ -350,7 +343,7 @@ function Channels({ destinations, brandKey, selected, posted, onToggle, onSelect
   return (
     <div className="flex flex-col">
       <div className="flex items-center justify-between gap-3 border-t bg-muted/40 px-5 py-2">
-        <h3 className="text-xs font-semibold text-muted-foreground uppercase">{brandKey === NONE ? 'Unassigned channels' : 'Brand channels'}</h3>
+        <h3 className="text-xs font-semibold text-muted-foreground uppercase">{brandKey === NONE ? 'Unmatched channels' : 'Brand channels'}</h3>
         {usable.some(id => !selected.includes(id)) && <button type="button" className="text-xs font-medium text-accent" onClick={() => onSelect(usable)}>Select all</button>}
       </div>
       {shown.length ? (
@@ -368,12 +361,12 @@ function Channels({ destinations, brandKey, selected, posted, onToggle, onSelect
         </ul>
       ) : (
         <p className="border-t px-5 py-3 text-muted-foreground">
-          {brandKey === NONE ? 'Every connected channel belongs to a brand.' : 'No channels linked to this brand.'} Manage links on <Link href="/channels" className="text-accent">Channels</Link>.
+          {brandKey === NONE ? 'Every connected channel belongs to a brand.' : 'No matching channels.'} <Link href="/channels" className="text-accent">Connect a channel</Link>
         </p>
       )}
       {loose > 0 && (
         <p className="border-t px-5 py-3 text-xs text-muted-foreground">
-          {loose} unassigned channel{loose === 1 ? ' is' : 's are'} hidden. Choose “No brand” to post there, or link {loose === 1 ? 'it' : 'them'} to this brand on Channels.
+          {loose} unmatched channel{loose === 1 ? ' is' : 's are'} hidden. Choose “No brand” to post there.
         </p>
       )}
     </div>
@@ -426,7 +419,6 @@ function Editor({ post: { key, fields, text }, count, edited, onChange, onReset 
       <label className={label}>
         {key === 'youtube' ? 'Description' : 'Caption'}
         <textarea rows={5} className="field resize-y" value={fields.body} onChange={e => onChange({ body: e.target.value })} />
-        <span className={hint}>Selected product links are added after this text.</span>
       </label>
       <label className={label}>
         Hashtags
@@ -445,7 +437,7 @@ function Editor({ post: { key, fields, text }, count, edited, onChange, onReset 
         <pre className="mt-2 rounded-lg bg-muted px-3 py-2.5 font-sans whitespace-pre-wrap wrap-anywhere">{text}</pre>
       </details>
       <p className={cn(hint, over && 'text-danger')}>
-        {text.length.toLocaleString()} / {rule.caption.toLocaleString()} characters, including the disclosure, links and hashtags
+        {text.length.toLocaleString()} / {rule.caption.toLocaleString()} characters
       </p>
     </section>
   );
@@ -485,8 +477,8 @@ function When({ type, when, late, onType, onWhen }: {
   );
 }
 
-function Review({ posts, brands, brandKey, title, media, disclosure, type, when, result, sending, onSend, onBack, onRestart }: {
-  posts: Post[]; brands: Brand[]; brandKey: string; title: string; media: string | null; disclosure: string; type: PublishInput['type']; when: string;
+function Review({ posts, brands, brandKey, title, media, type, when, result, sending, onSend, onBack, onRestart }: {
+  posts: Post[]; brands: Brand[]; brandKey: string; title: string; media: string | null; type: PublishInput['type']; when: string;
   result: Result | null; sending: boolean; onSend: () => void; onBack: () => void; onRestart: () => void;
 }) {
   const at = when ? new Date(when).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
@@ -510,7 +502,6 @@ function Review({ posts, brands, brandKey, title, media, disclosure, type, when,
           {type === 'now' ? 'Immediately' : type === 'draft' ? (at ? `Draft planned for ${at}` : 'Draft, no planned time') : at}
           {type !== 'now' && at && <span className="text-muted-foreground"> (<Zone />)</span>}
         </dd>
-        <dt className="text-muted-foreground">Disclosure</dt><dd>{disclosure}</dd>
       </dl>
       <ul>
         {posts.map(({ channel, key, fields, text }) => (
@@ -518,7 +509,7 @@ function Review({ posts, brands, brandKey, title, media, disclosure, type, when,
             <div className="flex flex-wrap items-center justify-between gap-2">
               <ChannelCell name={channel.name} picture={channel.picture} identifier={channel.identifier} />
               <span className="flex flex-wrap gap-1.5">
-                {!channel.brandId && <Status tone="neutral">Unassigned</Status>}
+                {!channel.brandId && <Status tone="neutral">No brand</Status>}
                 <Status tone={key === 'youtube' && fields.visibility !== 'public' ? 'neutral' : 'accent'}>
                   {key === 'youtube' ? VISIBILITY[fields.visibility] : RULES[key].shown}
                 </Status>

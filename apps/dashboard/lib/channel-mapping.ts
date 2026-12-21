@@ -1,44 +1,43 @@
-import 'server-only';
 import type postgres from 'postgres';
-import { z } from 'zod';
-import { platform } from './format';
-import { freshChannels, PostizError } from './postiz';
+import type { Channel } from './postiz';
 
-const brand = z.union([z.uuid(), z.literal('')]);
-const mapping = z.object({ id: z.string().min(1), niche: brand, current: brand });
+type Brand = { id: string; name: string; channels: { id: string; platform: string }[] };
+type Link = { brandId: string; platform?: string };
 
-/** Resolve the provider before opening a transaction. Both editors check write access first. */
-export async function planAssignment(form: FormData) {
-  const parsed = mapping.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return 'Choose a valid channel and brand.';
-  const { id, niche, current } = parsed.data;
-  const automated = form.get('automated') === 'on';
-  if (!niche) {
-    // A stale mapping must be removable even after its account disappears from Postiz.
-    return async (tx: postgres.TransactionSql) => {
-      if (!current) return '';
-      const { count } = await tx`delete from channels where postiz_integration_id = ${id} and niche_id = ${current}`;
-      return count ? '' : 'This mapping changed in the meantime. Reload and try again.';
-    };
+const key = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Saved routes stay pinned. New accounts can match a brand or a sibling on another platform, never a guess between brands. */
+export function channelLinks(live: Pick<Channel, 'id' | 'name'>[], brands: Brand[]) {
+  const links = new Map<string, Link>();
+  const names = new Map<string, string | null>();
+  function register(name: string, id: string) {
+    const k = key(name);
+    if (!k) return;
+    names.set(k, names.has(k) && names.get(k) !== id ? null : id);
   }
-  if (current && niche !== current && form.get('move') !== 'on') return 'Confirm moving this account to another brand.';
-  let channel;
-  try {
-    channel = (await freshChannels()).find(c => c.id === id);
-  } catch (error) {
-    return error instanceof PostizError ? error.message : 'Postiz did not respond. Try again in a minute.';
+  for (const brand of brands) {
+    register(brand.name, brand.id);
+    for (const c of brand.channels) links.set(c.id, { brandId: brand.id, platform: c.platform });
   }
-  if (!channel) return 'This account is no longer connected in Postiz. Refresh the inventory.';
-  const key = platform(channel.identifier).key;
-  if (!['youtube', 'instagram', 'facebook', 'tiktok'].includes(key)) return 'Only YouTube, Instagram, Facebook and TikTok accounts can belong to a brand.';
-  if (automated && channel.disabled) return 'Enable this account in Postiz before automating it.';
-  return async (tx: postgres.TransactionSql) => {
-    const { count } = current
-      ? await tx`update channels set niche_id = ${niche}, platform = ${key}, automated = ${automated}
-          where postiz_integration_id = ${id} and niche_id = ${current}`
-      : await tx`insert into channels (niche_id, platform, postiz_integration_id, automated)
-          select id, ${key}, ${id}, ${automated} from niches where id = ${niche}
-          on conflict (postiz_integration_id) do nothing`;
-    return count ? '' : 'This account or brand changed in the meantime. Reload and try again.';
-  };
+  for (const c of live) {
+    const saved = links.get(c.id);
+    if (saved) register(c.name, saved.brandId);
+  }
+  for (const c of live) {
+    if (links.has(c.id)) continue;
+    const brandId = names.get(key(c.name));
+    if (brandId) links.set(c.id, { brandId });
+  }
+  return links;
+}
+
+export const savedChannels = (sql: postgres.Sql | postgres.TransactionSql) => sql`
+  coalesce((select json_agg(json_build_object('id', c.postiz_integration_id, 'platform', c.platform, 'automated', c.automated)
+    order by c.platform) from channels c where c.niche_id = n.id), '[]')`;
+
+/** Recheck the same matches against fresh Postiz and database data before a write. */
+export async function currentLinks(sql: postgres.Sql | postgres.TransactionSql, live: Channel[]) {
+  const brands = await sql<Brand[]>`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name,
+    ${savedChannels(sql)} as channels from niches n`;
+  return channelLinks(live, brands);
 }

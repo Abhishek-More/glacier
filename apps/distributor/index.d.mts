@@ -8,8 +8,8 @@ export function upload(file: string): Promise<{ id: string; path: string }>;
 
 /**
  * Hands a QA-passed pipeline video (status 'generating') to Postiz on its niche's automated, non-TikTok channels at
- * `date`, which must be a future UTC publish_time of the niche. Content, read at handoff: the brand disclosure (standard
- * one if blank), `caption`, the tip's product affiliate_urls not already in the copy, the brand default caption and
+ * `date`, which must be a future UTC publish_time of the niche. Content, read at handoff: `caption`, the brand's
+ * disclosure only for affiliate links, any missing tip affiliate URLs, the brand default caption and
  * hashtags. Uploads once, then, under locks on publication_control and the niche, schedules it
  * ('scheduled') or, when the niche requires approval, creates Postiz drafts at `date` ('drafted').
  * Throws PublicationPaused while publication is paused, and Error on ineligible rows; after submission starts,

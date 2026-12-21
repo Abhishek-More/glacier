@@ -3,7 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { holdQueued } from '../../lib/automation';
-import { planAssignment } from '../../lib/channel-mapping';
+import { currentLinks } from '../../lib/channel-mapping';
+import { platform } from '../../lib/format';
+import { freshChannels, PostizError } from '../../lib/postiz';
 import { requireWrite, writeDb } from '../../lib/studio';
 
 export type Result = { ok: boolean; text: string } | null;
@@ -84,7 +86,7 @@ const Settings = z.object({
     return [...new Set(list.map(t => t.padStart(5, '0')))].sort();
   }),
   approval: z.enum(['automatic', 'approval']),
-  disclosure: z.string().trim().min(1, 'Add a disclosure; it opens every caption.').max(300, 'Keep the disclosure to 300 characters.'),
+  disclosure: z.string().trim().min(1, 'Add a disclosure for affiliate links.').max(300, 'Keep the disclosure to 300 characters.'),
   default_caption: z.string().trim().max(1000, 'Keep the default caption to 1,000 characters.'),
   hashtags: z.string().trim().max(300, 'Keep hashtags to 300 characters.'),
 });
@@ -94,8 +96,17 @@ export async function saveAutomation(form: FormData) {
   const parsed = Settings.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, text: parsed.error.issues[0].message };
   const s = parsed.data;
-  const apply = form.has('id') ? await planAssignment(form) : null;
-  if (typeof apply === 'string') return { ok: false, text: apply };
+  const id = form.get('id');
+  const automated = form.get('automated') === 'on';
+  let live;
+  try {
+    live = id ? await freshChannels() : [];
+  } catch (error) {
+    return { ok: false, text: error instanceof PostizError ? error.message : 'Could not check channels in Postiz.' };
+  }
+  const channel = live.find(c => c.id === id);
+  if (id && !channel) return { ok: false, text: 'This account is no longer connected.' };
+  if (channel?.disabled && automated) return { ok: false, text: 'Enable this account in Postiz before automating it.' };
   const approval = s.approval === 'approval';
   let result;
   try {
@@ -104,8 +115,19 @@ export async function saveAutomation(form: FormData) {
       const [previous] = await tx<{ approval_required: boolean }[]>`
         select approval_required from niches where id = ${s.niche} and xmin::text = ${s.version} for update`;
       if (!previous) return { error: 'This brand changed. Close the editor and refresh before saving.' };
-      const error = await apply?.(tx);
-      if (error) return { error };
+      if (channel) {
+        const link = (await currentLinks(tx, live)).get(channel.id);
+        if (link?.brandId !== s.niche) return { error: 'The channel no longer matches this brand. Reload before saving.' };
+        const key = platform(channel.identifier).key;
+        if (!['youtube', 'instagram', 'facebook', 'tiktok'].includes(key) || (link.platform && link.platform !== key)) {
+          return { error: 'Check the channel platform in Postiz.' };
+        }
+        const { count } = await tx`insert into channels (niche_id, platform, postiz_integration_id, automated)
+          values (${s.niche}, ${key}, ${channel.id}, ${automated})
+          on conflict (postiz_integration_id) do update set automated = excluded.automated
+          where channels.niche_id = excluded.niche_id and channels.platform = excluded.platform`;
+        if (!count) return { error: 'The channel changed. Reload before saving.' };
+      }
       await tx`update niches set brand_name = ${s.brand_name}, status = ${s.status},
         publish_times = ${`{${s.times.join(',')}}`}::time[], approval_required = ${approval},
         disclosure = ${s.disclosure}, default_caption = ${s.default_caption}, hashtags = ${s.hashtags}

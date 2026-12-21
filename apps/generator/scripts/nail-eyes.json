@@ -1,0 +1,43 @@
+{
+  "niche": "beauty",
+  "title": "Why Itchy Eyelids Can Start at Your Fingertips",
+  "hook": "Your itchy eyelids might start at your nails",
+  "caption": "Eyelid skin is thin and can react to allergens your hands carry, including nail polish and artificial nail products, even when your hands look fine. Avoid the product you suspect, and touch your eyelids only with washed and rinsed hands. If the rash keeps coming back, see a dermatologist; patch testing can help find the cause. This is general information, not a diagnosis. Source: https://dermnetnz.org/topics/eyelid-contact-dermatitis",
+  "beats": [
+    {
+      "narration": "Your eyelids itch again, so you toss your mascara. Next week, the itch is back.",
+      "shotHint": "Apricot glares at a mascara tube, flings it into a bin and smiles. Then its red eyelids flare and itchy squiggles return.",
+      "visual": { "camera": "nail-eyes", "step": 1, "heading": "Mascara gets blamed" }
+    },
+    {
+      "narration": "Check your fingertips. That fresh nail polish meets your lids every time you rub them.",
+      "shotHint": "A magnifier zooms on Apricot's glossy pink nails. Then the paw rubs one eye and pink specks pile up on the lid.",
+      "visual": { "camera": "nail-eyes", "step": 2, "heading": "Polish travels" }
+    },
+    {
+      "narration": "Eyelid skin is thin, so it can react to nail products while your hands look totally fine.",
+      "shotHint": "Skin close-up: pink specks bounce off a thick, smiling hand layer but sink through a thin eyelid layer that glows red and itchy.",
+      "visual": { "camera": "nail-eyes", "step": 3, "heading": "Thin skin reacts" }
+    },
+    {
+      "narration": "So pause the suspect polish, and wash and rinse your hands before they go near your eyes.",
+      "shotHint": "A polish bottle slides away under a pause badge. Paws scrub in soapy bubbles, then a rinse stream sends pink specks down the drain.",
+      "visual": { "camera": "nail-eyes", "step": 4, "heading": "Wash before touching" }
+    },
+    {
+      "narration": "If the rash lingers, see a dermatologist. Patch testing can find the real trigger.",
+      "shotHint": "Patch strips press onto Apricot's back, then peel away. One round spot glows pink and a magnifier circles it.",
+      "visual": { "camera": "nail-eyes", "step": 5, "heading": "Ask a dermatologist" }
+    },
+    {
+      "narration": "And that mascara you tossed? It might have been innocent all along.",
+      "shotHint": "The mascara tube peeks sheepishly out of the bin. Apricot, eyelids calm, floats it a heart and the tube wiggles happily.",
+      "visual": { "camera": "nail-eyes", "step": 6, "heading": "Case reopened" }
+    },
+    {
+      "narration": "Follow for more.",
+      "shotHint": "Apricot hugs a heart as the follow invitation appears.",
+      "visual": { "camera": "follow", "heading": "Follow for more" }
+    }
+  ]
+}

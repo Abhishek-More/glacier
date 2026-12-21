@@ -1,0 +1,43 @@
+{
+  "niche": "beauty",
+  "title": "The Sunscreen Ingredient to Look For If You Have Dark Spots",
+  "hook": "Your sunscreen might be missing visible light",
+  "caption": "Visible light from the sun can cause and worsen dark spots and patches, especially on deeper skin tones. Dermatologists recommend a tinted sunscreen with iron oxide, which helps protect against visible light, that is also broad-spectrum, water-resistant and SPF 30 or higher. Not every tint lists iron oxide, so check the label. Sun protection helps but cannot guarantee results; see a board-certified dermatologist about stubborn patches. Source: https://www.aad.org/public/diseases/skin-cancer/skin-cancer-in-people-of-color",
+  "beats": [
+    {
+      "narration": "You wear sunscreen every day. In your vacation photos, that patch on your cheek still looks darker.",
+      "shotHint": "The sun arcs over Apricot three times. Each pass a cheek patch gets darker and finally sprouts a tiny gold crown.",
+      "visual": { "camera": "tinted-spf", "step": 1, "heading": "Darker every day" }
+    },
+    {
+      "narration": "Sunlight also carries visible light, the kind your eyes see. It can deepen dark patches, especially on deeper skin tones.",
+      "shotHint": "Close-up skin layers: rainbow visible light rays slip through a clear sunscreen film and brown pigment dots swell and multiply.",
+      "visual": { "camera": "tinted-spf", "step": 2, "heading": "Visible light" }
+    },
+    {
+      "narration": "So you grab whatever tint matches your shade. Cute, but a tint alone is not enough.",
+      "shotHint": "Apricot holds shade swatches to its cheek until one matches, then a rainbow ray zips past the plain tint and hits the patch.",
+      "visual": { "camera": "tinted-spf", "step": 3, "heading": "Not just any tint" }
+    },
+    {
+      "narration": "Flip it over and look for iron oxides. Those help shield your skin from visible light.",
+      "shotHint": "Magnified sunscreen layer: rusty iron oxide particles link into a shield and rainbow rays bounce away from the skin below.",
+      "visual": { "camera": "tinted-spf", "step": 4, "heading": "Iron oxides" }
+    },
+    {
+      "narration": "Then check the rest. Broad spectrum, water resistant, SPF thirty or higher.",
+      "shotHint": "The back of a tinted tube shows three boxes that tick one by one: a shield, a water drop and SPF thirty plus.",
+      "visual": { "camera": "tinted-spf", "step": 5, "heading": "Check the label" }
+    },
+    {
+      "narration": "Before your next trip, take one more photo. This time, of the ingredient list.",
+      "shotHint": "Under a gentle sun, Apricot dabs on tinted sunscreen. The patch softens a little and its tiny crown tumbles off.",
+      "visual": { "camera": "tinted-spf", "step": 6, "heading": "Patch protection" }
+    },
+    {
+      "narration": "Follow for more.",
+      "shotHint": "Apricot hugs a heart as the follow invitation appears.",
+      "visual": { "camera": "follow", "heading": "Follow for more" }
+    }
+  ]
+}

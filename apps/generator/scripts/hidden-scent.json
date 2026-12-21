@@ -1,0 +1,43 @@
+{
+  "niche": "beauty",
+  "title": "Why Unscented Skincare Can Still Sting",
+  "hook": "Unscented is not the same as fragrance free",
+  "caption": "Unscented only means you cannot notice a smell. Some unscented products still use a masking fragrance to cover the base scent, and plant-based botanical ingredients can carry fragrance-related ingredients too. If fragrance makes your skin react, choose products labeled fragrance free and avoid ingredients you suspect trigger a reaction. A board-certified dermatologist can help pinpoint the cause. Source: https://www.aad.org/public/everyday-care/skin-care-secrets/prevent-skin-problems/test-skin-care-products",
+  "beats": [
+    {
+      "narration": "You bought the unscented cream to play it safe. Now your cheeks sting, and your nose smells nothing.",
+      "shotHint": "Apricot sniffs a jar labeled unscented and smells nothing. Then red sting zigzags flare on both cheeks.",
+      "visual": { "camera": "hidden-scent", "step": 1, "heading": "Unscented sting" }
+    },
+    {
+      "narration": "Some unscented creams actually use fragrance to hide the smell of the other ingredients.",
+      "shotHint": "Close-up inside the jar: a pink fragrance molecule in a bandit eye mask hugs a stinky green cloud until its smell squiggles vanish.",
+      "visual": { "camera": "hidden-scent", "step": 2, "heading": "Masking fragrance" }
+    },
+    {
+      "narration": "Even that cute little leaf on the label is no guarantee. Plant extracts can contain fragrance too.",
+      "shotHint": "A bottle with a leaf on its label sways. The leaf lifts like a curtain and purple scent puffs float out toward surprised Apricot.",
+      "visual": { "camera": "hidden-scent", "step": 3, "heading": "Botanicals too" }
+    },
+    {
+      "narration": "If fragrance bothers your skin, look for two words instead. Fragrance free.",
+      "shotHint": "The unscented jar slides away and a fragrance free jar slides in. A magnifier sweeps across its label and stars pop.",
+      "visual": { "camera": "hidden-scent", "step": 4, "heading": "Fragrance free" }
+    },
+    {
+      "narration": "Then scan the ingredients for anything that has set you off before, and leave it on the shelf.",
+      "shotHint": "A magnifier scans an ingredient list, one line flashes red and gets crossed out, then that bottle hops back onto a shelf.",
+      "visual": { "camera": "hidden-scent", "step": 5, "heading": "Skip your triggers" }
+    },
+    {
+      "narration": "Your nose still cannot tell the two jars apart. Good thing you checked the label.",
+      "shotHint": "Calm Apricot hugs the fragrance free jar. A sniff finds nothing, the cheeks stay soft pink and hearts float up.",
+      "visual": { "camera": "hidden-scent", "step": 6, "heading": "Calm cheeks" }
+    },
+    {
+      "narration": "Follow for more.",
+      "shotHint": "Apricot hugs a heart as the follow invitation appears.",
+      "visual": { "camera": "follow", "heading": "Follow for more" }
+    }
+  ]
+}
