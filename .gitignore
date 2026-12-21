@@ -12,3 +12,4 @@ out
 /apps/generator/public/golf/
 .vercel
 .wrangler
+__pycache__/

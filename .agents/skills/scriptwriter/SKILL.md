@@ -5,6 +5,8 @@ description: Write or revise Glacier short-form video scripts, hooks and voiceov
 
 Write for one straight-faced narrator. Tell a story the viewer would rather you didn't know about them.
 
+Before writing narration, design frame zero. Write the first `shotHint` as a single still showing the most surprising supported consequence or contrast already happening. A climber's hips are already swinging clear of the wall; fine lines already mark just one cheek in the mirror. No intro, fade-in, setup or product card. Hide the text and mute the audio: can a stranger tell what's happening and why it's unusual in one second? If not, change the picture. Write the opening line around it, explain it later and save the fix and punchline. Check the actual first rendered frame, including on manual Blender takes.
+
 Always narrate in second person, across every niche and format. The viewer makes the mistake, tries the fix and gets the punchline. Use “you” or “your” in the opening beat and at least half the beats. Never switch to “I”, “we” or a story about someone else. Commands and short punchlines can leave “you” implied.
 
 - Open on the exact moment things go wrong. Give “you” a small, embarrassing stake besides getting the move right. Skip the intro and rhetorical hook.

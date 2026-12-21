@@ -1,0 +1,78 @@
+{
+  "niche": "beauty",
+  "title": "The Hair Towel Mistake That Can Cause Breakage",
+  "hook": "A forty dollar hair mask. Then this?",
+  "caption": "Try gently pressing the water out instead of rubbing. A clean, soft cotton T-shirt works too. No new towel required.\n\nComment GLOW for the full list. Save these five picks:\nKitsch Quick Dry Microfiber Hair Towel - Leopard (1 wrap): $23.00\nTurbie Twist Microfiber Hair Towel - Peacock Blue (1 wrap): $6.94\nThe Hair Edit Quick Dry Microfiber Hair Wrap (1 wrap): $12.99\nConair Microfiber Hair Towel with Bow - White (1 wrap): $10.77\nHi Peach Layne Ultra-Absorbent Microfiber Hair Turban - Pink Floral (1 wrap): $5.00\nUS prices may vary.\n\n#HairCare #HairBreakage #HairTips #GlowTheory",
+  "beats": [
+    {
+      "narration": "You spend forty dollars on a hair mask.",
+      "shotHint": "Apricot holds up a pink mask jar with a swinging price tag.",
+      "visual": {
+        "camera": "towel-friction",
+        "step": 1,
+        "heading": "Forty dollars"
+      }
+    },
+    {
+      "narration": "Then you dry your hair like you're trying to start a fire.",
+      "shotHint": "A striped towel races back and forth over Apricot’s wet hair.",
+      "visual": {
+        "camera": "towel-friction",
+        "step": 2,
+        "heading": "Easy there!"
+      }
+    },
+    {
+      "narration": "Up close, the outside of each hair looks like overlapping roof tiles. That's your cuticle.",
+      "shotHint": "Magnify a single strand to show its overlapping outer scales.",
+      "visual": {
+        "camera": "towel-friction",
+        "step": 3,
+        "heading": "Zoom in"
+      }
+    },
+    {
+      "narration": "When you rub wet hair back and forth, friction can rough up those edges and make breakage more likely.",
+      "shotHint": "Towel fibers drag across the strand as several cuticle edges lift.",
+      "visual": {
+        "camera": "towel-friction",
+        "step": 4,
+        "heading": "Too much friction"
+      }
+    },
+    {
+      "narration": "Try this instead. Gently squeeze out the water. Then press your hair with a soft cotton T-shirt.",
+      "shotHint": "Apricot folds a cotton tee around the ends, presses and releases. Droplets fall.",
+      "visual": {
+        "camera": "towel-friction",
+        "step": 5,
+        "heading": "Press. Don’t rub."
+      }
+    },
+    {
+      "narration": "A microfiber towel works too. Let it soak up the water. Save your arm workout for the gym.",
+      "shotHint": "Apricot relaxes in a lavender towel wrap as water wicks into the fabric.",
+      "visual": {
+        "camera": "towel-friction",
+        "step": 6,
+        "heading": "No scrubbing"
+      }
+    },
+    {
+      "narration": "Comment GLOW for the full list.",
+      "shotHint": "Flash five priced products for two seconds with a soft pop. Return to Apricot for the comment prompt.",
+      "visual": {
+        "camera": "towel-picks",
+        "heading": "Comment GLOW"
+      }
+    },
+    {
+      "narration": "Follow for more tips.",
+      "shotHint": "Apricot hugs a pink heart under the follow invitation.",
+      "visual": {
+        "camera": "follow",
+        "heading": "Follow for more tips"
+      }
+    }
+  ]
+}

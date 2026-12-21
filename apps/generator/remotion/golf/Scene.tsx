@@ -113,8 +113,10 @@ export const PATH_COLOR = '#3fa9f5';
 export const FACE_COLOR = '#ff8a1f';
 
 /** Seconds since the beat started; each swing beat hits a fresh ball. */
-export function GolfScene({ visual, beatTime }: { visual: Visual; beatTime: number }) {
-  const flightTime = visual.swing ? beatTime - IMPACT_SECONDS : -1;
+export function GolfScene({ visual, beatTime, opening }: { visual: Visual; beatTime: number; opening: boolean }) {
+  // Open on the visible flight tracer, not the address pose.
+  const swingTime = opening && visual.swing ? beatTime + IMPACT_SECONDS + FLIGHT_SECONDS / 3 : beatTime;
+  const flightTime = visual.swing ? swingTime - IMPACT_SECONDS : -1;
   const progress = Math.min(Math.max(flightTime / FLIGHT_SECONDS, 0), 1);
   const s = 1 - (1 - progress) ** 1.7;
   const ball = ballAt(visual, s);
@@ -139,7 +141,7 @@ export function GolfScene({ visual, beatTime }: { visual: Visual; beatTime: numb
         shadow-camera-top={4}
         shadow-camera-bottom={-4}
       />
-      <Golfer swingTime={visual.swing ? beatTime : null} />
+      <Golfer swingTime={visual.swing ? swingTime : null} />
       {(!overhead || s === 0) && (
         <mesh position={ball} castShadow>
           <sphereGeometry args={[BALL_RADIUS, 16, 12]} />

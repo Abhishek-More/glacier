@@ -5,7 +5,8 @@
   "exports": {
     "./direct": "./src/direct.ts",
     "./render": "./src/render.ts",
-    "./script": "./src/script.ts"
+    "./script": "./src/script.ts",
+    "./usage": "./src/usage.ts"
   },
   "engines": {
     "node": "24.x"

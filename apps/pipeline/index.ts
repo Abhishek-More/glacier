@@ -8,6 +8,7 @@ import { PublicationPaused, scheduleVideo, upload } from '@glacier/distributor';
 import { directVideo } from '@glacier/generator/direct';
 import { renderVideo } from '@glacier/generator/render';
 import { Narration, Script } from '@glacier/generator/script';
+import { meter, type Meter } from '@glacier/generator/usage';
 import { checkVideo } from '@glacier/quality-checks';
 import { writeScript } from '@glacier/scriptwriter';
 import postgres from 'postgres';
@@ -164,7 +165,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
 
   // Claude's narration for a tip. Dedupes against every niche video's beats (including jobs that saved only a
   // narration) and unselected studio drafts; selected drafts already live on their video.
-  async function writeNarration(tip: TipBrief, brief?: string) {
+  async function writeNarration(tip: TipBrief, usage: Meter, brief?: string) {
     const products = await sql<{ name: string }[]>`
       select p.name from tip_products tp join products p on p.id = tp.product_id
       where tp.tip_id = ${tip.tip_id} order by p.name`;
@@ -183,7 +184,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
     const narration = Narration.parse(await writeScript({
       niche: tip.niche_slug, mistake: tip.mistake, fix: tip.fix, why: tip.why, source_url: tip.source_url,
       visuals: tip.visuals, products: products.map(product => product.name),
-    }, previous.flatMap(row => row.narration ? [row.narration] : []), brief));
+    }, previous.flatMap(row => row.narration ? [row.narration] : []), brief, usage));
     if (narration.niche !== tip.niche_slug) throw new Error(`Narration is for ${narration.niche}, not ${tip.niche_slug}`);
     return narration;
   }
@@ -200,7 +201,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
         where id = ${request.id} and narration is null and error is null and video_id is null`;
       if (!count) return true;
       console.log(`script request ${request.id}: ${request.niche_slug}/${request.tip_slug}`);
-      const narration = await writeNarration(request, request.brief.trim() || undefined);
+      // Draft usage links to its video later through script_requests.video_id.
+      const narration = await writeNarration(request, meter(sql, { script_request_id: request.id }), request.brief.trim() || undefined);
       await assertLock();
       const { count: saved } = await sql`
         update script_requests set narration = ${sql.json(narration)}
@@ -226,6 +228,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
 
   // One job end to end from whatever it already saved. Any failure marks only this row failed.
   async function runJob(id: string) {
+    const usage = meter(sql, { video_id: id });
     try {
       await assertLock();
       const { job } = await eligible(id);
@@ -248,14 +251,14 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
         } else {
           // Unreachable for studio jobs: problem() requires their selected narration, which is never rewritten.
           await stage(id, 'Scripting');
-          narration = await writeNarration(job);
+          narration = await writeNarration(job, usage);
           const { count } = await sql`
             update videos set narration = ${sql.json(narration)}, updated_at = now()
             where id = ${id} and status = 'generating' and script is null and narration is null and submission_started_at is null`;
           if (!count) throw new Error(`Video ${id} changed while scripting`);
         }
         await stage(id, 'Directing (Astra)');
-        script = Script.parse(await directVideo(narration, job.visuals));
+        script = Script.parse(await directVideo(narration, job.visuals, usage));
         if (script.niche !== job.niche_slug) throw new Error(`Directed script is for ${script.niche}, not ${job.niche_slug}`);
         const { count } = await sql`
           update videos set script = ${sql.json(script)}, rendered_at = null, duration_seconds = null, artifact_dir = null,
@@ -290,7 +293,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
 
       if (!qaPassed) {
         await stage(id, 'Quality check');
-        await checkVideo(video.file, video.duration);
+        await checkVideo(video.file, video.duration, usage);
         const { count } = await sql`
           update videos set qa_passed_at = now(), stage = 'QA passed', stages = stages || ${stageEntry('QA passed')}, updated_at = now()
           where id = ${id} and status = 'generating'`;

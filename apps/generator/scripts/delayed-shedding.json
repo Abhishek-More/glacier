@@ -1,0 +1,88 @@
+{
+  "niche": "beauty",
+  "title": "Why Your Hair Can Start Shedding Months After an Illness",
+  "hook": "Your shower drain might be three months behind.",
+  "caption": "A high fever, surgery or major stress can trigger extra hair shedding two to three months later. This is called telogen effluvium and is often temporary. A dermatologist can help identify the cause if you notice ongoing or worrying changes.\n\n#GlowTheory #HairShedding #TelogenEffluvium #HairFacts",
+  "beats": [
+    {
+      "narration": "You're standing in the shower, holding enough hair to make a second version of yourself.",
+      "shotHint": "Apricot stares at an enormous clump of hair in the shower.",
+      "visual": {
+        "camera": "delayed-shedding",
+        "step": 1,
+        "heading": "That much hair?"
+      }
+    },
+    {
+      "narration": "So naturally, you blame your shampoo.",
+      "shotHint": "Apricot throws the shampoo bottle into a bin.",
+      "visual": {
+        "camera": "delayed-shedding",
+        "step": 2,
+        "heading": "Blame the bottle"
+      }
+    },
+    {
+      "narration": "But before you buy another one, think back three months. Did you have a high fever? Major surgery? Go through something incredibly stressful?",
+      "shotHint": "A calendar rewinds. Flash through a fever, surgery and severe stress.",
+      "visual": {
+        "camera": "delayed-shedding",
+        "step": 3,
+        "heading": "Rewind three months"
+      }
+    },
+    {
+      "narration": "A major shock to your body can push more hair follicles than usual into their resting phase.",
+      "shotHint": "A scalp cross-section shows several follicles switching from growth to rest.",
+      "visual": {
+        "camera": "delayed-shedding",
+        "step": 4,
+        "heading": "The resting phase"
+      }
+    },
+    {
+      "narration": "The strange part? That hair doesn't fall out immediately.",
+      "shotHint": "Time passes but the resting hairs stay attached.",
+      "visual": {
+        "camera": "delayed-shedding",
+        "step": 5,
+        "heading": "Still attached"
+      }
+    },
+    {
+      "narration": "Two or three months later, it starts shedding. This is called telogen effluvium.",
+      "shotHint": "The resting hairs release together after the delay.",
+      "visual": {
+        "camera": "delayed-shedding",
+        "step": 6,
+        "heading": "Telogen effluvium"
+      }
+    },
+    {
+      "narration": "The good news? It's often temporary. If the shedding continues, see a dermatologist.",
+      "shotHint": "New hairs gradually grow in. A dermatologist appears.",
+      "visual": {
+        "camera": "delayed-shedding",
+        "step": 7,
+        "heading": "Often temporary"
+      }
+    },
+    {
+      "narration": "And maybe apologize to your shampoo.",
+      "shotHint": "Sheepish Apricot retrieves the very same bottle.",
+      "visual": {
+        "camera": "delayed-shedding",
+        "step": 8,
+        "heading": "Sorry, shampoo"
+      }
+    },
+    {
+      "narration": "Follow for more facts about your body.",
+      "shotHint": "Apricot hugs a heart under the follow invitation.",
+      "visual": {
+        "camera": "follow",
+        "heading": "Follow for more facts"
+      }
+    }
+  ]
+}

@@ -106,13 +106,12 @@ function Stars({ time, k, at }: { time: number; k: number; at: number[][] }) {
   return k > 0 ? <>{at.map(([x, y], i) => <use key={i} href="#star" transform={`translate(${x} ${y}) scale(${.6*k*(1+.15*Math.sin(time*6+i))})`}/>)}</> : null;
 }
 
-function BedtimeSweat({ step, time, p }: Beat) {
+function BedtimeSweat({ step, time, p, lunch }: Beat & { lunch: boolean }) {
   if (step === 1) {
-    const swipe = p < .42;
+    const swipe = !lunch && p < .42;
     const wet = ease((p-.45)*3);
     const drip = ease((p-.62)*4);
-    // Hour hand sweeps from seven to nine o'clock.
-    const turn = (7 + 2*ease((p-.4)*2))/6*Math.PI;
+    const turn = (7 + (lunch ? 5 : 2)*ease((p-.4)*2))/6*Math.PI;
     return <g>
       <g transform={`translate(590 400) scale(${ease((p-.38)*6)})`}>
         <circle r="54" fill={fur}/>
@@ -429,6 +428,7 @@ function SpotTreatment({ step, time, p }: Beat) {
 
 export function Timing({ camera, step, time, p }: { camera: string; step: number; time: number; p: number }) {
   return <g fill="none" stroke={ink} strokeWidth="6.8" strokeLinecap="round" strokeLinejoin="round">
-    {camera === 'bedtime-sweat' ? <BedtimeSweat step={step} time={time} p={p}/> : camera === 'spot-treatment' ? <SpotTreatment step={step} time={time} p={p}/> : null}
+      {camera === 'spot-treatment' ? <SpotTreatment step={step} time={time} p={p}/> :
+        <BedtimeSweat step={step} time={time} p={p} lunch={camera === 'antiperspirant-timing'}/>}
   </g>;
 }

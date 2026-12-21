@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { complete } from '@glacier/claude';
+import { complete, type Meter } from '@glacier/claude';
 import { Narration, Script } from '@glacier/generator/script';
 
 export type Tip = {
@@ -23,6 +23,8 @@ const SCRIPTS = new URL('../scripts/', import.meta.resolve('@glacier/generator/s
 
 // Condensed from .agents/skills/scriptwriter/SKILL.md.
 const RULES = `You write Glacier short-form video scripts for one straight-faced narrator. Tell a story the viewer would rather you didn't know about them.
+- Before writing any words for the viewer, design the first frame. Write beats[0].shotHint first as one frozen image: the subject and the most surprising visible consequence or contrast already in view. Use only what this tip can demonstrate. No setup, title card, product pitch or sequence of events.
+- Cover the text and mute the sound. Can a stranger see what's happening and what's unusual in one second? If not, choose a stronger image. For example, chalk already spilling from a tipped bag, not a bag about to fall. Write the opening line around that image. Explain it later; save the fix and punchline.
 - Narrate every script in second person. The viewer makes the mistake, tries the fix and gets the punchline. Say "you" or "your" in the opening beat and at least half the beats. Never switch to "I", "we" or a story about someone else. Commands and short punchlines can leave "you" implied.
 - Open on the exact moment things go wrong. Give "you" a small, embarrassing stake besides getting the move right. No intro and no rhetorical hook.
 - Let the viewer make a perfectly reasonable excuse or try a fix. Make that choice cause the next problem. Use a short reply, then let the narrator quietly contradict it. Don't announce the joke.
@@ -31,7 +33,7 @@ const RULES = `You write Glacier short-form video scripts for one straight-faced
 Swear with uncensored words like fuck and shit where the viewer's composure cracks or a friend gets the last word. Keep the technique cue clear; the joke must still work without the profanity.
 Alternate conversational sentences with very short beats. Use commas and periods for pauses. No stage directions and no quotation marks in narration. Cut any joke that could be pasted onto a different tip. Vary the predicament, not just the nouns.
 Keep total narration to 75 to 150 words, spell out every number and keep dialogue speakable by one voice.
-Each beat pairs one shot's worth of spoken words in narration with a separate, silent shotHint. Don't spoil the payoff in the hook.
+Each beat pairs a silent shotHint with one shot's worth of spoken words in narration. Keep the hook short and complementary to the picture.
 In shotHint, give the director one concrete thing to show as the line lands: an action, contrast or reveal. Use only the available demonstrations, not invented props or characters. Keep it under 160 characters. Suggest what the viewer should notice, not camera IDs, timing, labels or code. Never put directions in the spoken words.
 The caption tells the viewer what to try next in one or two sentences. Put no links, sources, product names or hashtags in it: those are appended automatically.`;
 
@@ -47,7 +49,7 @@ function similarity(a: Set<string>, b: Set<string>) {
 }
 
 // Throws on bad tips and provider errors; only malformed or invalid drafts get a correction round.
-export async function writeScript(tip: Tip, previous: string[], angle?: string): Promise<Narration> {
+export async function writeScript(tip: Tip, previous: string[], angle?: string, meter?: Meter): Promise<Narration> {
   const option = Script.options.find(o => o.shape.niche.value === tip.niche);
   if (!option) throw new Error(`Unknown niche "${tip.niche}"`);
   const cameras: readonly string[] = option.shape.beats.element.shape.visual.shape.camera.options;
@@ -126,7 +128,7 @@ export async function writeScript(tip: Tip, previous: string[], angle?: string):
   });
   let request = brief;
   for (let attempt = 1; ; attempt++) {
-    const draft = await complete(RULES, request, schema);
+    const draft = await complete(RULES, request, schema, meter);
     const result = review(draft);
     if (typeof result !== 'string') return result;
     if (attempt === ATTEMPTS) throw new Error(`Script still invalid after ${ATTEMPTS} attempts:\n${result}`);

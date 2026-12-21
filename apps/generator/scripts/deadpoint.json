@@ -1,0 +1,71 @@
+{
+  "niche": "bouldering",
+  "title": "How to time a deadpoint and stick the next hold",
+  "hook": "Watch your hips when your hand arrives.",
+  "caption": "Touching the hold but missing the catch? Try a small deadpoint low on the wall. Start with a big target, push through your feet and catch just as your hips stop rising.\n\n#Bouldering #Deadpoint #ClimbingTips #ClimbingTechnique #IndoorClimbing",
+  "beats": [
+    {
+      "narration": "You touch the next hold, but you can't stay on it.",
+      "shotHint": "The left glove brushes the upper hold and slips back to the start.",
+      "visual": {
+        "camera": "target"
+      }
+    },
+    {
+      "narration": "Watch your hips in slow motion. By the time your hand arrives, you're already moving down.",
+      "shotHint": "Trace the hips dropping before the left glove reaches the hold.",
+      "visual": {
+        "camera": "quarter"
+      }
+    },
+    {
+      "narration": "Try a deadpoint. Start low on an easy climb. Choose a big hold just above your left hand.",
+      "shotHint": "Frame the starting stance and highlight the upper target.",
+      "visual": {
+        "camera": "rear"
+      }
+    },
+    {
+      "narration": "Set both feet. Bend your knees and let your hips drop a little.",
+      "shotHint": "Highlight both toes, then follow the dip.",
+      "visual": {
+        "camera": "leg"
+      }
+    },
+    {
+      "narration": "Push through your legs. Guide yourself toward the wall with your right hand.",
+      "shotHint": "Show the legs extending and hips rising toward the wall.",
+      "visual": {
+        "camera": "quarter"
+      }
+    },
+    {
+      "narration": "Reach with your left hand as you rise. Catch the hold just as you stop moving up.",
+      "shotHint": "Replay the left hand reaching during the rise and catching at the top.",
+      "visual": {
+        "camera": "target"
+      }
+    },
+    {
+      "narration": "That's the deadpoint. You get a moment to close your hand before your weight pulls you down.",
+      "shotHint": "Hold the catch briefly, then show the hips settling beneath it.",
+      "visual": {
+        "camera": "side"
+      }
+    },
+    {
+      "narration": "Now watch it at full speed. Dip. Push. Catch. Both feet stay on.",
+      "shotHint": "Replay at normal speed with both shoes fixed throughout.",
+      "visual": {
+        "camera": "rear"
+      }
+    },
+    {
+      "narration": "Follow for more tips.",
+      "shotHint": "Finish with a clear view of the controlled catch.",
+      "visual": {
+        "camera": "quarter"
+      }
+    }
+  ]
+}

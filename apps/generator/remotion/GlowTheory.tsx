@@ -14,11 +14,15 @@ import { Labels } from './Labels';
 import { BodyCare } from './BodyCare';
 import { Timing } from './Timing';
 import { Moisturizer, ProductGrid } from './Moisturizer';
+import { HairCare } from './HairCare';
+import { DriverWindow } from './DriverWindow';
+import { Collagen } from './Collagen';
+import { Shedding } from './Shedding';
 
 const ink = '#492d25';
 const paper = '#fff8eb';
 const drops = [0, 1, 2, 3, 4];
-// Each episode camera draws its own six steps; the pilot keeps its shared shots below.
+// Each episode camera draws its own steps; the pilot keeps its shared shots below.
 const scenes = {
   'missed-ears': Sun, 'pool-spf': Sun,
   'face-wash': Clean, 'brush-day': Clean,
@@ -29,8 +33,10 @@ const scenes = {
   'nail-eyes': Clues, 'lime-sun': Clues,
   'hidden-scent': Labels, 'tinted-spf': Labels,
   'back-wash': BodyCare, 'arm-bumps': BodyCare,
-  'bedtime-sweat': Timing, 'spot-treatment': Timing,
+  'bedtime-sweat': Timing, 'spot-treatment': Timing, 'antiperspirant-timing': Timing,
   'moisturizer-timing': Moisturizer,
+  'scalp-shampoo': HairCare, 'towel-friction': HairCare,
+  'driver-window': DriverWindow, 'menopause-collagen': Collagen, 'delayed-shedding': Shedding,
 } satisfies Record<Episode, unknown>;
 
 function Artwork() {
@@ -144,7 +150,8 @@ export function GlowTheory({ visual, time, progress: p, elapsed, words }: {
     <g stroke={ink} strokeWidth="6.8" strokeLinejoin="round" strokeLinecap="round" fill="none">
       <Artwork/>
       {picks ? <Vanity time={time} camera="damp" p={.25+.25*p}/> :
-      camera === 'follow' ? <Follow time={time} p={p}/> : Scene ? <Scene camera={camera} step={step!} time={time} p={p}/> : wall ? <>
+      camera === 'follow' ? <Follow time={time} p={p}/> : camera.endsWith('-picks') ? <Moisturizer time={time} step={3} p={p}/> :
+      Scene ? <Scene camera={camera} step={step!} time={time} p={p}/> : wall ? <>
         <g transform={`translate(${360-side*163} ${527+Math.sin(time*3)*5-(camera==='seal'?44*ease(p*3):0)}) scale(${.65-.14*side}) translate(-357 -620)`}>
           <path d="M245 723Q221 749 224 804Q357 819 486 804Q489 749 470 723" fill="#fffefa"/>
           <PuppyHead time={time} tilt={angle} mood={side>.3 ? 'surprised' : camera==='seal' ? 'happy' : 'curious'}/>

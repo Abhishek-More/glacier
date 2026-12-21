@@ -6,7 +6,29 @@ import { join } from 'node:path';
 export type Block = { type: 'text'; text: string } | {
   type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg'; data: string };
 };
-type Event = { type?: unknown; subtype?: unknown; is_error?: unknown; result?: unknown; api_error_status?: unknown; structured_output?: unknown };
+type Event = {
+  type?: unknown; subtype?: unknown; is_error?: unknown; result?: unknown; api_error_status?: unknown; structured_output?: unknown;
+  total_cost_usd?: unknown; modelUsage?: unknown;
+};
+/** Input counts every prompt token (cache reads and writes included); equivalent_usd is Claude Code's API-price estimate, not a bill. */
+export type Usage = {
+  provider: 'claude'; model: string | null; input_tokens: number | null; cached_tokens: number | null; output_tokens: number | null;
+  equivalent_usd: number | null;
+};
+export type Meter = (usage: Usage) => void;
+
+const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+// modelUsage holds the whole invocation per model; the top-level usage may only cover the last request.
+function usage(result: Event): Usage {
+  const models = Object.entries(typeof result.modelUsage === 'object' && result.modelUsage ? result.modelUsage as Record<string, Record<string, unknown>> : {});
+  const sum = (...keys: string[]) => models.length ? models.reduce((total, [, model]) => total + keys.reduce((n, key) => n + (count(model?.[key]) ?? 0), 0), 0) : null;
+  return {
+    provider: 'claude', model: models.map(([name]) => name).join(',') || null,
+    input_tokens: sum('inputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens'), cached_tokens: sum('cacheReadInputTokens'),
+    output_tokens: sum('outputTokens'), equivalent_usd: count(result.total_cost_usd),
+  };
+}
 
 // The dashboard is public. Every thrown message is a fixed string: never CLI output, prompts, stderr or tokens.
 const LOGIN = 'Claude Code is not logged in with a claude.ai subscription. Run `claude auth login`.';
@@ -47,7 +69,8 @@ export async function requireClaudeLogin(): Promise<void> {
   if (status?.loggedIn !== true || status.authMethod !== 'claude.ai') throw new Error(LOGIN);
 }
 
-export async function complete(system: string, content: string | Block[], schema: object): Promise<unknown> {
+/** `meter` gets one report per CLI run that produced a result event, failed runs included. */
+export async function complete(system: string, content: string | Block[], schema: object, meter?: Meter): Promise<unknown> {
   await requireClaudeLogin();
   const { ok, stdout, failure } = await claude([
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
@@ -62,6 +85,7 @@ export async function complete(system: string, content: string | Block[], schema
   let result: Event | null = null;
   try { result = line ? JSON.parse(line) : null; } catch { /* Treated as a missing result below. */ }
   if (typeof result !== 'object' || result === null || result.type !== 'result') throw new Error(ok ? 'Claude Code ended without a result' : 'Claude Code exited with an error');
+  meter?.(usage(result));
   if (ok && result.subtype === 'success' && result.is_error === false && result.structured_output != null) return result.structured_output;
   const failed = !ok || result.is_error === true;
   const text = typeof result.result === 'string' ? result.result : '';

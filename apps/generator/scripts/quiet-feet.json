@@ -1,0 +1,78 @@
+{
+  "niche": "bouldering",
+  "title": "How to stop readjusting your feet on the climbing wall",
+  "hook": "One foothold. Three taps.",
+  "caption": "Can you place your foot once and leave it there? Try the quiet feet drill low on an easy climb. Pick one spot, watch your toe land, then slowly add weight.\n\n#Bouldering #ClimbingTips #QuietFeet #Footwork #IndoorClimbing",
+  "beats": [
+    {
+      "narration": "Your right foot hits the hold. You move it. Then you move it again.",
+      "shotHint": "Show the right toe tapping three different points on one orange foothold.",
+      "visual": {
+        "camera": "toe"
+      }
+    },
+    {
+      "narration": "Watch when you look up. Your shoe is still in the air.",
+      "shotHint": "Replay the approach, with the head lifting before the shoe lands.",
+      "visual": {
+        "camera": "quarter"
+      }
+    },
+    {
+      "narration": "Try quiet feet. Start low on an easy climb with two good handholds.",
+      "shotHint": "Reset to two secure hands and two low feet.",
+      "visual": {
+        "camera": "rear"
+      }
+    },
+    {
+      "narration": "Instead of aiming for the whole hold, pick one spot on the top edge.",
+      "shotHint": "Push in on a small target on the orange step.",
+      "visual": {
+        "camera": "toe"
+      }
+    },
+    {
+      "narration": "Shift your weight onto your left foot so your right foot is free to move.",
+      "shotHint": "Track the hips moving left before the right leg lifts.",
+      "visual": {
+        "camera": "leg"
+      }
+    },
+    {
+      "narration": "Keep looking down. Bring your toe just above that spot. Pause.",
+      "shotHint": "Hold the right shoe just clear of the target.",
+      "visual": {
+        "camera": "toe"
+      }
+    },
+    {
+      "narration": "Now lower the inside edge of your shoe, right under your big toe.",
+      "shotHint": "Close view of the rubber settling on the marked point.",
+      "visual": {
+        "camera": "detail"
+      }
+    },
+    {
+      "narration": "Add pressure slowly. If the rubber stays put, stand up through that foot.",
+      "shotHint": "Move the hips right and up with the right shoe fixed.",
+      "visual": {
+        "camera": "quarter"
+      }
+    },
+    {
+      "narration": "Listen to the difference. Same foothold. One quiet step.",
+      "shotHint": "Replay the step in one continuous movement, with a single soft contact.",
+      "visual": {
+        "camera": "leg"
+      }
+    },
+    {
+      "narration": "Follow for more tips.",
+      "shotHint": "Hold on the balanced finish.",
+      "visual": {
+        "camera": "rear"
+      }
+    }
+  ]
+}

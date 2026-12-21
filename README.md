@@ -304,6 +304,32 @@ Drafting a generated `apps/generator/out/<video id>/video.mp4` also marks its `v
 
 TikTok is deferred; see [TikTok is deferred](#tiktok-is-deferred). [Postiz's TikTok provider](https://docs.postiz.com/self-host/providers/tiktok) requires separate credentials, a verified media domain and approval, and self-hosting does not grant Direct Post access.
 
+## Costs
+
+Unlock **Costs** with the dashboard password. Monthly totals use UTC and separate billed amounts from estimates. Claude and Codex usage shows the API equivalent, not another charge. Generation usage starts with metering; earlier token counts cannot be recovered. Render electricity uses a [65 W M4 Mac mini](https://support.apple.com/en-us/103253) at an illustrative $0.17/kWh, not a measured bill.
+
+Apply `015_costs.sql` and give the dashboard reader access to `generation_usage`, `cost_reports` and `cost_receipts`. Deploy **Costs** as a separate Railway cron service (`17 * * * *`, restart **Never**, no domain), using [the worker variables](apps/distributor/railway/costs.env.example) and `apps/distributor/railway/costs.Dockerfile`. Give it Glacier's Neon connection, not Postiz's. Only configure the providers you use. The worker refreshes previous-month totals daily; failed reads retain their last successful value.
+
+- Railway uses Glacier project usage at [published rates](https://docs.railway.com/pricing/plans), not the whole workspace bill. For an initial sync with the local Railway CLI, run `RAILWAY_PROJECT_ID=<project-id> pnpm --filter @glacier/distributor costs --railway-cli --backfill` with Railway CLI 5.91.2 or newer.
+- ElevenLabs reports account credits and next invoice. Monthly USD renewals are estimates until a paid receipt replaces them. R2 uses bucket analytics and assumes the free allowance is available. OpenAI uses the organization Costs API filtered to the named projects. X reports balance, not historical spend.
+- Optional receipts: route billing messages to a dedicated Resend inbox. `COSTS_SENDERS` maps trusted lowercase sender addresses to `elevenlabs`, `domains`, `claude` or `codex`. Only DMARC-passing text receipts with an invoice or receipt number and one USD amount paid are counted, by arrival month. Shared AI subscription receipts are shown separately. PDFs and ambiguous messages are not priced.
+
+## Comment automation
+
+Run a separate **Comments** service on Railway. Postiz publishes the video; Glacier posts the first comment and replies through the native APIs, even while the Mac mini is asleep. Don't also schedule a Postiz thread for that first comment.
+
+1. Apply `pnpm --filter @glacier/generator db:migrate` through `014_comments.sql`. Deploy the dashboard with a password. In **Automation**, save each Postiz account against the right brand. Video and comment automation are separate switches.
+2. Run one always-on Railway replica, repo root `/`, Dockerfile `apps/distributor/railway/comments.Dockerfile`, health check `/health`. Set [these variables](apps/distributor/railway/comments.env.example). Leave `POSTIZ_READER_URL` unset for callback verification only (`awaiting accounts`).
+3. Reuse Postiz connections. In the **Postiz** database (not Neon), run `psql -v org=WORKSPACE_ID -v integrations=ID1,ID2 -f apps/distributor/railway/postiz-comments.sql` as owner. Use the complete list of allowed Postiz integration IDs each time. Set the reader password with `\\password glacier_comments` on first setup. Set `POSTIZ_READER_URL` to the private connection URL for **glacier_comments**, never the database owner. The reader can only see active access tokens in the allowlist. Postiz handles refresh. This view targets self-hosted v2.30.0 without token encryption; encrypted values are excluded. Check the view before upgrading Postiz.
+   - Verify the native IDs under **Comments → Accounts**. Registration starts **Off**. Reconnect in Postiz if permissions expire. A different native account cannot inherit an existing authorization.
+   - **YouTube:** Postiz needs `youtube.force-ssl`. No Google client secret or refresh token belongs in Comments.
+   - **Facebook Pages and linked professional Instagram:** use the same Meta app as Postiz. Check access to `pages_show_list`, `pages_read_engagement`, `pages_read_user_content`, `pages_manage_engagement` and, for Instagram, `instagram_basic` and `instagram_manage_comments`. Configure Live mode and required access for public comments.
+4. Generate a Railway HTTPS domain. In [Postiz Settings → Webhooks](https://docs.postiz.com/general/automations/webhooks), send publication notifications to `https://<worker-domain>/published/<POSTIZ_WEBHOOK_SECRET>`. Keep this URL private. Allow headroom in Postiz's hourly API limit for eight background reads plus publication notifications and dashboard traffic. For Instagram or faster Facebook notifications, configure [Meta webhooks](https://developers.facebook.com/documentation/pages-api/webhooks-for-pages) at `/meta` using `META_VERIFY_TOKEN`. Subscribe to Page `feed` or [Instagram `comments`](https://developers.facebook.com/docs/instagram-api/guides/comment-moderation) and enable the app subscription on each linked Page (`pages_manage_metadata`). Only signed events are accepted.
+5. Choose **Shadow** and the desired switches. Glacier automatically approves new video banks generated from your scripts when all entries pass validation and suspicious-content checks. Empty or flagged banks stay drafts. Brand defaults, manual edits and revoked banks require manual approval in **Reply banks**. An approved video overrides the same brand intent; an empty first comment inherits the approved brand default. Unmatched comments and missing approvals go to **Needs review**.
+6. Check the first 100 shadow decisions before authorizing **Live** per account. Shadow never posts or replays. Only new top-level viewer comments on the five latest posts qualify. YouTube and Facebook check every four hours. Instagram requires webhooks. The 15-minute sweep picks up queued manual replies and missed publication notifications. Viewer text never goes into bank generation. Exact keywords use no model; otherwise GPT-6 Luna can select only an approved intent, review or quarantine. Suspicious comments cannot be sent from quarantine.
+
+**Pause comments**, the global publishing pause and a paused brand all block sending. The rolling 24-hour cap includes first comments and unconfirmed sends; each viewer gets at most three replies per channel in that period. [YouTube quota](https://developers.google.com/youtube/data/determine_quota_cost) is shared across the project: budget for reads and 50 units per write. Check **Outcome unknown** against the native post before marking the result; ambiguous sends are not retried. Comment records expire after 30 days. Disconnecting the channel removes its inbox and settings.
+
 ## Automated pipeline
 
 `apps/pipeline` (`@glacier/pipeline`) is a one-shot worker. The Mac mini's launchd timer runs `pnpm pipeline` every 15 minutes. Each run:
@@ -312,10 +338,10 @@ TikTok is deferred; see [TikTok is deferred](#tiktok-is-deferred). [Postiz's Tik
 2. Heartbeats `generator_health`, then resumes any interrupted `generating` job from its saved state.
 3. Finds every slot from active niches' `publish_times` that falls 5 to 60 minutes ahead (UTC, across midnight). That 55-minute window, checked every 15 minutes, gives each slot three or four chances.
 4. For each slot without a job, picks one fresh approved tip and inserts a `generating` row. A niche needs at least one YouTube, Instagram or Facebook channel; any combination of them works, and TikTok channels are ignored. Each slot and each tip get at most one job.
-5. `Scripting`: Claude writes a title, hook, caption and beats. Each beat pairs spoken `narration` with a short `shotHint` suggesting what to show. Review both in the studio. Astra chooses the final shots; only the spoken words go to voiceover and subtitles. The writer rejects near-duplicates before saving to `videos.narration`.
+5. `Scripting`: Claude plans the first frame before writing narration. The opening `shotHint` describes a single picture that shows the problem or contrast with the sound off and text hidden. Review the shot hints alongside the spoken lines in the studio. Astra chooses the final shots; only the spoken words go to voiceover and subtitles. The writer rejects near-duplicates before saving to `videos.narration`.
 6. `Directing (Astra)`: `@glacier/generator/direct` asks GPT-6.3 Astra, through `codex exec -m gpt-6.3-astra`, to pick each beat's shot from the niche's shot list, plus optional instructional labels. Timing comes from the TTS word timestamps, not Astra. It returns data only, never code, and Claude's words are kept as written. The complete script is saved to `videos.script` before rendering.
 7. Renders with the generator's shared render code (voice, word timings, Remotion), into `apps/generator/out/<video id>/`.
-8. Runs `@glacier/quality-checks`: ffprobe and FFmpeg confirm a readable 1080x1920 H.264 MP4 of 30 to 60 seconds, with audible audio and no sustained black or silence. Claude checks sampled frames for blank, broken or clipped visuals and unreadable text. A pass is saved as `qa_passed_at`.
+8. Runs `@glacier/quality-checks`: ffprobe and FFmpeg confirm a readable 1080x1920 H.264 MP4 of 30 to 60 seconds, with audible audio and no sustained black or silence. Claude rejects openings that show only setup or depend on text or sound, and checks the first frame and four later samples for blank, broken or clipped visuals and unreadable text. A pass is saved as `qa_passed_at`.
 9. Uploads the MP4 to Postiz once and schedules a post at the slot time on each of the niche's automated YouTube, Instagram or Facebook channels. The generated caption comes first, followed by any affiliate links with their disclosure, the brand's default caption and its hashtags. The row ends `scheduled` with the Postiz post IDs. If the brand requires approval, the posts are created as Postiz drafts at the slot time and the row ends `drafted`; approve them in the dashboard's **Publishing** page. The approval setting and the global pause are read at the moment of submission, so a change during rendering or upload is honored.
 
 Pipeline rows stay `generating` through every stage and end `scheduled`, `drafted` or `failed`. **`scheduled` means Postiz accepted the posts for a future time, not that they're live.** Postiz publishes at the slot time; the pipeline never marks a row `published`. Check the Postiz calendar or the dashboard's publishing page for what actually went out.
@@ -355,7 +381,7 @@ From the repo root:
 
 ```sh
 pnpm install
-pnpm --filter @glacier/generator db:migrate   # through 010_publishing.sql; idempotent
+pnpm --filter @glacier/generator db:migrate   # through 014_comments.sql; idempotent
 ```
 
 In the [dashboard](#brands-and-automation), use **Channels → New** to connect each account. On **Automation**, enable the channels the pipeline should post to and set the brand's UTC publish times.
@@ -431,9 +457,23 @@ Automated checks replace per-video review, so posts go out without anyone approv
 | `/publishing/new` | | Compose a post from a rendered video (`?video=<uuid>` preselects it) or an uploaded MP4, for one or more accounts, as a draft, now or scheduled |
 | `/channels` | One table of accounts, platforms, status, followers and recent posts | **New** connects Facebook, Instagram or YouTube. The row menu lets you reauthorize or disconnect. |
 | `/automation` | One row per channel with its brand, publishing mode and daily UTC times | Select a channel to enable automation or edit shared settings. Filter by brand to edit it directly. Pause or resume all automated publishing. |
+| `/comments` | Private | Review comments and reply banks, manage accounts and pause sending |
 | `/products` | The product catalog and which tips each product fits | Add, edit and delete products, map them to tips, and set tagged affiliate links |
-| `/analytics` | Postiz channel and post analytics | |
+| `/analytics` | Compare channels and brands, chart reach and engagement, find breakout posts, and export channel results | |
 | `/pipelines/new` | | Write and render studio scripts (below) |
+
+In **Analytics**, choose a platform and the last 7, 14 or 30 days. Choose a metric to change the chart. Select one channel to compare it with its previous period, or several to compare them with each other. The chart filter keeps the overall rankings in view.
+
+- **Channels:** Momentum shows 14 days of daily views. The line color compares the last seven days to the seven before them. A change within 5% is stagnant.
+- **Brands:** Compare accounts grouped by their brand assignments. Engagement is likes and comments as a share of views, weighted by views where both views and reactions are available.
+- **Breakouts:** A post qualifies at 3× its own channel's average views per measured post by default. Counts use posts published in the chosen window. YouTube and Facebook cover all public videos tracked by Postiz. Other posts use recent publications and a sample of posts at least three days old; check the coverage note.
+- Missing metrics are not zero. Some platforms only report post totals. These can contribute to totals but not daily trends.
+- **YouTube:** Open **Platforms** and expand a channel to see up to 90 reported days of views, engaged Shorts views, watch time, average duration, reactions, shares and subscriber changes. YouTube reports in Pacific time and lags by several days. Totals include available views, likes and comments from posts published after the last reported day. Once YouTube reports the publish date, its daily figures replace those post counts. The chart shows reported days only. Growth and momentum wait for daily data. **Posts** shows lifetime views by video.
+- **Facebook:** Page Insights refreshes every 10 minutes. Daily views include all Page media, not just Reels. Page engagement uses likes; Facebook provides comment counts on individual videos. Lifetime video counts never get added to Page totals.
+
+**Posts** shows when each YouTube or Facebook video was checked. Glacier queries the YouTube Data API and Facebook Graph API for views, likes and comments every 10 minutes in the first 24 hours, every 30 minutes until 72 hours, every two hours until seven days and daily thereafter. Postiz's list of newly published posts can take 15 minutes to update. Both platforms can delay counts.
+
+The private Railway **YouTube** job runs both syncs at `5,15,25,35,45,55 * * * *` UTC and refreshes YouTube daily reports at 17:15 UTC. Apply Glacier migrations through `018_facebook_analytics.sql`, grant the worker read/write access to the YouTube and Facebook analytics tables and run [postiz-youtube.sql](apps/distributor/railway/postiz-youtube.sql) on Postiz with the workspace ID as `org`. Use [youtube.Dockerfile](apps/distributor/railway/youtube.Dockerfile) with `POSTIZ_READER_URL` for the `glacier_youtube` read-only login, `DATABASE_URL` for Glacier and Railway references to Postiz's `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`. The job exchanges expired Google grants in memory and uses existing Facebook Page tokens. Reconnect in Postiz if access is revoked.
 
 ### Access
 
@@ -447,6 +487,7 @@ Each niche is one brand. New accounts automatically match a brand or one of its 
 
 - **Edit automation:** select a channel row. The switch affects only that channel. The schedule, approval mode, generation and caption defaults apply to the whole brand. New channels start with automation off.
 - **Captions:** automated posts start with the generated caption and include only products with an `affiliate_url`. In the composer, select products to include their links. The brand's affiliate disclosure appears only with affiliate links. Changing defaults does not affect queued posts.
+- **Video disclosures:** automated renders show the ad notice only when the tip has a mapped affiliate link. Manual renders show it only if the script caption includes that link. Adding or removing links later in the composer changes the caption, not the rendered video.
 - **Publish times** are recurring **UTC** times, for example `14:00` (9:00 in New York in winter, 10:00 in summer). An empty list opts the brand out. Nothing turns on automatically: the migration leaves every schedule as it was.
 - **Approval required:** the pipeline creates Postiz drafts at the slot time instead of scheduling them, and the video shows as `drafted`. Approve each one in **Publishing**; approval keeps its date. Switching a brand to approval also moves its queued automated posts back to drafts.
 - **Pause all** sets `publication_control.paused` and moves every queued automated post back to draft. Manual posts are untouched. While paused, the timer starts no new slots and uses no tips; jobs already rendering finish and wait, and fail only if their slot passes. Resuming affects future slots only: held drafts stay drafts until you approve them. If some posts couldn't be moved, the page lists them; run the pause again to retry them.
@@ -504,7 +545,7 @@ To deploy to Vercel, create a project with root directory `apps/dashboard`, then
 | Variable | Value |
 |---|---|
 | `DASHBOARD_DATABASE_URL` | Optional read-only Neon pooled URL for reads. Needs select on every table, including `script_requests` and the `010_publishing.sql` tables. Defaults to `DATABASE_URL`. |
-| `DATABASE_URL` | Neon pooled URL used for changes. Needs read access plus insert, update and delete on `script_requests`, `videos`, `niches`, `channels`, `products`, `tip_products`, `publication_control`, `manual_uploads`, `deliveries`, `post_operations`, `upload_staging` and `upload_chunks`. |
+| `DATABASE_URL` | Neon pooled URL used for changes. Needs read access plus insert, update and delete on `script_requests`, `videos`, `niches`, `channels`, `products`, `tip_products`, `publication_control`, `manual_uploads`, `deliveries`, `post_operations`, `upload_staging`, `upload_chunks`, `comment_settings`, `comment_templates` and `comments`. |
 | `DASHBOARD_PASSWORD` | Password for changes. Omit for a read-only deployment. |
 | `POSTIZ_URL`, `POSTIZ_API_KEY` | Same as the distributor |
 

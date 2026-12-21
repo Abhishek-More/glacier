@@ -13,7 +13,10 @@ const Speech = z.object({
   }),
 });
 
-async function elevenLabs(text: string, pcm: string) {
+/** ElevenLabs reports its billed credits; Kokoro runs locally, so only its wall time is known. */
+export type Meter = (usage: { provider: 'elevenlabs' | 'kokoro'; model: string | null; credits?: number | null; seconds?: number }) => void;
+
+async function elevenLabs(text: string, pcm: string, meter?: Meter) {
   const key = process.env.ELEVENLABS_API_KEY?.trim();
   if (!key) throw new Error('Set ELEVENLABS_API_KEY in the repo-root .env');
   const voice = process.env.ELEVENLABS_VOICE_ID || 'JBFqnCBsd6RMkjVDRZzb'; // George
@@ -26,6 +29,8 @@ async function elevenLabs(text: string, pcm: string) {
     signal: AbortSignal.timeout(240_000),
     redirect: 'error',
   });
+  const cost = response.headers.get('character-cost');
+  meter?.({ provider: 'elevenlabs', model, credits: cost && Number.isFinite(+cost) ? +cost : null });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     throw new Error(`ElevenLabs ${response.status}: ${error?.detail?.message ?? response.statusText}`);
@@ -47,18 +52,24 @@ async function elevenLabs(text: string, pcm: string) {
   return words;
 }
 
-function kokoro(text: string, pcm: string, voice: string) {
+function kokoro(text: string, pcm: string, voice: string, meter?: Meter) {
   console.log('voice: Kokoro', voice);
   const project = join(import.meta.dirname, 'kokoro');
-  const result = execFileSync('uv', ['run', '--quiet', '--project', project, 'python', join(project, 'tts.py'), pcm, voice], {
-    env: { ...process.env, PYTORCH_ENABLE_MPS_FALLBACK: '1' },
-    input: text, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'],
-  });
+  const started = performance.now();
+  let result: string;
+  try {
+    result = execFileSync('uv', ['run', '--quiet', '--project', project, 'python', join(project, 'tts.py'), pcm, voice], {
+      env: { ...process.env, PYTORCH_ENABLE_MPS_FALLBACK: '1' },
+      input: text, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'],
+    });
+  } finally {
+    meter?.({ provider: 'kokoro', model: null, seconds: (performance.now() - started) / 1000 });
+  }
   return Word.array().parse(JSON.parse(result));
 }
 
 /** One narration per directory. Both providers produce mono 24 kHz signed 16-bit PCM. */
-export async function narrate(text: string, dir: string, localVoice = 'am_fenrir') {
+export async function narrate(text: string, dir: string, localVoice = 'am_fenrir', meter?: Meter) {
   text = text.trim().replace(/\s+/g, ' ');
   if (!text) throw new Error('Narration is empty');
   const provider = process.env.VOICE_PROVIDER ?? 'local';
@@ -67,7 +78,7 @@ export async function narrate(text: string, dir: string, localVoice = 'am_fenrir
   const work = await mkdtemp(join(dir, '.voice-'));
   try {
     const pcm = join(work, 'voice.pcm');
-    const words = provider === 'local' ? kokoro(text, pcm, localVoice) : await elevenLabs(text, pcm);
+    const words = provider === 'local' ? kokoro(text, pcm, localVoice, meter) : await elevenLabs(text, pcm, meter);
     const { size } = await stat(pcm);
     if (!size || size % 2) throw new Error('Invalid voiceover PCM');
     const duration = size / (24000 * 2);

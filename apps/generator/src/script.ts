@@ -14,29 +14,33 @@ const Bouldering = z.object({
   label,
 }).strict();
 
-// Each Glow Theory episode is one camera; its six beats pick a scene with step.
+// Each Glow Theory episode is one camera; step selects the illustration.
+const eightStepEpisodes = ['driver-window', 'menopause-collagen', 'delayed-shedding'] as const;
 export const EPISODES = [
   'missed-ears', 'pool-spf', 'face-wash', 'brush-day', 'lip-balm', 'hot-shower', 'retinol-pace', 'patch-test', 'hairline', 'gym-skin',
   'patch-myth', 'nose-dots', 'nail-eyes', 'lime-sun', 'hidden-scent', 'tinted-spf', 'back-wash', 'arm-bumps', 'bedtime-sweat', 'spot-treatment',
-  'moisturizer-timing',
+  'moisturizer-timing', 'scalp-shampoo', 'towel-friction', 'antiperspirant-timing',
+  ...eightStepEpisodes,
 ] as const;
 export type Episode = typeof EPISODES[number];
 const episodes: readonly string[] = EPISODES;
+export const PICK_CARDS = ['shampoo-picks', 'towel-picks', 'sweat-picks'] as const;
 const Beauty = z.object({
-  camera: z.enum(['vanity', 'clock', 'reapply', 'dive', 'city', 'cells', 'lipids', 'escape', 'serum', 'attract', 'pair', 'repair', 'seal', 'damp', 'hold', 'follow', 'moisturizer-picks', ...EPISODES]),
+  camera: z.enum(['vanity', 'clock', 'reapply', 'dive', 'city', 'cells', 'lipids', 'escape', 'serum', 'attract', 'pair', 'repair', 'seal', 'damp', 'hold', 'follow', 'moisturizer-picks', ...PICK_CARDS, ...EPISODES]),
   heading: z.string().trim().min(1).max(24),
   // The pilot's shots predate steps.
-  step: z.number().int().min(1).max(6).optional(),
+  step: z.number().int().min(1).max(8).optional(),
 }).strict().superRefine((visual, ctx) => {
-  if (episodes.includes(visual.camera) && visual.step === undefined) {
-    ctx.addIssue({ code: 'custom', path: ['step'], message: `${visual.camera} needs a step from 1 to 6` });
+  const max = eightStepEpisodes.some(camera => camera === visual.camera) ? 8 : 6;
+  if (visual.step === undefined ? episodes.includes(visual.camera) : visual.step > max) {
+    ctx.addIssue({ code: 'custom', path: ['step'], message: `${visual.camera} needs a step from 1 to ${max}` });
   }
 });
 
 const beat = z.object({
-  narration: z.string().trim().min(1),
   // Handwritten scripts and saved drafts may predate shot hints.
   shotHint: z.string().trim().min(1).max(160).optional(),
+  narration: z.string().trim().min(1),
 }).strict();
 const beats = <V extends z.ZodType>(visual: V) => z.array(beat.extend({ visual })).min(1);
 const base = z.object({
@@ -70,10 +74,11 @@ export const Script = z.discriminatedUnion('niche', [
 
 export type Script = z.infer<typeof Script>;
 
-// The writer suggests what to show; only the director supplies executable visuals.
-export const Narration = base.extend({
-  niche: z.enum(['bouldering', 'golf', 'beauty']),
+// Put beats[0].shotHint first in the writer's structured output, before any copy.
+export const Narration = z.object({
   beats: z.array(beat).min(1),
+  ...base.shape,
+  niche: z.enum(['bouldering', 'golf', 'beauty']),
 }).superRefine(spoken);
 
 export type Narration = z.infer<typeof Narration>;

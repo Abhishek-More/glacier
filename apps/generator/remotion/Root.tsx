@@ -5,6 +5,7 @@ const defaults: ShortProps = {
   hook: 'Chalk all over your backpack?',
   duration: 5,
   narrated: false,
+  affiliate: false,
   words: [],
   beats: [{ start: 0, end: 5, visual: { camera: 'cord_lock' } }],
 };

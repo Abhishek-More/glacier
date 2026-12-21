@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { complete } from '@glacier/claude';
+import { complete, type Meter } from '@glacier/claude';
 
 const run = promisify(execFile);
-const FRAMES = 4;
-const PROMPT = `You are the final quality gate for a vertical 1080x1920 short-form video. You receive frames sampled in order across the video, downscaled to 540x960.
+const BODY_SAMPLES = 4;
+const PROMPT = `You are the final quality gate for a vertical 1080x1920 short-form video. You receive the exact first frame followed by samples in order across the video, downscaled to 540x960.
+Judge image 1 on its own, ignoring all text, audio and later frames. Fail if it is only setup (such as a title, logo, product grid, fade-in or idle subject) or no action, problem or contrast is visible yet. A viewer should see what is unusual at a glance, not need to understand the cause or fix. Do not predict popularity.
 Fail if any frame is blank or a solid color, shows broken rendering (glitches, corruption, missing or garbled geometry, black holes, stretched or torn textures), has the main subject or visuals clipped or cut off by the frame edges, or has text overlays that are unreadable (cut off, overlapping, garbled, misspelled, or too low contrast to read).
 Ignore stylistic choices and minor imperfections a typical viewer would not notice.
 The reason names the failing frame and problem, or briefly confirms why it passes.`;
@@ -14,7 +15,7 @@ type Probe = {
   streams: { codec_type: string; codec_name: string; width?: number; height?: number; pix_fmt?: string; r_frame_rate: string; duration?: string }[];
 };
 
-export async function checkVideo(file: string, duration: number): Promise<void> {
+export async function checkVideo(file: string, duration: number, meter?: Meter): Promise<void> {
   const probe = await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries',
     'format=format_name:stream=codec_type,codec_name,width,height,pix_fmt,r_frame_rate,duration', file]);
   const { format, streams } = JSON.parse(probe.stdout) as Probe;
@@ -49,17 +50,18 @@ export async function checkVideo(file: string, duration: number): Promise<void> 
   const peak = Number([...stderr.matchAll(/max_volume: (\S+) dB/g)].at(-1)?.[1]);
   if (!(peak >= -20)) throw new Error(`Audio is not audible (peak ${peak} dB)`);
 
-  const frames = await Promise.all(Array.from({ length: FRAMES }, async (_, i) => {
-    const { stdout } = await run('ffmpeg', ['-nostdin', '-v', 'error', '-ss', String((measured * (i + 0.5)) / FRAMES), '-i', file,
+  const times = [0, ...Array.from({ length: BODY_SAMPLES }, (_, i) => measured * (i + 0.5) / BODY_SAMPLES)];
+  const frames = await Promise.all(times.map(async (time, i) => {
+    const { stdout } = await run('ffmpeg', ['-nostdin', '-v', 'error', '-ss', String(time), '-i', file,
       '-frames:v', '1', '-vf', 'scale=540:960', '-c:v', 'mjpeg', '-q:v', '4', '-f', 'image2pipe', 'pipe:1'], { encoding: 'buffer', maxBuffer: 16 << 20 });
     if (!stdout.length) throw new Error(`Could not extract frame ${i + 1}`);
     return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: stdout.toString('base64') } } as const;
   }));
 
-  const verdict = await complete(PROMPT, [...frames, { type: 'text', text: `${FRAMES} frames from a ${measured.toFixed(1)}s video.` }], {
+  const verdict = await complete(PROMPT, [...frames, { type: 'text', text: `${frames.length} frames from a ${measured.toFixed(1)}s video.` }], {
     type: 'object', additionalProperties: false, required: ['pass', 'reason'],
     properties: { pass: { type: 'boolean' }, reason: { type: 'string' } },
-  }) as { pass?: unknown; reason?: unknown } | null | undefined;
+  }, meter) as { pass?: unknown; reason?: unknown } | null | undefined;
   // Fails closed: anything but a boolean pass with a non-empty reason is rejected.
   if (typeof verdict?.pass !== 'boolean' || typeof verdict.reason !== 'string' || !verdict.reason.trim()) {
     throw new Error('Vision check returned invalid verdict');
