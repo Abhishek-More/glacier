@@ -21,6 +21,8 @@ const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret, AUTH_SEC
 // One site-wide session.
 const SESSION = 'glacier-session';
 const OAUTH = 'glacier-oauth';
+// Display only (sidebar footer), readable by the browser; access is decided by SESSION alone.
+const PROFILE = 'glacier-profile';
 const MAX_AGE = 12 * 3600;
 // Secure follows the origin, so Vercel (https) and local production QA on http://127.0.0.1 both work.
 const cookie = (origin: string) => ({ httpOnly: true, secure: origin.startsWith('https:'), sameSite: 'lax', path: '/' } as const);
@@ -111,7 +113,7 @@ export function googleSignIn(request: NextRequest) {
   const state = randomBytes(16).toString('hex');
   const google = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   google.search = new URLSearchParams({
-    client_id: clientId!, redirect_uri: `${origin}/auth/callback`, response_type: 'code', scope: 'openid email', state, login_hint: ADMIN,
+    client_id: clientId!, redirect_uri: `${origin}/auth/callback`, response_type: 'code', scope: 'openid email profile', state, login_hint: ADMIN,
   }).toString();
   const response = NextResponse.redirect(google);
   response.cookies.set(OAUTH, `${state}:${next}`, { ...cookie(origin), path: '/auth', maxAge: 600 });
@@ -135,7 +137,7 @@ export async function googleCallback(request: NextRequest) {
   if (!token.ok) return new Response('Google rejected the sign-in. Try again.', { status: 502 });
   const { id_token } = await token.json() as { id_token: string };
   // Received directly from Google's token endpoint over TLS, so the signature needs no check (OpenID Connect Core 3.1.3.7).
-  const claims = JSON.parse(Buffer.from(id_token.split('.')[1], 'base64url').toString()) as { aud?: string; iss?: string; email?: string; email_verified?: boolean };
+  const claims = JSON.parse(Buffer.from(id_token.split('.')[1], 'base64url').toString()) as { aud?: string; iss?: string; email?: string; email_verified?: boolean; name?: string; picture?: string };
   const issuer = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
   if (claims.aud !== clientId || !issuer || claims.email_verified !== true || claims.email?.toLowerCase() !== ADMIN) {
     return new Response(`${claims.email ?? 'This account'} does not have access to this dashboard.`, { status: 403 });
@@ -143,13 +145,17 @@ export async function googleCallback(request: NextRequest) {
   const expires = String(Date.now() + MAX_AGE * 1000);
   const response = NextResponse.redirect(new URL(saved.slice(cut + 1), origin));
   response.cookies.set(SESSION, `${expires}.${signature(expires)}`, { ...cookie(origin), maxAge: MAX_AGE });
+  response.cookies.set(PROFILE, JSON.stringify({ name: claims.name ?? ADMIN, email: ADMIN, picture: claims.picture ?? '' }),
+    { ...cookie(origin), httpOnly: false, maxAge: MAX_AGE });
   response.cookies.set(OAUTH, '', { ...cookie(origin), path: '/auth', maxAge: 0 });
   return response;
 }
 
 export async function closeSession() {
   const origin = await sameOrigin();
-  (await cookies()).set(SESSION, '', { ...cookie(origin), maxAge: 0 });
+  const jar = await cookies();
+  jar.set(SESSION, '', { ...cookie(origin), maxAge: 0 });
+  jar.set(PROFILE, '', { ...cookie(origin), httpOnly: false, maxAge: 0 });
 }
 
 /** On the Mac, start the studio worker directly instead of keeping Neon awake with a permanent listener. Throws if it can't start. */

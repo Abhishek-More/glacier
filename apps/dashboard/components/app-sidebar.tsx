@@ -1,11 +1,16 @@
 'use client';
 
-import { CirclePlus } from 'lucide-react';
+import { CirclePlus, EllipsisVertical, LogOut } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { lockStudio } from '../app/pipelines/new/actions';
+import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import {
-  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar,
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from './ui/dropdown-menu';
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar,
 } from './ui/sidebar';
 import { Logo, NAV, SECONDARY } from './nav';
 
@@ -62,6 +67,54 @@ export function SidebarNav({ path }: { path?: string }) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      <SidebarFooter><NavUser /></SidebarFooter>
     </Sidebar>
+  );
+}
+
+type Profile = { name: string; email: string; picture: string };
+const noop = () => () => {};
+// The raw cookie string keeps the snapshot stable between renders; parsed below.
+const profileCookie = () => document.cookie.match(/(?:^|; )glacier-profile=([^;]*)/)?.[1] ?? '';
+
+/** dashboard-01 NavUser: the signed-in Google account and Sign out. Hidden without a session (local dev). */
+function NavUser() {
+  const { isMobile } = useSidebar();
+  const raw = useSyncExternalStore(noop, profileCookie, () => '');
+  if (!raw) return null;
+  const user = JSON.parse(decodeURIComponent(raw)) as Profile;
+  const avatar = (className?: string) => (
+    <Avatar className={className}>
+      {user.picture && <AvatarImage src={user.picture} alt="" referrerPolicy="no-referrer" />}
+      <AvatarFallback className="rounded-lg">{user.name[0]?.toUpperCase()}</AvatarFallback>
+    </Avatar>
+  );
+  const identity = (
+    <div className="grid flex-1 text-left text-sm leading-tight">
+      <span className="truncate font-medium">{user.name}</span>
+      <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+    </div>
+  );
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="aria-expanded:bg-muted" />}>
+            {avatar('size-8 rounded-lg')}
+            {identity}
+            <EllipsisVertical className="ml-auto size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="min-w-56" side={isMobile ? 'bottom' : 'right'} align="end" sideOffset={4}>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="p-0 font-normal">
+                <div className="flex items-center gap-2 px-1 py-1.5">{avatar('size-8')}{identity}</div>
+              </DropdownMenuLabel>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => lockStudio()}><LogOut />Sign out</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }

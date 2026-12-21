@@ -1,16 +1,13 @@
-import { LogOut } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
-import { Button } from '../../components/ui/button';
 import { automation } from '../../lib/automation';
 import { channelLinks } from '../../lib/channel-mapping';
 import { platform, today } from '../../lib/format';
 import { channels, posts, settle } from '../../lib/postiz';
-import { studioAccess, studioNeedsLogin } from '../../lib/studio';
-import { lockStudio } from '../pipelines/new/actions';
+import { studioAccess } from '../../lib/studio';
 import { AutomationList, BrandFilter, HoldButton } from './controls';
 
 export default function Page({ searchParams }: PageProps<'/automation'>) {
@@ -49,9 +46,6 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
   const queued = new Set(scheduled?.data.filter(p => p.state === 'QUEUE').map(p => data.pipeline.get(p.id)).filter(Boolean));
   const header = <>
     <BrandFilter brands={data.brands.map(({ id, name }) => ({ id, name }))} selected={scope?.id ?? ''} />
-    {open && studioNeedsLogin() && <form action={lockStudio}>
-      <Button type="submit" variant="ghost" className="text-muted-foreground"><LogOut />Sign out</Button>
-    </form>}
     {access === 'disabled' && <span className="text-muted-foreground">Read-only</span>}
   </>;
   return (

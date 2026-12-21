@@ -3,9 +3,7 @@ import Link from 'next/link';
 import { Panel, Status } from '../../../components/bits';
 import { Refresh } from '../../../components/client';
 import { Shell } from '../../../components/shell';
-import { Button } from '@/components/ui/button';
-import { studioAccess, studioData, studioNeedsLogin } from '../../../lib/studio';
-import { lockStudio } from './actions';
+import { studioAccess, studioData } from '../../../lib/studio';
 import { Drafts, RequestForm } from './studio';
 
 export default function Page() {
@@ -33,12 +31,7 @@ async function Studio() {
   return (
     <>
       <Refresh active={busy} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {back}
-        {studioNeedsLogin() && (
-          <form action={lockStudio}><Button type="submit" variant="ghost" className="text-muted-foreground">Sign out</Button></form>
-        )}
-      </div>
+      {back}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
         <div className="flex flex-col gap-5">
           <Panel title="Request a script"><RequestForm tips={tips} /></Panel>
