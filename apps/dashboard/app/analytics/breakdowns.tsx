@@ -78,10 +78,11 @@ function useSort<K extends string>(initial: K) {
     return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (y - x) * dir;
   });
   const button = (k: K, label: ReactNode) => (
-    <Button variant="ghost" size="xs" onClick={() => set([k, k === key ? -dir : 1])}
-      className={cn('-mx-2 text-inherit', k === key && 'font-semibold text-primary')}>
+    <button type="button" onClick={() => set([k, k === key ? -dir : 1])}
+      className={cn('inline-flex cursor-pointer items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5',
+        k === key && 'text-primary hover:text-primary')}>
       {label}{k === key && (dir > 0 ? <ArrowDown aria-hidden /> : <ArrowUp aria-hidden />)}
-    </Button>
+    </button>
   );
   const th = (k: K, label: ReactNode, className?: string) => (
     <TableHead aria-sort={k === key ? (dir > 0 ? 'descending' : 'ascending') : undefined} className={cn('text-right', className)}>
