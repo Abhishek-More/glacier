@@ -2,8 +2,9 @@ import 'server-only';
 import { cacheLife } from 'next/cache';
 import { isOnline, read, type Video } from './data';
 import { ago, compact, platform } from './format';
+import { nativeVideo } from './native-analytics';
 import {
-  COMMENTS, find, FOLLOWERS, LIKES, postAnalytics, postiz, settle, total, value, VIEWS, type Channel, type Metric, type Post,
+  postAnalytics, postiz, settle, total, type Channel, type Metric, type Post,
 } from './postiz';
 import { isStalled } from '../components/bits';
 
@@ -148,9 +149,9 @@ async function settledAnalytics(id: string) {
 const settled = (p: Post, now: number) => now - Date.parse(p.publishDate) >= SETTLED_MS;
 export const platformOf = (p: Post) => platform(p.integration.providerIdentifier).key;
 
-/** Per-post results, one read per post id. Settled posts change slowly, so they refresh daily, not every 6 hours. */
+/** Don't spend the Postiz API budget on videos covered by the native sync. */
 export async function postResults(list: Post[], now: number) {
-  const unique = [...new Map(list.map(p => [p.id, p])).values()];
+  const unique = [...new Map(list.filter(p => !nativeVideo(p)).map(p => [p.id, p])).values()];
   const results = await Promise.all(unique.map(p => settle(settled(p, now) ? settledAnalytics(p.id) : postAnalytics(p.id))));
   return new Map(unique.map((p, i) => [p.id, results[i]]));
 }
@@ -190,7 +191,7 @@ export function timing(results: Result[], { key, label }: typeof HOURS): Timing 
   const overall = median(counted.map(r => r.views));
   const none = (verdict: string) => ({ slots, verdict, best: null });
   if (!results.length) return none('No posts old enough yet. Posts count once they are 3 days old.');
-  if (!counted.length) return none('Postiz returned no per-post views for these posts.');
+  if (!counted.length) return none('No per-post views reported for these posts.');
   if (supported.length < 2) {
     return none(`Not enough data: ${plural(counted.length, 'post')} in ${plural(slots.length, 'slot')}. Comparing needs ${MIN_POSTS}+ posts in at least 2 slots.`);
   }
@@ -207,52 +208,33 @@ export function timing(results: Result[], { key, label }: typeof HOURS): Timing 
 export type PlatformRow = {
   key: string; name: string; color: string; accounts: number; labels: string[];
   published: number; failed: number; views: number | null; engagement: number | null; followers: number | null;
-  median: number | null; sampled: number; missing: number; wins: number; contests: number;
+  wins: number; contests: number;
 };
 
-/** Side-by-side platform numbers from data already loaded: channel totals, the post list and the settled sample. */
-export function comparePlatforms({ live, metrics, posts, results, videos, now }: {
-  live: Channel[]; metrics: (Metric[] | null)[]; posts: Post[]; results: Result[];
-  videos: Map<string, { id: string }>; now: number;
+/** Posts and account totals have already been scoped to the requested dates and platforms. */
+export function comparePlatforms({ accounts, sources, posts, results, videos }: {
+  accounts: { id: string; identifier: string; views: number | null; followers: number | null; engagement: number | null }[];
+  sources: Map<string, string>; posts: Post[]; results: Result[]; videos: Map<string, { id: string }>;
 }) {
   const rows = new Map<string, PlatformRow>();
   const row = (identifier: string) => {
     const { key, name, color } = platform(identifier);
-    if (!rows.has(key)) rows.set(key, { key, name, color, accounts: 0, labels: [], published: 0, failed: 0, views: null, engagement: null, followers: null, median: null, sampled: 0, missing: 0, wins: 0, contests: 0 });
+    if (!rows.has(key)) rows.set(key, { key, name, color, accounts: 0, labels: [], published: 0, failed: 0, views: null, engagement: null, followers: null, wins: 0, contests: 0 });
     return rows.get(key)!;
   };
-  const sums = new Map<string, { views: (number | null)[]; likes: (number | null)[]; comments: (number | null)[]; followers: (number | null)[] }>();
-  live.forEach((c, i) => {
-    const r = row(c.identifier);
-    r.accounts++;
-    const label = find(metrics[i], VIEWS)?.label;
-    if (label && !r.labels.includes(label)) r.labels.push(label);
-    const s = sums.get(r.key) ?? { views: [], likes: [], comments: [], followers: [] };
-    s.views.push(value(find(metrics[i], VIEWS)));
-    s.likes.push(value(find(metrics[i], LIKES)));
-    s.comments.push(value(find(metrics[i], COMMENTS)));
-    s.followers.push(value(find(metrics[i], FOLLOWERS)));
-    sums.set(r.key, s);
-  });
-  for (const [key, s] of sums) {
-    const r = rows.get(key)!;
-    r.views = total(s.views);
-    r.followers = total(s.followers);
-    const reactions = total([total(s.likes), total(s.comments)]);
-    r.engagement = r.views && reactions != null ? reactions / r.views : null;
+  for (const [key, group] of Map.groupBy(accounts, c => platform(c.identifier).key)) {
+    const r = row(key);
+    r.accounts = group.length;
+    r.labels = [...new Set(group.flatMap(c => sources.get(c.id) ?? []))];
+    r.views = total(group.map(c => c.views));
+    r.followers = total(group.map(c => c.followers));
+    const reporting = group.filter(c => c.engagement != null && c.views);
+    const views = total(reporting.map(c => c.views));
+    if (views) r.engagement = reporting.reduce((sum, c) => sum + c.engagement! * c.views!, 0) / views / 100;
   }
   for (const p of posts) {
-    const at = Date.parse(p.publishDate);
-    if (at <= now - 30 * DAY || at > now) continue;
     if (p.state === 'PUBLISHED') row(p.integration.providerIdentifier).published++;
     if (p.state === 'ERROR') row(p.integration.providerIdentifier).failed++;
-  }
-  for (const rs of Map.groupBy(results, r => r.platform).values()) {
-    const r = row(rs[0].post.integration.providerIdentifier);
-    const views = rs.flatMap(x => (x.views == null ? [] : [x.views]));
-    r.sampled = views.length;
-    r.missing = rs.length - views.length;
-    r.median = median(views);
   }
   // Head-to-head: the same video on several platforms, all settled, so age doesn't skew it.
   const byVideo = Map.groupBy(results.filter(r => r.views != null && videos.has(r.post.id)), r => videos.get(r.post.id)!.id);

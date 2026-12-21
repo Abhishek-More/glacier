@@ -1,0 +1,209 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { BankContent, isId, type Mode, type Reply, type State } from '../../lib/comments';
+import { requireWrite, writeDb } from '../../lib/studio';
+
+export type Result = { ok: boolean; text: string } | null;
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const SAVE_FAILED = 'Could not save. Check the dashboard database permissions and migrations.';
+
+async function guarded(run: () => Promise<Result>): Promise<Result> {
+  try { await requireWrite(); } catch (error) { return { ok: false, text: message(error) }; }
+  try {
+    return await run();
+  } catch (error) {
+    console.error(error);
+    return { ok: false, text: SAVE_FAILED };
+  } finally {
+    revalidatePath('/comments');
+  }
+}
+
+/** Stops (or resumes) every comment send. Automation pause also stops them. */
+export async function setCommentsPaused(_: Result, form: FormData): Promise<Result> {
+  return guarded(async () => {
+    const choice = form.get('paused');
+    if (choice !== 'true' && choice !== 'false') return { ok: false, text: 'Reload the page and try again.' };
+    await writeDb()`update publication_control set comments_paused = ${choice === 'true'}`;
+    return { ok: true, text: choice === 'true' ? 'Comment sending paused.' : 'Comment sending resumed.' };
+  });
+}
+
+const MODES = ['off', 'shadow', 'live'] as const;
+const flag = z.enum(['true', 'false']).transform(v => v === 'true');
+const Settings = z.object({
+  channel: z.uuid(),
+  mode: z.enum(MODES),
+  first: z.literal('on').optional(),
+  replies: z.literal('on').optional(),
+  limit: z.coerce.number().int('Use a whole number for the daily limit.').min(1, 'Allow at least 1 reply a day.').max(500, 'The daily limit is at most 500.'),
+  authorize: z.string().optional(),
+  // What the operator saw; any change since then is refused so nobody overwrites a newer setting.
+  seen_account: z.string(),
+  seen_mode: z.enum(MODES),
+  seen_first: flag,
+  seen_replies: flag,
+  seen_limit: z.coerce.number().int(),
+});
+
+/**
+ * Saves one account's comment automation under a row lock. Going live needs explicit authorization of this exact native
+ * account. Turning automation on, or shadow to live, moves the activation cutoff so nothing earlier (shadow included) is
+ * ever answered; enabling a feature moves its own cutoff, and enabling replies restarts polling from it.
+ */
+export async function saveSettings(_: Result, form: FormData): Promise<Result> {
+  return guarded(async () => {
+    const parsed = Settings.safeParse(Object.fromEntries(form));
+    if (!parsed.success) return { ok: false, text: parsed.error.issues[0].message };
+    const s = parsed.data;
+    const first = !!s.first;
+    const replies = !!s.replies;
+    return writeDb().begin(async tx => {
+      const [row] = await tx<{ account_id: string; mode: Mode; first_enabled: boolean; replies_enabled: boolean; daily_limit: number }[]>`
+        select account_id, mode, first_enabled, replies_enabled, daily_limit from comment_settings where channel_id = ${s.channel} for update`;
+      if (!row) return { ok: false, text: 'This account is no longer registered. Reload the page.' };
+      if (row.account_id !== s.seen_account || row.mode !== s.seen_mode || row.first_enabled !== s.seen_first
+        || row.replies_enabled !== s.seen_replies || row.daily_limit !== s.seen_limit) {
+        return { ok: false, text: 'These settings changed since you opened them. Reload and check them again.' };
+      }
+      if (s.mode === 'live' && row.mode !== 'live' && s.authorize !== row.account_id) {
+        return { ok: false, text: 'Authorize live replies for this account before going live.' };
+      }
+      const activate = (row.mode === 'off' && s.mode !== 'off') || (row.mode === 'shadow' && s.mode === 'live');
+      const firstOn = activate || !row.first_enabled;
+      const repliesOn = activate || !row.replies_enabled;
+      await tx`update comment_settings set mode = ${s.mode}, first_enabled = ${first}, replies_enabled = ${replies}, daily_limit = ${s.limit},
+          enabled_at = case when ${activate} or (enabled_at is null and ${s.mode !== 'off'}) then now() else enabled_at end,
+          first_since = case when not ${first} then null when ${firstOn} then now() else coalesce(first_since, now()) end,
+          replies_since = case when not ${replies} then null when ${repliesOn} then now() else coalesce(replies_since, now()) end,
+          last_poll_at = case when ${replies && repliesOn} then null else last_poll_at end,
+          updated_at = now()
+        where channel_id = ${s.channel}`;
+      return { ok: true, text: s.mode === 'live' && row.mode !== 'live' ? 'Live. New comments from now on can get approved replies.' : 'Settings saved.' };
+    });
+  });
+}
+
+const parseBank = (form: FormData) => {
+  let replies: unknown;
+  try { replies = JSON.parse(String(form.get('replies') ?? '[]')); } catch { return null; }
+  return BankContent.safeParse({ first_comment: form.get('first_comment') ?? '', replies });
+};
+
+/**
+ * Creates or edits a reply bank. Any edit removes approval: approval only ever covers content the operator saw saved.
+ * Edits are refused when the bank changed since it was opened (a new draft, another editor or an approval).
+ */
+export async function saveBank(form: FormData): Promise<Result> {
+  return guarded(async () => {
+    const parsed = parseBank(form);
+    if (!parsed) return { ok: false, text: 'Reload the page and try again.' };
+    if (!parsed.success) return { ok: false, text: parsed.error.issues[0].message };
+    const { first_comment, replies } = parsed.data;
+    const sql = writeDb();
+    const id = form.get('id');
+    if (id) {
+      const version = form.get('version');
+      if (!isId(id) || typeof version !== 'string') return { ok: false, text: 'Reload the page and try again.' };
+      const { count } = await sql`update comment_templates set first_comment = ${first_comment}, replies = ${sql.json(replies)},
+        approved_at = null, updated_at = now() where id = ${id} and xmin::text = ${version}`;
+      if (!count) return { ok: false, text: 'This bank changed since you opened it. Reload and review it again.' };
+      return { ok: true, text: 'Saved as a draft. Review it, then approve.' };
+    }
+    const video = form.get('video');
+    const brand = form.get('brand');
+    // A video bank belongs to the video's brand; a brand default has no video.
+    const [created] = video
+      ? isId(video) ? await sql`insert into comment_templates (niche_id, video_id, first_comment, replies)
+          select t.niche_id, v.id, ${first_comment}, ${sql.json(replies)} from videos v join tips t on t.id = v.tip_id where v.id = ${video}
+          on conflict do nothing returning id` : []
+      : isId(brand) ? await sql`insert into comment_templates (niche_id, first_comment, replies)
+          select id, ${first_comment}, ${sql.json(replies)} from niches where id = ${brand}
+          on conflict do nothing returning id` : [];
+    if (!created) return { ok: false, text: 'A bank was created meanwhile, or this video or brand no longer exists. Reload to review it.' };
+    return { ok: true, text: 'Saved as a draft. Review it, then approve.' };
+  });
+}
+
+/** Approves exactly the saved version the operator reviewed, after re-checking its content. */
+export async function approveBank(_: Result, form: FormData): Promise<Result> {
+  return guarded(async () => {
+    const id = form.get('id');
+    const version = form.get('version');
+    if (!isId(id) || typeof version !== 'string') return { ok: false, text: 'Reload the page and try again.' };
+    return writeDb().begin(async tx => {
+      const [bank] = await tx<{ first_comment: string; replies: unknown }[]>`
+        select first_comment, replies from comment_templates where id = ${id} and xmin::text = ${version} for update`;
+      if (!bank) return { ok: false, text: 'This bank changed since you opened it. Reload and review it again.' };
+      const checked = BankContent.safeParse(bank);
+      if (!checked.success) return { ok: false, text: `Fix this bank before approving: ${checked.error.issues[0].message}` };
+      if (!checked.data.first_comment && !checked.data.replies.length) return { ok: false, text: 'Add a first comment or a reply before approving.' };
+      // Approval binds the saved text as-is, so it must already be in the trimmed form the checks ran on.
+      const fields = (replies: Reply[]) => JSON.stringify(replies.map(r => [r.intent, r.description, r.keyword, r.text]));
+      if (checked.data.first_comment !== bank.first_comment || fields(checked.data.replies) !== fields(bank.replies as Reply[])) {
+        return { ok: false, text: 'Save this bank once (it trims extra spaces), then approve it.' };
+      }
+      await tx`update comment_templates set approved_at = now() where id = ${id}`;
+      return { ok: true, text: 'Approved. Only this saved version is used.' };
+    });
+  });
+}
+
+export async function revokeBank(_: Result, form: FormData): Promise<Result> {
+  return guarded(async () => {
+    const id = form.get('id');
+    if (!isId(id)) return { ok: false, text: 'Reload the page and try again.' };
+    await writeDb()`update comment_templates set approved_at = null where id = ${id}`;
+    return { ok: true, text: 'Approval revoked. Nothing from this bank is sent until it is approved again.' };
+  });
+}
+
+// Every move names the only states it may start from, so a decision made on a stale view never applies.
+const MOVES: Record<string, { from: State[]; to: State; done: string }> = {
+  reply: { from: ['review'], to: 'ready', done: 'Reply queued. The worker rechecks live mode and pauses before sending.' },
+  ignore: { from: ['review', 'quarantined'], to: 'ignored', done: 'Ignored. Nothing will be sent.' },
+  cancel: { from: ['ready'], to: 'review', done: 'Back in review. Nothing was sent.' },
+  review: { from: ['failed'], to: 'review', done: 'Back in review.' },
+  sent: { from: ['unknown'], to: 'replied', done: 'Marked as sent.' },
+  unsent: { from: ['unknown'], to: 'failed', done: 'Marked as not sent. Move it back to review to answer it.' },
+};
+
+export async function moderate(_: Result, form: FormData): Promise<Result> {
+  return guarded(async () => {
+    const id = form.get('id');
+    const name = String(form.get('move'));
+    const move = Object.hasOwn(MOVES, name) ? MOVES[name] : null;
+    if (!isId(id) || !move) return { ok: false, text: 'Reload the page and try again.' };
+    const sql = writeDb();
+    const stale = { ok: false, text: 'This comment changed since you opened it. Reload and check it again.' };
+    if (move.to !== 'ready') {
+      const { count } = await sql`update comments set state = ${move.to}, updated_at = now(),
+          manual = case when ${move.to === 'review'} then false else manual end,
+          error = case when ${move.to === 'failed'} then 'Marked not sent by an operator' else error end
+        where id = ${id} and state in ${sql(move.from)}`;
+      return count ? { ok: true, text: move.done } : stale;
+    }
+    const text = String(form.get('text') ?? '').trim();
+    if (!text) return { ok: false, text: 'Write the reply first.' };
+    if (text.length > 500) return { ok: false, text: 'Keep replies to 500 characters.' };
+    return sql.begin(async tx => {
+      // Settings and pause are read under lock: a manual reply is only queued while this account is live and nothing is paused.
+      const [row] = await tx<{ mode: Mode; paused: boolean; eligible: boolean }[]>`
+        select s.mode, p.paused or p.comments_paused or n.status <> 'active' as paused,
+          case when c.external_id is null then s.first_enabled and c.occurred_at > s.first_since
+            else s.replies_enabled and c.occurred_at > s.replies_since end as eligible
+        from comments c join comment_settings s on s.channel_id = c.channel_id
+        join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id cross join publication_control p
+        where c.id = ${id} and c.state = 'review' for update of c, s for share of p, n`;
+      if (!row) return stale;
+      if (row.mode !== 'live') return { ok: false, text: 'This account isn’t live. Turn on live replies in Accounts first.' };
+      if (row.paused) return { ok: false, text: 'Comment sending is paused. Resume it before replying.' };
+      if (!row.eligible) return { ok: false, text: 'This comment predates activation or its automation is disabled.' };
+      await tx`update comments set state = 'ready', manual = true, response = ${text}, error = null, updated_at = now() where id = ${id}`;
+      return { ok: true, text: move.done };
+    });
+  });
+}

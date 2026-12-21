@@ -1,4 +1,4 @@
-import { Activity, CalendarDays, ChartLine, Clapperboard, Ellipsis, LayoutGrid, Package, RadioTower, Server, SquarePen, Workflow } from 'lucide-react';
+import { Activity, CalendarDays, ChartLine, Clapperboard, Ellipsis, LayoutGrid, MessageSquare, Package, RadioTower, Server, SquarePen, Wallet, Workflow } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -12,8 +12,10 @@ const NAV = [
   { href: '/publishing', label: 'Publishing', icon: CalendarDays },
   { href: '/channels', label: 'Channels', icon: RadioTower },
   { href: '/automation', label: 'Automation', icon: Workflow },
+  { href: '/comments', label: 'Comments', icon: MessageSquare },
   { href: '/products', label: 'Products', icon: Package },
   { href: '/analytics', label: 'Analytics', icon: ChartLine },
+  { href: '/costs', label: 'Costs', icon: Wallet },
   { href: '/system', label: 'System health', icon: Server },
 ] as const;
 export const MORE = NAV.slice(4);
@@ -38,7 +40,7 @@ export function Shell({ title, section, header, children }: {
   const inMore = section === '/more' || MORE.some(item => item.href === section);
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-[220px] shrink-0 flex-col border-r bg-sidebar px-3.5 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-[220px] shrink-0 flex-col overflow-y-auto border-r bg-sidebar px-3.5 lg:flex">
         <Link href="/" className="flex h-[72px] items-center px-[11px]"><Logo /></Link>
         <Button size="lg" className="mt-1 w-full" nativeButton={false} render={<Link href="/publishing/new" />}><SquarePen strokeWidth={1.9} aria-hidden />Compose</Button>
         <nav aria-label="Main" className="mt-3 flex flex-col gap-0.5">

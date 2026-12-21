@@ -125,10 +125,10 @@ export async function posts(day: string) {
   return { at: Date.now(), data: await freshPosts(offset(-30), offset(31)) };
 }
 
-export async function channelAnalytics(id: string) {
+export async function channelAnalytics(id: string, days = 30) {
   'use cache: remote';
   cacheLife({ stale: 300, revalidate: 3600, expire: 7 * 86_400 });
-  return postiz<Metric[]>(`analytics/${encodeURIComponent(id)}?date=30`);
+  return postiz<Metric[]>(`analytics/${encodeURIComponent(id)}?date=${days}`);
 }
 
 export async function postAnalytics(id: string) {

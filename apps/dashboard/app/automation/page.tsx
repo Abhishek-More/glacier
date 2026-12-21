@@ -64,6 +64,9 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
     <Shell section="/automation" header={header}>
       <Refresh active={false} />
       <AutomationList rows={rows} brands={data.brands} scope={scope?.id} access={access} paused={data.paused} />
+      {access !== 'disabled' && <p className="text-muted-foreground">
+        First comments and replies are set per account in <Link href={scope ? `/comments?view=accounts&brand=${scope.id}` : '/comments?view=accounts'} className="font-medium text-primary">Comments</Link>.
+      </p>}
       {!connected && <p className={warning}>Postiz is unavailable. Only saved channels are shown.</p>}
       {checkQueue && !scheduled ? <p className={warning}>Could not check queued posts in Postiz.</p> : null}
       {data.paused && <div className={warning}>

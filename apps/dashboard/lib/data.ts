@@ -78,10 +78,11 @@ export async function video(id: string) {
 }
 
 // Postiz post id -> the generated video it came from.
-export const postVideos = () => read(async tx => new Map(
-  (await tx<{ post: string; id: string; title: string }[]>`
-    select p as post, v.id, coalesce(v.script->>'title', t.mistake) as title
-    from videos v join tips t on t.id = v.tip_id, unnest(v.postiz_post_ids) p`).map(row => [row.post, row]),
+export const postVideos = (ids: string[]) => read(async tx => new Map(
+  (await tx<{ post: string; id: string; title: string; preview_url: string | null }[]>`
+    select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url
+    from videos v join tips t on t.id = v.tip_id, unnest(v.postiz_post_ids) p
+    where p in ${tx(ids)}`).map(row => [row.post, row]),
 ));
 
 export const health = () => read(async tx => {
