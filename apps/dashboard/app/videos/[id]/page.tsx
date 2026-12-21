@@ -53,9 +53,9 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           <h2 className="text-xl font-semibold tracking-[-0.03em]">{v.title ?? v.tip}</h2>
           <VideoStatus video={v} />
           {publishable && (
-            <Link href={`/publishing/new?video=${v.id}`} className="btn btn-primary ml-auto">
-              <Send size={15} aria-hidden />Publish
-            </Link>
+            <Button className="ml-auto" nativeButton={false} render={<Link href={`/publishing/new?video=${v.id}`} />}>
+              <Send aria-hidden />Publish
+            </Button>
           )}
         </div>
         <p className="text-muted-foreground">{v.title ? `${v.niche} · ${v.tip}` : v.niche}</p>

@@ -118,7 +118,7 @@ async function Analytics() {
                   <TableRow key={post.id} className={ROW}>
                     <TableCell className="max-w-80">
                       {video
-                        ? <Link href={`/videos/${video.id}`} className="block truncate font-[570] hover:text-accent">{video.title}</Link>
+                        ? <Link href={`/videos/${video.id}`} className="block truncate font-[570] hover:text-primary">{video.title}</Link>
                         : <span className="block truncate">{excerpt(post.content) || 'No caption'}</span>}
                     </TableCell>
                     <TableCell className="max-w-56"><ChannelCell name={post.integration.name} picture={post.integration.picture} identifier={post.integration.providerIdentifier} /></TableCell>
