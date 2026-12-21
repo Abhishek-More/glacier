@@ -1,6 +1,6 @@
 import { io } from 'next/cache';
 import { Suspense } from 'react';
-import { NAV, SECONDARY, type Section } from './nav';
+import { SECTIONS, type Section } from './nav';
 import { Separator } from './ui/separator';
 import { SidebarTrigger } from './ui/sidebar';
 
@@ -8,7 +8,7 @@ import { SidebarTrigger } from './ui/sidebar';
 export function Shell({ title, section, header, children }: {
   title?: string; section: Section; header?: React.ReactNode; children: React.ReactNode;
 }) {
-  const label = title ?? [...NAV, ...SECONDARY].find(item => item.href === section)?.label;
+  const label = title ?? SECTIONS.find(item => item.href === section)?.label;
   return <>
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b">
       <div className="flex w-full items-center gap-1 px-4 lg:gap-2 lg:px-6">

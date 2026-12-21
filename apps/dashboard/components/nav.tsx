@@ -1,18 +1,25 @@
 import { Activity, CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Server, Wallet, Workflow } from 'lucide-react';
 
-export const NAV = [
-  { href: '/', label: 'Overview', icon: LayoutGrid },
-  { href: '/pipelines', label: 'Pipelines', icon: Activity },
-  { href: '/videos', label: 'Videos', icon: Clapperboard },
-  { href: '/publishing', label: 'Publishing', icon: CalendarDays },
-  { href: '/channels', label: 'Channels', icon: RadioTower },
-  { href: '/automation', label: 'Automation', icon: Workflow },
-  { href: '/comments', label: 'Comments', icon: MessageSquare },
-  { href: '/analytics', label: 'Analytics', icon: ChartLine },
-  { href: '/costs', label: 'Costs', icon: Wallet },
-] as const;
+export const NAV = {
+  Workspace: [
+    { href: '/', label: 'Overview', icon: LayoutGrid },
+    { href: '/pipelines', label: 'Pipelines', icon: Activity },
+    { href: '/videos', label: 'Videos', icon: Clapperboard },
+  ],
+  Social: [
+    { href: '/publishing', label: 'Publishing', icon: CalendarDays },
+    { href: '/channels', label: 'Channels', icon: RadioTower },
+    { href: '/automation', label: 'Automation', icon: Workflow },
+    { href: '/comments', label: 'Comments', icon: MessageSquare },
+  ],
+  Insights: [
+    { href: '/analytics', label: 'Analytics', icon: ChartLine },
+    { href: '/costs', label: 'Costs', icon: Wallet },
+  ],
+} as const;
 export const SECONDARY = [{ href: '/system', label: 'System health', icon: Server }] as const;
-export type Section = (typeof NAV)[number]['href'] | (typeof SECONDARY)[number]['href'];
+export const SECTIONS = [...Object.values(NAV).flat(), ...SECONDARY];
+export type Section = (typeof SECTIONS)[number]['href'];
 
 export function Logo() {
   return (
