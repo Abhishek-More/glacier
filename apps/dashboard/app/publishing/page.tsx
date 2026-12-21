@@ -12,7 +12,7 @@ import { studioAccess } from '../../lib/studio';
 import { Calendar } from './calendar';
 import { PostActions, RefreshButton } from './controls';
 
-type Search = Promise<{ month?: string | string[] }>;
+type Search = Promise<{ month?: string | string[]; post?: string | string[] }>;
 
 export default function Page({ searchParams }: { searchParams: Search }) {
   return <Shell title="Publishing" section="/publishing"><Publishing searchParams={searchParams} /></Shell>;
@@ -46,7 +46,7 @@ const plain = (html: string) => html.replace(/<br\s*\/?>|<\/p>/gi, '\n').replace
 async function Publishing({ searchParams }: { searchParams: Search }) {
   const now = today();
   const current = now.slice(0, 7);
-  const asked = (await searchParams).month;
+  const { month: asked, post } = await searchParams;
   const month = typeof asked === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && months(current, asked) >= -BACK && months(current, asked) <= AHEAD ? asked : current;
   const access = await studioAccess();
   const open = access === 'open';
@@ -96,6 +96,13 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   const list = (items: Post[], empty: string) => items.length
     ? <ul>{items.map(p => { const i = item(p); return <PostRow key={p.id} item={i}>{open && <PostActions item={i} />}</PostRow>; })}</ul>
     : <Empty>{empty}</Empty>;
+
+  if (typeof post === 'string' && post) return <>
+    <Refresh active={false} />
+    <Panel title="Post details" action={<Link href="/publishing">All posts</Link>}>
+      {recent ? list(recent.data.filter(p => p.id === post), 'Post no longer in the synced window.') : <Unavailable />}
+    </Panel>
+  </>;
 
   const state = (s: Post['state']) => (recent?.data ?? []).filter(p => p.state === s);
   const drafts = state('DRAFT').sort(by(1));

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { Video } from '../lib/data';
-import { ago, clock, platform } from '../lib/format';
+import { platform } from '../lib/format';
 import { cn } from '../lib/utils';
 import { Avatar } from './client';
 import { Badge } from './ui/badge';
@@ -96,33 +96,15 @@ export function runEnd(video: Video) {
 export const elapsed = (video: Video) => (runEnd(video) - video.created_at.getTime()) / 1000;
 
 export function ActiveRun({ video }: { video: Video }) {
+  const [stage, tone] = videoStatus(video);
   return (
-    <Link href={`/videos/${video.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2.5 border-b px-5 py-3.5 last:border-b-0 hover:bg-muted/50 sm:grid-cols-[minmax(0,1fr)_118px_150px_56px]">
-      <div className="min-w-0">
-        <p className="truncate font-[570]">{video.title ?? video.tip}</p>
-        <p className="truncate text-muted-foreground">{video.niche}</p>
-      </div>
-      <VideoStatus video={video} />
-      <div className="col-span-2 flex items-center gap-3 sm:col-span-1">
-        {video.progress == null ? <span className="text-muted-foreground">Starting</span> : <>
-          <Progress value={video.progress} className="flex-1" />
-          <span className="w-9 shrink-0 text-right font-mono text-xs">{video.progress}%</span>
-        </>}
-      </div>
-      <span className="hidden text-right font-mono text-muted-foreground sm:block">{clock(elapsed(video))}</span>
-    </Link>
-  );
-}
-
-export function VideoRow({ video }: { video: Video }) {
-  return (
-    <Link href={`/videos/${video.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 border-b px-5 py-3.5 last:border-b-0 hover:bg-muted/50 sm:grid-cols-[minmax(0,1fr)_118px_72px]">
-      <div className="min-w-0">
-        <p className="truncate font-[570]">{video.title ?? video.tip}</p>
-        <p className="truncate text-muted-foreground">{video.title ? `${video.niche} · ${video.tip}` : video.niche}</p>
-      </div>
-      <VideoStatus video={video} />
-      <span className="hidden text-right text-muted-foreground sm:block">{ago(video.created_at)}</span>
+    <Link href={`/videos/${video.id}`} className="group flex flex-col gap-2 border-t py-4">
+      <span className="truncate text-[15px] font-[560] group-hover:text-primary">{video.title ?? video.tip}</span>
+      <span className="flex justify-between gap-2 text-muted-foreground">
+        <span className="truncate">{video.niche} · <span className={tone === 'warning' ? 'text-warning' : undefined}>{stage}</span></span>
+        <span className="font-medium text-primary">{video.progress == null ? 'Starting' : `${video.progress}%`}</span>
+      </span>
+      {video.progress != null && <Progress value={video.progress} aria-label={stage} className="**:data-[slot=progress-track]:h-1.25 **:data-[slot=progress-track]:bg-primary/10" />}
     </Link>
   );
 }

@@ -42,7 +42,7 @@ function videoRow(post: Post, metrics: Metric[] | null | undefined, counter?: Vi
   };
 }
 
-function periods(metrics: Metric[] | null, dates: string[], instagram: boolean) {
+export function periods(metrics: Metric[] | null, dates: string[], instagram: boolean) {
   const days = dates.length / 2;
   const daily = dates.map(date => ({ date, ...empty() }));
   const index = new Map(daily.map(row => [row.date, row]));
@@ -71,7 +71,7 @@ function periods(metrics: Metric[] | null, dates: string[], instagram: boolean) 
   return { daily, current, prior };
 }
 
-function reportedPeriods(history: (YouTubeDay | FacebookDay)[], dates: string[]) {
+export function reportedPeriods(history: (YouTubeDay | FacebookDay)[], dates: string[]) {
   const days = dates.length / 2;
   const byDate = new Map(history.map(row => [row.date, row]));
   const daily = dates.map(date => {

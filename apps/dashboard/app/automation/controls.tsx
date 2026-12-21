@@ -1,8 +1,7 @@
 'use client';
 
-import { Check, ChevronDown, ChevronRight, Layers, Pause, Play, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Pause, Play, Plus, SlidersHorizontal, X } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useActionState, useState, useTransition } from 'react';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
@@ -23,18 +22,6 @@ type Account = {
   id: string; identifier: string; name: string; profile?: string; brandId: string; automated: boolean; issue: string;
 };
 type Selection = { account?: Account; brand?: Brand };
-
-export function BrandFilter({ brands, selected }: { brands: Pick<Brand, 'id' | 'name'>[]; selected: string }) {
-  const router = useRouter();
-  return <span className="flex min-w-0 items-center gap-2">
-    <Layers size={17} className="shrink-0 text-muted-foreground" aria-hidden />
-    <NativeSelect aria-label="Filter by brand" className="min-w-0" value={selected}
-      onChange={e => router.push(e.target.value ? `/automation?brand=${e.target.value}` : '/automation')}>
-      <NativeSelectOption value="">All brands</NativeSelectOption>
-      {brands.map(b => <NativeSelectOption key={b.id} value={b.id}>{b.name}</NativeSelectOption>)}
-    </NativeSelect>
-  </span>;
-}
 
 export function HoldButton({ niche }: { niche?: string }) {
   const [result, run, pending] = useActionState(holdAgain, null);

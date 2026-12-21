@@ -149,6 +149,7 @@ function SidebarProvider({
   )
 }
 
+const noop = () => () => {}
 function Sidebar({
   side = "left",
   variant = "sidebar",
@@ -163,6 +164,9 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  // The provider can detect mobile before this Suspense boundary hydrates.
+  // Context already handles updates; hydrate with the server's desktop markup.
+  const showSheet = React.useSyncExternalStore(noop, () => isMobile, () => false)
 
   if (collapsible === "none") {
     return (
@@ -179,7 +183,7 @@ function Sidebar({
     )
   }
 
-  if (isMobile) {
+  if (showSheet) {
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
         <SheetContent

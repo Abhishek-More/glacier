@@ -1,7 +1,7 @@
 import type postgres from 'postgres';
 import type { Channel } from './postiz';
 
-type Brand = { id: string; name: string; channels: { id: string; platform: string }[] };
+export type Brand = { id: string; name: string; channels: { id: string; platform: string }[] };
 type Link = { brandId: string; platform?: string };
 
 const key = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();

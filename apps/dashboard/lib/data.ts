@@ -1,5 +1,6 @@
 import 'server-only';
 import postgres from 'postgres';
+import { savedChannels, type Brand } from './channel-mapping';
 
 export type Stage = { name: string; at: string };
 export type Video = {
@@ -49,16 +50,18 @@ const videos = (tx: Tx) => tx`
 const HEARTBEAT_MS = 20 * 60_000;
 export const isOnline = (lastSeen: Date | null) => !!lastSeen && Date.now() - lastSeen.getTime() < HEARTBEAT_MS;
 
-export const overview = () => read(async tx => {
-  const [active, recent, failed, [counts], [beat]] = await Promise.all([
-    tx<Video[]>`${videos(tx)} where v.status = 'generating' order by v.created_at desc`,
-    tx<Video[]>`${videos(tx)} where v.status <> 'generating' order by v.created_at desc limit 6`,
-    tx<Video[]>`${videos(tx)} where v.status = 'failed' and v.updated_at > now() - interval '7 days' order by v.updated_at desc limit 5`,
-    tx<{ started: number; rendered: number }[]>`
-      select count(*)::int as started, count(rendered_at)::int as rendered from videos where created_at > now() - interval '24 hours'`,
+export const overview = (requested: string | undefined) => read(async tx => {
+  const brands = await tx<Brand[]>`
+    select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, ${savedChannels(tx)} as channels
+    from niches n order by name`;
+  const brand = brands.find(b => b.id === requested);
+  const scope = brand ? tx`and n.id = ${brand.id}` : tx``;
+  const [active, failed, [beat]] = await Promise.all([
+    tx<Video[]>`${videos(tx)} where v.status = 'generating' ${scope} order by v.created_at desc`,
+    tx<Video[]>`${videos(tx)} where v.status = 'failed' ${scope} and v.updated_at > now() - interval '7 days' order by v.updated_at desc limit 5`,
     tx<{ last_seen: Date }[]>`select last_seen from generator_health`,
   ]);
-  return { active, recent, failed, counts, lastSeen: beat?.last_seen ?? null };
+  return { brands, brand, active, failed, lastSeen: beat?.last_seen ?? null };
 });
 
 export const recentVideos = (limit: number) =>

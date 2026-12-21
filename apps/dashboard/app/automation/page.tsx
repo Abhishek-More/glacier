@@ -1,14 +1,14 @@
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { Refresh } from '../../components/client';
+import { BrandFilter, Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
 import { automation } from '../../lib/automation';
 import { channelLinks } from '../../lib/channel-mapping';
 import { platform, today } from '../../lib/format';
 import { channels, posts, settle } from '../../lib/postiz';
 import { studioAccess } from '../../lib/studio';
-import { AutomationList, BrandFilter, HoldButton } from './controls';
+import { AutomationList, HoldButton } from './controls';
 
 export default function Page({ searchParams }: PageProps<'/automation'>) {
   return <Suspense fallback={<Shell title="Automation" section="/automation">Loading…</Shell>}>

@@ -33,7 +33,7 @@ async function refreshFailures() {
   });
 }
 
-const automationState = () => read(async tx => {
+const automationState = (brandId?: string) => read(async tx => {
   const [[control], automated, previews, [deliveries], [operations], schedules] = await Promise.all([
     tx<{ paused: boolean }[]>`select paused from publication_control`,
     // Automated videos with Postiz posts inside the cached posts window; the live post state decides which await approval.
@@ -44,7 +44,8 @@ const automationState = () => read(async tx => {
       order by v.scheduled_at`,
     tx<Preview[]>`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title
       from videos v join tips t on t.id = v.tip_id
-      where v.preview_error is not null and v.preview_url is null order by v.updated_at desc limit 5`,
+      where v.preview_error is not null and v.preview_url is null ${brandId ? tx`and t.niche_id = ${brandId}` : tx``}
+      order by v.updated_at desc limit 5`,
     // A delivery still pending after 15 minutes belongs to a request that died mid-submit.
     tx<{ unresolved: number }[]>`select count(*)::int as unresolved from deliveries
       where state = 'unknown' or (state = 'pending' and created_at < now() - interval '15 minutes')`,
@@ -54,6 +55,7 @@ const automationState = () => read(async tx => {
         coalesce(array_agg(c.postiz_integration_id) filter (where c.automated), '{}') as integrations
       from niches n left join channels c on c.niche_id = n.id
       where n.status = 'active' and cardinality(n.publish_times) > 0
+        ${brandId ? tx`and n.id = ${brandId}` : tx``}
       group by n.id, n.brand_name, n.name order by brand`,
   ]);
   return {
@@ -67,11 +69,11 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Everything that needs a person, worst first. Reuses the page's cached Postiz reads; adds one database read and one
  * cached Postiz notifications read. */
 export async function alerts({ db, connected, scheduled }: {
-  db: { active: Video[]; failed: Video[]; lastSeen: Date | null };
+  db: { active: Video[]; failed: Video[]; lastSeen: Date | null; brand?: { id: string } };
   connected: { data: Channel[] } | null;
   scheduled: { data: Post[] } | null;
 }): Promise<Alert[]> {
-  const [state, refreshes] = await Promise.all([settle(automationState()), settle(refreshFailures())]);
+  const [state, refreshes] = await Promise.all([settle(automationState(db.brand?.id)), settle(refreshFailures())]);
   const list: Alert[] = [];
   const add = (tone: Alert['tone'], title: string, detail: string, href: string, action: string) =>
     list.push({ tone, title, detail, href, action });
@@ -85,7 +87,7 @@ export async function alerts({ db, connected, scheduled }: {
   for (const v of state?.previews ?? []) add('warning', `Preview upload failed: ${v.title}`, 'The preview upload to Postiz failed; retry from the video', `/videos/${v.id}`, 'Open video');
 
   for (const p of scheduled?.data.filter(p => p.state === 'ERROR') ?? []) {
-    add('danger', `Post failed on ${p.integration.name}`, `${platform(p.integration.providerIdentifier).name} · due ${ago(p.publishDate)}`, '/publishing', 'Open publishing');
+    add('danger', `Post failed on ${p.integration.name}`, `${platform(p.integration.providerIdentifier).name} · due ${ago(p.publishDate)}`, `/publishing?post=${encodeURIComponent(p.id)}`, 'Review post');
   }
   if (state?.unresolved) add('warning', `${plural(state.unresolved, 'delivery')} unconfirmed`, 'Postiz never confirmed these posts. Check Publishing before retrying so nothing posts twice', '/publishing', 'Open publishing');
   if (state?.stuck) add('warning', `${plural(state.stuck, 'post change')} unconfirmed`, 'An edit, schedule or delete stopped midway. Check the post in Publishing', '/publishing', 'Open publishing');

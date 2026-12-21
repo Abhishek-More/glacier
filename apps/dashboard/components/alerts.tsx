@@ -1,28 +1,31 @@
-import { ChevronRight } from 'lucide-react';
+import { ArrowRight, CircleAlert, CircleCheck } from 'lucide-react';
 import Link from 'next/link';
 import type { Alert } from '../lib/insights';
 import { cn } from '../lib/utils';
-import { Empty } from './bits';
 
-export function Alerts({ items }: { items: Alert[] }) {
-  if (!items.length) return <Empty>Nothing needs attention.</Empty>;
-  return (
-    <ul aria-label="Notifications">
-      {items.map((item, i) => (
-        <li key={i} className="border-b last:border-b-0">
-          <Link href={item.href} className="flex items-start gap-3 px-5 py-3.5 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none">
-            <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', item.tone === 'danger' ? 'bg-destructive' : 'bg-warning')} aria-hidden />
-            <span className="min-w-0 flex-1">
-              <span className="sr-only">{item.tone === 'danger' ? 'Problem: ' : 'Warning: '}</span>
-              <span className="block truncate font-[570]">{item.title}</span>
-              <span className="line-clamp-2 text-muted-foreground">{item.detail}</span>
-              <span className="mt-0.5 flex items-center gap-0.5 text-xs font-medium text-primary">
-                {item.action}<ChevronRight size={13} aria-hidden />
-              </span>
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
+export async function Alerts({ items }: { items: Promise<Alert[]> }) {
+  const [first, ...rest] = await items;
+  if (!first) return <p className="flex items-center gap-2 rounded-2xl border border-success/15 bg-success/5 p-5 font-medium text-success">
+    <CircleCheck size={19} aria-hidden /> Nothing needs attention
+  </p>;
+  return <section aria-label="Notifications" className="order-first space-y-3">
+    <Notice item={first} />
+    {rest.length > 0 && <details>
+      <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">
+        {rest.length} more {rest.length === 1 ? 'notification' : 'notifications'}
+      </summary>
+      {rest.map((item, i) => <Notice key={i} item={item} />)}
+    </details>}
+  </section>;
+}
+
+function Notice({ item }: { item: Alert }) {
+  return <Link href={item.href} className={cn('group flex flex-col gap-2 rounded-2xl border p-5 not-first:mt-3',
+    item.tone === 'danger' ? 'border-destructive/15 bg-[#FFF7F6] text-destructive' : 'border-warning/20 bg-warning/5 text-warning')}>
+    <h3 className="flex items-start gap-2 text-[17px] font-semibold tracking-tight wrap-anywhere">
+      <CircleAlert className="mt-px shrink-0" size={19} aria-hidden />{item.title}
+    </h3>
+    <p className="text-[15px] leading-snug wrap-anywhere text-foreground/80">{item.detail}</p>
+    <span className="inline-flex items-center gap-1.5 font-medium group-hover:underline">{item.action}<ArrowRight size={16} /></span>
+  </Link>;
 }
