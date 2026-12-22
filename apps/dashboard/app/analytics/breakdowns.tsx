@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Clapperboard, Search, TrendingUp,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Clapperboard, Info, Search,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -9,7 +9,6 @@ import { useState, type ReactNode } from 'react';
 import { Empty } from '../../components/bits';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../components/ui/collapsible';
 import { Input } from '../../components/ui/input';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
@@ -18,36 +17,8 @@ import { compact, platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import type { Account, Brand, Report, VideoRow } from './model';
 
-import type { YouTubeDay } from '../../lib/native-analytics';
-
-export function Daily({ name, history }: { name: string; history: YouTubeDay[] }) {
-  // The panel unmounts while closed, so the table only renders once opened.
-  return <Collapsible className="border-t">
-    <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2 px-5 py-4 text-left font-medium hover:bg-muted/50">
-      <ChevronRight size={16} className="shrink-0 transition-transform group-data-panel-open:rotate-90" aria-hidden />
-      <span>{name} · YouTube Analytics <span className="text-muted-foreground">· {history.length} reported days</span></span>
-    </CollapsibleTrigger>
-    <CollapsibleContent className="max-h-96 overflow-auto">
-      <Table>
-        <TableHeader><TableRow>
-          <TableHead className="pl-5">Day (PT)</TableHead>
-          {['Views', 'Engaged (Shorts)', 'Watch min', 'Avg sec', 'Likes', 'Comments', 'Shares', 'Subs gained', 'Subs lost'].map(label =>
-            <TableHead key={label} className="text-right last:pr-5">{label}</TableHead>)}
-        </TableRow></TableHeader>
-        <TableBody>{history.toReversed().map(d => <TableRow key={d.date}>
-          <TableCell className="pl-5">{d.date}</TableCell>
-          {[d.views, d.shorts, d.minutes, d.seconds, d.likes, d.comments, d.shares, d.followers, d.lost].map((n, i) =>
-            <TableCell key={i} className="text-right tabular-nums last:pr-5">{n.toLocaleString('en-US')}</TableCell>)}
-        </TableRow>)}</TableBody>
-      </Table>
-    </CollapsibleContent>
-  </Collapsible>;
-}
-
-const TABS = ['Channels', 'Brands', 'Breakouts', 'Platforms', 'Posts', 'Best time to publish'];
+const TABS = ['Channels', 'Brands', 'Posts'];
 const PAGE = 5;
-const LIFTS = [2, 3, 5, 10];
-const MIX: Record<string, string> = { youtube: '#2856D9', instagram: '#C9477E', facebook: '#749BDB' };
 const MOMENTUM = { Accelerating: 'text-success', Stagnant: 'text-muted-foreground', Declining: 'text-destructive' };
 const SORTS = {
   views: 'Views', posts: 'Posts', change: 'Change',
@@ -61,10 +32,8 @@ const NUM = 'text-right tabular-nums';
 const HEAD = 'bg-sidebar hover:bg-sidebar [&_th]:h-9 [&_th]:text-xs [&_th]:font-[490] [&_th]:text-muted-foreground [&_th:first-child]:pl-5 [&_th:last-child]:pr-5';
 const ROW = 'relative [&_td]:py-2.5 [&_td:first-child]:pl-5 [&_td:last-child]:pr-5';
 
-const mix = (identifier: string) => MIX[platform(identifier).key] ?? platform(identifier).color;
 const int = (n: number | null) => (n == null ? '–' : Math.round(n).toLocaleString('en-US'));
 const pct = (n: number | null) => (n == null ? '–' : `${Math.abs(n) < 0.05 ? '0.0' : n.toFixed(1)}%`);
-const fixed = (n: number | null) => (n == null ? '–' : n.toFixed(1));
 const signed = (n: number | null, text: string) => (n != null && n >= 0.05 ? `+${text}` : text);
 const tone = (n: number | null) => (n != null && Math.abs(n) >= 0.05 ? (n > 0 ? 'text-success' : 'text-destructive') : '');
 const day = (date: string) => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -101,27 +70,24 @@ function usePage(total: number, sig = '') {
   return [page, (page: number) => set({ sig, page })] as const;
 }
 
-export function Breakdowns({ report, platformsPanel, timingPanel }: { report: Report; platformsPanel: ReactNode; timingPanel: ReactNode }) {
+export function Breakdowns({ report }: { report: Report }) {
   const params = useSearchParams();
-  const [tab, setTab] = useState(0);
-  const [lift, setLift] = useState(3);
+  const [tab, setTab] = useState(1);
   const [q, setQ] = useState('');
   const [all, setAll] = useState(false);
   const sort = useSort<Key>('views');
 
-  const focus = (channel: string) => {
+  const focus = (channels: string[]) => {
     const next = new URLSearchParams(params);
-    next.set('channel', channel);
+    next.delete('channel');
+    for (const id of channels) next.append('channel', id);
     return `?${next}`;
   };
   const needle = q.trim().toLowerCase();
   const rows = sort.sort(needle
     ? report.accounts.filter(a => [a.name, a.profile, a.brand ?? '', platform(a.identifier).name].some(s => s.toLowerCase().includes(needle)))
     : report.accounts);
-  const breakouts = report.videos.filter(v => v.lift != null && v.lift >= lift);
   const accounts = new Map(report.accounts.map(a => [a.id, a]));
-  const nets = [...new Map(report.brands.flatMap(b => b.parts).map(p => [platform(p.identifier).key, p.identifier])).values()];
-  const counts = [report.accounts.length, null, breakouts.length];
 
   const search = (className: string) => (
     <div className={cn('relative', className)}>
@@ -137,35 +103,31 @@ export function Breakdowns({ report, platformsPanel, timingPanel }: { report: Re
         {Object.entries(SORTS).map(([k, label]) => <NativeSelectOption key={k} value={k}>{label}</NativeSelectOption>)}
       </NativeSelect>}
     </>,
-    <Legend key="legend" ids={nets} className="hidden @2xl:flex" />,
-    <NativeSelect key="lift" aria-label="Breakout threshold" value={lift} onChange={e => setLift(+e.target.value)} className="hidden @2xl:block">
-      {LIFTS.map(n => <NativeSelectOption key={n} value={n}>{n}× channel average</NativeSelectOption>)}
-    </NativeSelect>,
+    <span key="period" className="hidden items-center gap-1.5 text-[13px] text-muted-foreground @2xl:flex">
+      <Info size={15} />Growth vs. previous {report.days} days
+    </span>,
   ];
   const panels = [
     <Channels key="channels" rows={rows} count={report.accounts.length} total={report.total.views} days={report.days} sort={sort}
-      search={search('w-full')} query={needle} all={all} setAll={setAll} focus={focus} />,
-    <Brands key="brands" brands={report.brands} total={report.total.views} nets={nets} />,
-    <Breakouts key="breakouts" videos={breakouts} accounts={accounts} lift={lift} setLift={setLift} days={report.days} />,
-    platformsPanel,
+      search={search('w-full')} query={needle} all={all} setAll={setAll} focus={id => focus([id])} />,
+    <Brands key="brands" brands={report.brands} focus={focus} />,
     <Posts key="posts" videos={report.videos} accounts={accounts} days={report.days} />,
-    timingPanel,
   ];
 
   return (
     <Tabs value={tab} onValueChange={setTab} aria-label="Performance breakdown" render={<section />}
-      className="@container min-w-0 gap-0 overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+      className="@container min-w-0 gap-0 overflow-hidden border-b">
       <div className="flex items-center justify-between gap-3 border-b pr-4 @2xl:pr-5">
         {/* Full-height tabs so the active underline sits on the divider, as in the Paper design. */}
-        <TabsList variant="line" aria-label="Breakdown" className="h-[51px] min-w-0 justify-start gap-4 overflow-x-auto px-4 py-0 [scrollbar-width:none] @2xl:h-[54px] @2xl:gap-6 @2xl:px-5">
+        <TabsList variant="line" aria-label="Breakdown" className="h-[51px] min-w-0 justify-start gap-4 overflow-x-auto p-0 [scrollbar-width:none] @2xl:h-[54px] @2xl:gap-6">
           {TABS.map((t, i) => (
             <TabsTrigger key={t} value={i}
               className="h-full flex-none rounded-none border-0 border-b-2 border-transparent px-0 pt-0.5 pb-0 font-[490] tracking-[-0.01em] text-muted-foreground after:hidden hover:text-foreground data-active:hover:text-primary focus-visible:border-transparent focus-visible:bg-muted focus-visible:ring-0 focus-visible:outline-none data-active:border-primary data-active:focus-visible:border-primary data-active:font-[610] data-active:text-primary">
               {t}
-              {counts[i] != null && (
+              {i === 0 && (
                 <span className={cn('rounded-[5px] px-[5px] text-xs leading-[19px] font-semibold tabular-nums',
-                  i === tab ? 'bg-primary/10 text-primary' : i === 2 ? 'bg-warning/10 text-warning' : 'bg-muted text-muted-foreground')}>
-                  {counts[i]}
+                  i === tab ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground')}>
+                  {report.accounts.length}
                 </span>
               )}
             </TabsTrigger>
@@ -205,7 +167,7 @@ function Channels({ rows, count, total, days, sort, search, query, all, setAll, 
                 {sort.th('change', 'Change')}
                 {sort.th('engagement', 'Engagement', LG)}
                 {sort.th('followers', 'New followers', XL)}
-                <TableHead className="w-6"><span className="sr-only">Show in chart</span></TableHead>
+                <TableHead className="w-6"><span className="sr-only">Filter by channel</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -289,152 +251,52 @@ function Channels({ rows, count, total, days, sort, search, query, all, setAll, 
   );
 }
 
-function Brands({ brands, total, nets }: { brands: Brand[]; total: number | null; nets: string[] }) {
+function Brands({ brands, focus }: { brands: Brand[]; focus: (ids: string[]) => string }) {
   const sort = useSort<Key>('views');
-  if (!brands.length) return <Empty>No brands have channels on the selected platforms.</Empty>;
-  const rows = sort.sort(brands);
-  return (
-    <>
-      <div className="hidden @2xl:block">
-        <Table>
-          <TableHeader>
-            <TableRow className={HEAD}>
-              <TableHead>Brand</TableHead>
-              <TableHead>Views by platform</TableHead>
-              {sort.th('posts', 'Posts', XL)}
-              {sort.th('views', 'Views')}
-              {sort.th('engagement', 'Engagement', XL)}
-              {sort.th('followers', 'New followers', LG)}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map(b => (
-              <TableRow key={b.id} className={cn(ROW, '[&_td]:py-4')}>
-                <TableCell className="max-w-48 min-w-28">
-                  <p className="truncate font-semibold" title={b.name}>{b.name}</p>
-                  <p className="text-xs text-muted-foreground">{b.channels} {b.channels === 1 ? 'channel' : 'channels'}</p>
-                </TableCell>
-                <TableCell className="w-full min-w-44">
-                  <Mix parts={b.parts} />
-                  <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
-                    {b.parts.map(p => (
-                      <span key={p.identifier} className="flex items-center gap-1">
-                        <PlatformIcon identifier={p.identifier} size={13} />{compact(p.views)}
-                      </span>
-                    ))}
-                  </div>
-                </TableCell>
-                <TableCell className={cn(NUM, XL)}>{int(b.posts)}</TableCell>
-                <TableCell className={NUM}>
-                  <div className="font-[610]">{compact(b.views)}</div>
-                  <div className="text-xs text-muted-foreground">{share(b.views, total)}</div>
-                </TableCell>
-                <TableCell className={cn(NUM, XL)}>{pct(b.engagement)}</TableCell>
-                <TableCell className={cn(NUM, LG)}>{signed(b.followers, int(b.followers))}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        <Note><p>Each brand combines its channels across the selected platforms. Engagement is weighted by views.</p></Note>
-      </div>
-      <div className="@2xl:hidden">
-        <ul className="divide-y px-4">
-          {rows.map(b => (
-            <li key={b.id} className="py-3">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate font-semibold">{b.name}</span>
-                <span className="shrink-0 font-semibold tabular-nums">{compact(b.views)} views</span>
+  if (!brands.length) return <Empty>No channels in this report.</Empty>;
+  return <Table>
+    <TableHeader>
+      <TableRow className={HEAD}>
+        <TableHead>Brand</TableHead>
+        {sort.th('posts', 'Posts', LG)}
+        {sort.th('views', 'Views')}
+        {sort.th('change', 'Change', 'hidden @lg:table-cell')}
+        {sort.th('engagement', 'Engagement', LG)}
+        {sort.th('followers', 'New followers', XL)}
+        <TableHead className={cn(NUM, XL)}>Views / post</TableHead>
+        <TableHead className="hidden text-right @2xl:table-cell">Daily views</TableHead>
+        <TableHead className="w-6"><span className="sr-only">Filter by brand</span></TableHead>
+      </TableRow>
+    </TableHeader>
+    <TableBody>
+      {sort.sort(brands).map(b => (
+        <TableRow key={b.id} className={cn(ROW, '[&_td]:py-4')}>
+          <TableCell className="w-full max-w-0">
+            <div className="flex items-center gap-3">
+              <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl font-semibold text-white @2xl:size-10"
+                style={{ background: b.color }}>{b.name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span>
+              <div className="min-w-0">
+                <Link href={focus(b.channelIds)} title={b.name} aria-label={`Filter by ${b.name}`}
+                  className="block truncate font-semibold after:absolute after:inset-0 @2xl:text-base">{b.name}</Link>
+                <p className="text-[13px] text-muted-foreground">{b.channelIds.length} {b.channelIds.length === 1 ? 'channel' : 'channels'}</p>
               </div>
-              <Mix parts={b.parts} className="mt-2" />
-            </li>
-          ))}
-        </ul>
-        <Legend ids={nets} className="border-t px-4 py-3" />
-      </div>
-    </>
-  );
-}
-
-function Breakouts({ videos, accounts, lift, setLift, days }: {
-  videos: VideoRow[]; accounts: Map<string, Account>; lift: number; setLift: (n: number) => void; days: number;
-}) {
-  const sort = useSort<'views' | 'lift' | 'followers'>('lift');
-  const rows = sort.sort(videos);
-  const note = (
-    <Note>
-      <p className="hidden @2xl:block">Breakouts have at least {lift}× the channel average during the selected period.</p>
-      <div className="flex items-center gap-1.5 @2xl:hidden">
-        At least
-        <NativeSelect size="sm" aria-label="Breakout threshold" value={lift} onChange={e => setLift(+e.target.value)}>
-          {LIFTS.map(n => <NativeSelectOption key={n} value={n}>{n}×</NativeSelectOption>)}
-        </NativeSelect>
-        the channel average
-      </div>
-    </Note>
-  );
-  if (!rows.length) return <><Empty>No posts reached {lift}× their channel average in the last {days} days.</Empty>{note}</>;
-  return (
-    <>
-      <div className="hidden @2xl:block">
-        <Table>
-          <TableHeader>
-            <TableRow className={HEAD}>
-              <TableHead>Video</TableHead>
-              <TableHead className={XL}>Channel</TableHead>
-              <TableHead className={cn(XL, 'text-right')}>Published</TableHead>
-              {sort.th('views', 'Views')}
-              {sort.th('lift', 'Lift')}
-              {sort.th('followers', 'New followers', LG)}
-              <TableHead className="w-6"><span className="sr-only">Open</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map(v => {
-              const a = accounts.get(v.channelId);
-              return (
-                <TableRow key={v.id} className={ROW}>
-                  <TableCell className="w-full max-w-0">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <Thumb preview={v.preview} />
-                      <div className="min-w-0">
-                        <Title video={v} />
-                        <p className="truncate text-xs text-muted-foreground @5xl:hidden">{a?.name ?? 'Unknown channel'} · {day(v.date)}</p>
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell className={cn(XL, 'max-w-44')}>{a ? <Identity name={a.name} identifier={a.identifier} /> : '–'}</TableCell>
-                  <TableCell className={cn(NUM, XL)}>{day(v.date)}</TableCell>
-                  <TableCell className={cn(NUM, 'font-semibold')}>{int(v.views)}</TableCell>
-                  <TableCell className="text-right"><Lift n={v.lift} /></TableCell>
-                  <TableCell className={cn(NUM, LG)}>{signed(v.followers, int(v.followers))}</TableCell>
-                  <TableCell>{v.href && <ChevronRight size={16} className="text-muted-foreground" aria-hidden />}</TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
-      <ul className="divide-y px-4 @2xl:hidden">
-        {rows.map(v => {
-          const a = accounts.get(v.channelId);
-          return (
-            <li key={v.id} className="relative flex items-center gap-3 py-3">
-              <Thumb preview={v.preview} />
-              <div className="min-w-0 flex-1">
-                <Title video={v} />
-                <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                  {a && <PlatformIcon identifier={a.identifier} size={14} />}
-                  <span className="truncate">{a?.name ?? 'Unknown channel'} · {int(v.views)} views</span>
-                </p>
-              </div>
-              <Lift n={v.lift} />
-            </li>
-          );
-        })}
-      </ul>
-      {note}
-    </>
-  );
+            </div>
+          </TableCell>
+          <TableCell className={cn(NUM, LG)}>{int(b.posts)}</TableCell>
+          <TableCell className={cn(NUM, 'font-semibold @2xl:text-lg')} title={int(b.views)}>
+            {compact(b.views)}
+            {b.change != null && <div className={cn('text-xs font-medium @lg:hidden', tone(b.change))}>{signed(b.change, pct(b.change))}</div>}
+          </TableCell>
+          <TableCell className={cn(NUM, 'hidden font-medium @lg:table-cell', tone(b.change))}>{signed(b.change, pct(b.change))}</TableCell>
+          <TableCell className={cn(NUM, LG)}>{pct(b.engagement)}</TableCell>
+          <TableCell className={cn(NUM, XL)}>{signed(b.followers, int(b.followers))}</TableCell>
+          <TableCell className={cn(NUM, XL)}>{int(b.posts && b.views != null ? b.views / b.posts : null)}</TableCell>
+          <TableCell className="hidden @2xl:table-cell"><Spark account={b} className="ml-auto" /></TableCell>
+          <TableCell><ChevronRight size={16} className="text-muted-foreground" aria-hidden /></TableCell>
+        </TableRow>
+      ))}
+    </TableBody>
+  </Table>;
 }
 
 function Posts({ videos, accounts, days }: { videos: VideoRow[]; accounts: Map<string, Account>; days: number }) {
@@ -518,7 +380,7 @@ function Identity({ name, identifier, href, sub, className }: { name: string; id
       <PlatformIcon identifier={identifier} size={20} />
       <div className="min-w-0">
         {href
-          ? <Link href={href} aria-label={`${name} (${net}), show in chart`} title={name} className="block truncate font-medium after:absolute after:inset-0">{name}</Link>
+          ? <Link href={href} aria-label={`Filter by ${name} (${net})`} title={name} className="block truncate font-medium after:absolute after:inset-0">{name}</Link>
           : <p className="truncate font-medium" title={name}>{name}</p>}
         <p className="truncate text-xs text-muted-foreground">{sub ?? net}</p>
       </div>
@@ -545,52 +407,27 @@ function Thumb({ preview }: { preview: string | null }) {
   </span>;
 }
 
-const Lift = ({ n }: { n: number | null }) => (
-  <span className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-warning/10 px-2 text-[13px] font-semibold text-warning tabular-nums">
-    <TrendingUp size={14} aria-hidden />{fixed(n)}×
-  </span>
-);
-
-/** Last 14 days of views, matching the momentum window; gaps break the line. */
-function Spark({ account, className }: { account: Account; className?: string }) {
-  const values = account.daily.slice(-14).map(d => d.views);
+function Spark({ account, className }: { account: Account | Brand; className?: string }) {
+  const brand = 'color' in account;
+  const values = (brand ? account.daily : account.daily.slice(-14)).map(d => d.views);
   const nums = values.filter(v => v != null);
-  if (nums.length < 2) return <span className={cn('inline-block w-13 text-center text-muted-foreground', className)} aria-hidden>–</span>;
+  if (!nums.length) return <span className={cn('block text-right text-muted-foreground', className)}>–</span>;
+  const width = brand ? 132 : 52, height = brand ? 38 : 22;
   const min = Math.min(...nums), max = Math.max(...nums);
-  let d = '', pen = 'M';
+  const color = brand ? account.color : 'currentColor';
+  let path = '';
   values.forEach((v, i) => {
-    if (v == null) { pen = 'M'; return; }
-    d += `${pen}${(1 + (50 * i) / (values.length - 1)).toFixed(1)} ${(max === min ? 11 : 19 - (16 * (v - min)) / (max - min)).toFixed(1)}`;
-    pen = 'L';
+    if (v == null) return;
+    const x = 1 + (width - 2) * i / (values.length - 1);
+    const y = min === max ? height / 2 : height - 3 - (height - 6) * (v - min) / (max - min);
+    path += `${values[i - 1] == null ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
+    if (values[i - 1] == null && values[i + 1] == null) path += 'h0.1';
   });
-  return (
-    <svg width="52" height="22" viewBox="0 0 52 22" role="img"
-      aria-label={`Daily views, last 14 days: ${values.map(v => v ?? 'unreported').join(', ')}`}
-      className={cn('shrink-0', account.momentum ? MOMENTUM[account.momentum] : 'text-primary', className)}>
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function Mix({ parts, className }: { parts: Brand['parts']; className?: string }) {
-  return (
-    <div role="img" aria-label={parts.map(p => `${platform(p.identifier).name} ${compact(p.views)} views`).join(', ')}
-      className={cn('flex h-2 gap-0.5 overflow-hidden rounded-full bg-muted', className)}>
-      {parts.map(p => !!p.views && p.views > 0 && <span key={p.identifier} style={{ flexGrow: p.views, background: mix(p.identifier) }} />)}
-    </div>
-  );
-}
-
-function Legend({ ids, className }: { ids: string[]; className?: string }) {
-  return (
-    <ul className={cn('flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground', className)}>
-      {ids.map(id => (
-        <li key={id} className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-[3px]" style={{ background: mix(id) }} aria-hidden />{platform(id).name}
-        </li>
-      ))}
-    </ul>
-  );
+  return <svg width={width} height={height} role="img"
+    aria-label={`Daily views, last ${values.length} days: ${values.map(v => v ?? 'unreported').join(', ')}`}
+    className={cn('shrink-0', !brand && (account.momentum ? MOMENTUM[account.momentum] : 'text-primary'), className)}>
+    <path d={path} fill="none" stroke={color} strokeWidth={brand ? 2 : 1.7} strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
 }
 
 function Note({ children }: { children: ReactNode }) {

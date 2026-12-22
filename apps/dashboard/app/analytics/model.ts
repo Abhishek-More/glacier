@@ -11,12 +11,12 @@ export type Account = Summary & {
   daily: (Values & { date: string })[];
 };
 export type Brand = Summary & {
-  id: string; name: string; channels: number; parts: { identifier: string; views: number | null }[];
+  id: string; name: string; color: string; channelIds: string[]; daily: Values[];
 };
 export type VideoRow = {
   id: string; channelId: string; title: string; href: string | null; preview: string | null; date: string;
   views: number | null; likes: number | null; comments: number | null; followers: number | null;
-  lift: number | null; checked: string | null;
+  checked: string | null;
 };
 export type Report = {
   days: number; accounts: Account[]; brands: Brand[]; videos: VideoRow[];
