@@ -11,7 +11,7 @@ import { platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import type { Account } from './model';
 
-type Option = Pick<Account, 'id' | 'name' | 'identifier' | 'profile' | 'brand'>;
+type Option = Pick<Account, 'id' | 'name' | 'identifier' | 'profile'>;
 type Props = { accounts: Option[]; value: string[]; onApply: (ids: string[]) => void };
 
 const handle = (a: Option) => (a.profile ? `@${a.profile.replace(/^@/, '')}` : a.name);
@@ -21,14 +21,14 @@ export function Picker({ accounts, value, onApply }: Props) {
   const [open, setOpen] = useState(false);
   const one = value.length === 1 ? accounts.find(a => a.id === value[0]) : null;
   return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger disabled={!accounts.length} render={<Button variant="outline" className="h-11 min-w-0 @3xl:h-9 pointer-coarse:h-11" />}>
+    <PopoverTrigger disabled={!accounts.length} render={<Button variant="outline" className="min-w-0" />}>
       <span className="sr-only">Channels: </span>
       {one && <PlatformIcon identifier={one.identifier} size={18} />}
-      <span className="min-w-0 max-w-40 truncate">{one ? one.name : value.length ? `${value.length} channels` : 'All channels'}</span>
+      <span className="max-w-[124px] truncate md:max-w-[165px]">{one ? handle(one) : value.length ? `${value.length} channels` : 'All channels'}</span>
       <ChevronDown className={cn('text-muted-foreground', open && 'rotate-180')} />
     </PopoverTrigger>
     {/* The popup unmounts on close, so each open starts from the applied selection. */}
-    <PopoverContent align="end" aria-label="Choose channels" className="max-h-[70dvh] w-[min(450px,calc(100vw-2.5rem))] gap-0 overflow-y-auto p-2 [&_button]:min-h-11 [&_input]:h-11">
+    <PopoverContent align="end" aria-label="Choose channels" className="max-h-[70dvh] w-[min(450px,calc(100vw-2.5rem))] gap-0 overflow-y-auto p-2">
       <Menu accounts={accounts} value={value} onApply={ids => { onApply(ids); setOpen(false); }} />
     </PopoverContent>
   </Popover>;
@@ -41,7 +41,7 @@ function Menu({ accounts, value, onApply }: Props) {
   const term = query.trim().toLowerCase();
   const matches = accounts.filter(a => {
     const { name } = platform(a.identifier);
-    return !term || `${name} ${a.name} ${handle(a)} ${a.brand ?? ''}`.toLowerCase().includes(term);
+    return !term || `${name} ${a.name} ${handle(a)}`.toLowerCase().includes(term);
   });
   const start = Math.min(page, Math.max(0, Math.ceil(matches.length / SIZE) - 1)) * SIZE;
   return <>
@@ -61,20 +61,18 @@ function Menu({ accounts, value, onApply }: Props) {
       const checked = ids.includes(a.id);
       return <label key={a.id} className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 hover:bg-muted', checked && 'bg-primary/5 hover:bg-primary/10')}>
         <PlatformIcon identifier={a.identifier} size={20} />
-        <span className="min-w-0 flex-1 py-1.5">
-          <span className="block truncate font-medium">{a.name} · {platform(a.identifier).name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{[a.brand !== a.name && a.brand, a.profile && handle(a)].filter(Boolean).join(' · ')}</span>
-        </span>
-        <Checkbox className="border-muted-foreground" checked={checked}
+        <span className="sr-only shrink-0 font-[550] sm:not-sr-only sm:w-28">{platform(a.identifier).name}</span>
+        <span className="min-w-0 flex-1 truncate" title={`${a.name} · ${handle(a)}`}>{handle(a)}</span>
+        <Checkbox checked={checked}
           onCheckedChange={() => setIds(checked ? ids.filter(id => id !== a.id) : [...ids, a.id])} />
       </label>;
     })}
-    {matches.length > SIZE && <div className="mt-1 flex min-h-12 items-center gap-2 border-t px-3 pt-1">
+    <div className="mt-1 flex min-h-12 items-center gap-2 border-t px-3 pt-1">
       <span className="mr-auto text-muted-foreground" aria-live="polite">
-        {start + 1}–{Math.min(start + SIZE, matches.length)} of {matches.length}
+        {matches.length ? `${start + 1}–${Math.min(start + SIZE, matches.length)} of ${matches.length}` : '0 channels'}
       </span>
-      <Button variant="outline" size="icon-lg" aria-label="Previous channels" disabled={!start} onClick={() => setPage(start / SIZE - 1)}><ChevronLeft /></Button>
-      <Button variant="outline" size="icon-lg" aria-label="Next channels" disabled={start + SIZE >= matches.length} onClick={() => setPage(start / SIZE + 1)}><ChevronRight /></Button>
-    </div>}
+      <Button variant="outline" size="icon-sm" aria-label="Previous channels" disabled={!start} onClick={() => setPage(start / SIZE - 1)}><ChevronLeft /></Button>
+      <Button variant="outline" size="icon-sm" aria-label="Next channels" disabled={start + SIZE >= matches.length} onClick={() => setPage(start / SIZE + 1)}><ChevronRight /></Button>
+    </div>
   </>;
 }
