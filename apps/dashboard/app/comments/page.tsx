@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, CircleAlert, Film, Layers, Search, SlidersHorizontal } from 'lucide-react';
+import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Access } from '../../components/access';
@@ -41,6 +42,7 @@ const row = 'flex min-w-0 border-b border-l-[3px] border-l-transparent pr-5 pl-[
 const link = 'inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline';
 
 async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchParams'>) {
+  await io(); // The database and sign-in settings are only available at request time.
   if (await studioAccess() !== 'open') return <div className="p-5"><SidebarTrigger /><Access /><Empty>Sign in to see comments.</Empty></div>;
   const [raw, brandList, control, list, live] = await Promise.all([searchParams, brands(), commentControl(), accounts(),
     process.env.POSTIZ_URL && process.env.POSTIZ_API_KEY ? settle(channels()) : null]);
