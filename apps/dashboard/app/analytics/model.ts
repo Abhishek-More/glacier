@@ -1,3 +1,4 @@
+export const COLORS = ['#5853DD', '#BD3674', '#087F76', '#AC6008', '#287AC2', '#A552AD'];
 export type Measure = 'views' | 'engagement' | 'followers' | 'likes' | 'comments';
 export type Values = Record<Measure, number | null>;
 export type Summary = Values & {
@@ -14,13 +15,22 @@ export type Brand = Summary & {
   id: string; name: string; color: string; channelIds: string[]; daily: Values[];
 };
 export type VideoRow = {
-  id: string; channelId: string; title: string; href: string | null; preview: string | null; date: string;
+  id: string; channelId: string; title: string;
+  /** Generated Glacier video id, shared by cross-posts of the same video. */
+  videoId: string | null;
+  /** https release URL on the platform, never an internal link. */
+  href: string | null;
+  poster: string | null;
+  /** Actual publish time (ISO) when a native counter has it, else Postiz's publish date. */
+  date: string;
   views: number | null; likes: number | null; comments: number | null; followers: number | null;
   checked: string | null;
 };
 export type Report = {
   days: number; accounts: Account[]; brands: Brand[]; videos: VideoRow[];
   total: Summary; previous: Values; coverage: string | null;
+  /** IANA zone of the report's calendar days and post dates. */
+  timeZone: string; postsAvailable: boolean; missingChannelIds: string[];
 };
 
 export function percentChange(value: number | null, prior: number | null) {

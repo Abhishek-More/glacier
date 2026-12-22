@@ -13,7 +13,15 @@ async function Analytics({ searchParams }: Pick<PageProps<'/analytics'>, 'search
   const query = await searchParams;
   const days = query.days === '7' || query.days === '14' ? Number(query.days) : 30;
   const selected = typeof query.channel === 'string' ? [query.channel] : query.channel ?? [];
-  const data = await loadReport(days, typeof query.platform === 'string' ? query.platform : '', selected);
+  let timeZone = 'America/New_York';
+  if (typeof query.tz === 'string') {
+    try {
+      timeZone = new Intl.DateTimeFormat('en-US', { timeZone: query.tz }).resolvedOptions().timeZone;
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+  }
+  const data = await loadReport(days, typeof query.platform === 'string' ? query.platform : '', selected, timeZone);
   if (!data) return <Unavailable />;
   return <>
     <Refresh active={false} />
