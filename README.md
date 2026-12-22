@@ -6,6 +6,14 @@ Glacier makes short educational videos and posts them to YouTube Shorts, Instagr
 
 [![The Glacier dashboard: today's publishing schedule, active pipelines and 30-day views](docs/dashboard.png)](https://dashboard.glaciersocials.com)
 
+## Videos it made
+
+| Crux Lab | Crux Lab | Paddle IQ | Paddle IQ |
+|:---:|:---:|:---:|:---:|
+| [![A climber jumps for a hold and drifts away from the wall](docs/dyno-launch-direction.gif)](https://dashboard.glaciersocials.com/videos/b341be60-5a72-4b61-8080-897e52d1726f) | [![A climber hangs upside down from both feet](docs/bat-hang-mechanics.gif)](https://dashboard.glaciersocials.com/videos/6d09f6d4-053a-4999-864d-bdaf9a6556a3) | [![A pickleball player hits the ball around the net post](docs/around-the-post.gif)](https://dashboard.glaciersocials.com/videos/8f1a0668-0ef4-45cf-886d-b0809c066d98) | [![A pickleball player grabs his partner's shirt to stay out of the kitchen](docs/partner-kitchen-fault.gif)](https://dashboard.glaciersocials.com/videos/29e2d91e-11e0-4251-8816-17f5ec372059) |
+
+Click one to watch it with sound. Some of the narration swears.
+
 ## Run your own
 
 You need [Docker](https://docs.docker.com/get-docker/) and a machine with about 8 GB of memory.
