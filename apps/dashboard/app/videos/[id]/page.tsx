@@ -57,7 +57,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         </Link>
         {access === 'open' && (
           <Button variant="outline" size="lg" nativeButton={false} render={<Link href={`/comments?view=banks&edit=${v.id}`} />}>
-            <MessageSquareText aria-hidden />Reply bank
+            <MessageSquareText aria-hidden />Saved replies
           </Button>
         )}
         {publishable && (

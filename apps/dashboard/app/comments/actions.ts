@@ -110,7 +110,7 @@ export async function saveBank(form: FormData): Promise<Result> {
       if (!isId(id) || typeof version !== 'string') return { ok: false, text: 'Reload the page and try again.' };
       const { count } = await sql`update comment_templates set first_comment = ${first_comment}, replies = ${sql.json(replies)},
         approved_at = null, updated_at = now() where id = ${id} and xmin::text = ${version}`;
-      if (!count) return { ok: false, text: 'This bank changed since you opened it. Reload and review it again.' };
+      if (!count) return { ok: false, text: 'This set changed since you opened it. Reload and review it again.' };
       return { ok: true, text: 'Saved as a draft. Review it, then approve.' };
     }
     const video = form.get('video');
@@ -123,7 +123,7 @@ export async function saveBank(form: FormData): Promise<Result> {
       : isId(brand) ? await sql`insert into comment_templates (niche_id, first_comment, replies)
           select id, ${first_comment}, ${sql.json(replies)} from niches where id = ${brand}
           on conflict do nothing returning id` : [];
-    if (!created) return { ok: false, text: 'A bank was created meanwhile, or this video or brand no longer exists. Reload to review it.' };
+    if (!created) return { ok: false, text: 'A set was created in the meantime, or this video or brand no longer exists. Reload to review it.' };
     return { ok: true, text: 'Saved as a draft. Review it, then approve.' };
   });
 }
@@ -137,14 +137,14 @@ export async function approveBank(_: Result, form: FormData): Promise<Result> {
     return writeDb().begin(async tx => {
       const [bank] = await tx<{ first_comment: string; replies: unknown }[]>`
         select first_comment, replies from comment_templates where id = ${id} and xmin::text = ${version} for update`;
-      if (!bank) return { ok: false, text: 'This bank changed since you opened it. Reload and review it again.' };
+      if (!bank) return { ok: false, text: 'This set changed since you opened it. Reload and review it again.' };
       const checked = BankContent.safeParse(bank);
-      if (!checked.success) return { ok: false, text: `Fix this bank before approving: ${checked.error.issues[0].message}` };
+      if (!checked.success) return { ok: false, text: `Fix this set before approving: ${checked.error.issues[0].message}` };
       if (!checked.data.first_comment && !checked.data.replies.length) return { ok: false, text: 'Add a first comment or a reply before approving.' };
       // Approval binds the saved text as-is, so it must already be in the trimmed form the checks ran on.
       const fields = (replies: Reply[]) => JSON.stringify(replies.map(r => [r.intent, r.description, r.keyword, r.text]));
       if (checked.data.first_comment !== bank.first_comment || fields(checked.data.replies) !== fields(bank.replies as Reply[])) {
-        return { ok: false, text: 'Save this bank once (it trims extra spaces), then approve it.' };
+        return { ok: false, text: 'Save this set once (it trims extra spaces), then approve it.' };
       }
       await tx`update comment_templates set approved_at = now() where id = ${id}`;
       return { ok: true, text: 'Approved. Only this saved version is used.' };
@@ -155,9 +155,11 @@ export async function approveBank(_: Result, form: FormData): Promise<Result> {
 export async function revokeBank(_: Result, form: FormData): Promise<Result> {
   return guarded(async () => {
     const id = form.get('id');
-    if (!isId(id)) return { ok: false, text: 'Reload the page and try again.' };
-    await writeDb()`update comment_templates set approved_at = null where id = ${id}`;
-    return { ok: true, text: 'Approval revoked. Nothing from this bank is sent until it is approved again.' };
+    const version = form.get('version');
+    if (!isId(id) || typeof version !== 'string') return { ok: false, text: 'Reload the page and try again.' };
+    const { count } = await writeDb()`update comment_templates set approved_at = null where id = ${id} and xmin::text = ${version}`;
+    if (!count) return { ok: false, text: 'This set changed. Reload and review it again.' };
+    return { ok: true, text: 'Approval revoked. Nothing from this set is sent until it is approved again.' };
   });
 }
 

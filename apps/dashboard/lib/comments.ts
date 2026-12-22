@@ -10,10 +10,9 @@ export type Mode = 'off' | 'shadow' | 'live';
 export type Reply = { intent: string; description: string; keyword: string; text: string };
 
 export type Comment = {
-  id: string; channel_id: string; platform: string; integration: string; brand: string; post_id: string;
-  video_id: string | null; title: string | null; external_id: string | null; author_id: string | null; body: string;
-  occurred_at: Date; state: State; intent: string | null; response: string | null; manual: boolean; reply_id: string | null;
-  error: string | null; updated_at: Date;
+  id: string; channel_id: string; platform: string; integration: string; brand: string; brand_id: string; post_id: string;
+  video_id: string | null; title: string | null; external_id: string | null; body: string;
+  occurred_at: Date; state: State; response: string | null; manual: boolean; error: string | null; eligible: boolean;
 };
 export type Account = {
   channel_id: string; account_id: string; platform: string; integration: string; brand_id: string; brand: string;
@@ -24,14 +23,17 @@ export type Bank = {
   id: string; niche_id: string; video_id: string | null; first_comment: string; replies: Reply[];
   approved_at: Date | null; updated_at: Date; version: string;
 };
-export type BankStatus = { id: string; niche_id: string; video_id: string | null; approved: boolean; empty: boolean };
+type ReplySet = {
+  brand: string; niche_id: string; video_id: string | null; title: string | null; preview_url: string | null;
+  id: string | null; approved: boolean; count: number;
+};
 type Tx = postgres.TransactionSql;
 
 // Same rules the worker enforces before it sends anything; approval re-checks the saved row with these.
 const INTENT = /^[A-Z][A-Z0-9_]{0,39}$/;
 const ReplyRow = z.object({
-  intent: z.string().trim().regex(INTENT, 'Intents are upper case letters, digits and underscores, starting with a letter (max 40).')
-    .refine(i => i !== 'REVIEW' && i !== 'QUARANTINE', 'REVIEW and QUARANTINE are reserved intents.'),
+  intent: z.string().trim().regex(INTENT, 'Start the topic with a letter. Use letters, digits and spaces only (max 40).')
+    .refine(i => i !== 'REVIEW' && i !== 'QUARANTINE', 'Review and Quarantine are reserved topic names.'),
   description: z.string().trim().min(1, 'Describe when each reply applies.').max(200, 'Keep descriptions to 200 characters.'),
   keyword: z.string().trim().regex(/^([A-Za-z0-9]{1,40})?$/, 'A keyword is one word of letters and digits (max 40), or empty.'),
   text: z.string().trim().min(1, 'Every reply needs text.').max(500, 'Keep replies to 500 characters.'),
@@ -51,7 +53,7 @@ export const BankContent = z.object({
     intents.set(reply.intent, reply);
     const word = reply.keyword.toLowerCase();
     if (word && (keywords.get(word) ?? reply.intent) !== reply.intent) {
-      ctx.addIssue({ code: 'custom', message: `The keyword “${reply.keyword}” is used by more than one intent.` });
+      ctx.addIssue({ code: 'custom', message: `The keyword “${reply.keyword}” is used by more than one topic.` });
       return;
     }
     if (word) keywords.set(word, reply.intent);
@@ -81,39 +83,79 @@ export const accounts = () => privately(tx => tx<Account[]>`
   from comment_settings s join channels ch on ch.id = s.channel_id join niches n on n.id = ch.niche_id
   order by 6, ch.platform`.then(rows => [...rows]));
 
-export type Filter = { state?: State; brand?: string; channel?: string };
+export const PAGE_SIZE = 6;
+export const QUEUES = {
+  review: ['review'], issues: ['unknown', 'failed', 'quarantined'], queued: ['ready', 'sending', 'pending'], all: STATES,
+} satisfies Record<string, readonly State[]>;
+type Filter = { states: readonly State[]; brand?: string; channel?: string; q?: string; page: number };
 
 export const inbox = (filter: Filter) => privately(async tx => {
-  // postgres.js fragments are single-use, so each query builds its own.
-  const scope = () => tx`${filter.brand ? tx`and ch.niche_id = ${filter.brand}` : tx``} ${filter.channel ? tx`and c.channel_id = ${filter.channel}` : tx``}`;
-  const [rows, counts] = await Promise.all([
-    tx<Comment[]>`
-      select c.id, c.channel_id, ch.platform, ch.postiz_integration_id as integration, coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id,
-        c.video_id, coalesce(v.script->>'title', v.narration->>'title') as title, c.external_id, c.author_id, c.body, c.occurred_at,
-        c.state, c.intent, c.response, c.manual, c.reply_id, c.error, c.updated_at
-      from comments c join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
-      where true ${filter.state ? tx`and c.state = ${filter.state}` : tx``} ${scope()}
-      -- ponytail: newest 100 per filter; add paging if an inbox regularly holds more.
-      order by c.occurred_at desc limit 100`,
-    tx<{ state: State; count: number }[]>`
-      select c.state, count(*)::int as count from comments c join channels ch on ch.id = c.channel_id
-      where true ${scope()} group by c.state`,
-  ]);
-  return { rows: [...rows], counts: new Map(counts.map(r => [r.state, r.count])) };
+  const like = filter.q && `%${filter.q.replace(/[\\%_]/g, '\\$&')}%`;
+  const scope = () => tx`from comments c join channels ch on ch.id = c.channel_id
+    join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
+    join comment_settings s on s.channel_id = c.channel_id
+    where true ${filter.brand ? tx`and ch.niche_id = ${filter.brand}` : tx``}
+    ${filter.channel ? tx`and c.channel_id = ${filter.channel}` : tx``}
+    ${like ? tx`and (c.body ilike ${like} or c.post_id ilike ${like}
+      or coalesce(v.script->>'title', v.narration->>'title') ilike ${like})` : tx``}`;
+  const counts = new Map((await tx<{ state: State; count: number }[]>`
+    select c.state, count(*)::int as count ${scope()} group by c.state`).map(r => [r.state, r.count]));
+  const count = (states: readonly State[]) => states.reduce((sum, s) => sum + (counts.get(s) ?? 0), 0);
+  const total = count(filter.states);
+  const page = Math.max(1, Math.min(filter.page, Math.ceil(total / PAGE_SIZE)));
+  const rows = await tx<Comment[]>`
+    select c.id, c.channel_id, ch.platform, ch.postiz_integration_id as integration, n.id as brand_id,
+      coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id, c.video_id,
+      coalesce(v.script->>'title', v.narration->>'title') as title, c.external_id, c.body, c.occurred_at,
+      c.state, c.response, c.manual, c.error, n.status = 'active' and s.mode = 'live' and
+      case when c.external_id is null then s.first_enabled and c.occurred_at > s.first_since
+        else s.replies_enabled and c.occurred_at > s.replies_since end as eligible
+    ${scope()} and c.state in ${tx([...filter.states])}
+    order by c.occurred_at desc, c.id desc limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}`;
+  return { rows, page, total, count };
 });
 
-export const bankStatuses = () => privately(tx => tx<BankStatus[]>`
-  select id, niche_id, video_id, approved_at is not null as approved, first_comment = '' and replies = '[]'::jsonb as empty
-  from comment_templates`.then(rows => [...rows]));
+/** Match the worker: a video replaces all brand variations for the same topic. */
+export const replyOptions = (comment: Comment) => privately(async tx => {
+  const sets = await tx<Pick<Bank, 'video_id' | 'replies' | 'first_comment'>[]>`
+    select video_id, replies, first_comment from comment_templates where niche_id = ${comment.brand_id}
+    and (video_id is null or video_id = ${comment.video_id}) and approved_at is not null order by video_id nulls last`;
+  if (!comment.external_id) {
+    const first = sets.find(s => s.first_comment);
+    return first ? [{ intent: 'FIRST_COMMENT', text: first.first_comment }] : [];
+  }
+  const specific = sets.find(s => s.video_id)?.replies ?? [];
+  const defaults = sets.find(s => !s.video_id)?.replies ?? [];
+  const topics = new Set(specific.map(r => r.intent));
+  return specific.concat(defaults.filter(r => !topics.has(r.intent))).map(({ intent, text }) => ({ intent, text }));
+});
 
-/** Videos of a brand that went (or may go) out as posts, newest first, plus any that already have a bank. */
-export const brandVideos = (brand: string) => privately(tx => tx<{ id: string; title: string; status: string; created_at: Date }[]>`
-  select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.status, v.created_at
-  from videos v join tips t on t.id = v.tip_id
-  where t.niche_id = ${brand} and (cardinality(v.postiz_post_ids) > 0
-    or exists (select 1 from deliveries d where d.video_id = v.id and d.post_id is not null)
-    or exists (select 1 from comment_templates ct where ct.video_id = v.id))
-  order by v.created_at desc limit 50`.then(rows => [...rows]));
+export const replySets = (brand?: string) => privately(tx => tx<ReplySet[]>`
+  with targets as (
+    select id as niche_id, null::uuid as video_id, null as title, null as preview_url, null::timestamptz as created_at from niches
+    union all
+    select t.niche_id, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake), v.preview_url, v.created_at
+    from videos v join tips t on t.id = v.tip_id
+    where cardinality(v.postiz_post_ids) > 0
+      or exists (select 1 from deliveries d where d.video_id = v.id and d.post_id is not null)
+      or exists (select 1 from comment_templates ct where ct.video_id = v.id)
+  )
+  select coalesce(nullif(n.brand_name, ''), n.name) as brand, t.niche_id, t.video_id, t.title, t.preview_url,
+    ct.id, ct.approved_at is not null as approved, coalesce(jsonb_array_length(ct.replies), 0) as count
+  from targets t join niches n on n.id = t.niche_id
+  left join comment_templates ct on ct.niche_id = t.niche_id and ct.video_id is not distinct from t.video_id
+  ${brand ? tx`where t.niche_id = ${brand}` : tx``}
+  order by t.created_at desc nulls last, brand, t.video_id`.then(rows => [...rows]));
+
+export const approvedBrands = () => privately(async tx => new Set((await tx<{ niche_id: string }[]>`
+  select distinct niche_id from comment_templates where approved_at is not null and (first_comment <> '' or replies <> '[]'::jsonb)`)
+  .map(row => row.niche_id)));
+
+export const videoContext = (id: string) => privately(async tx => {
+  const [row] = await tx<{ preview_url: string | null; beats: { narration: string }[] | null }[]>`
+    select preview_url, coalesce(script->'beats', narration->'beats') as beats from videos where id = ${id}`;
+  return { preview: row?.preview_url, script: row?.beats?.map(b => b.narration).join(' ') };
+});
 
 const UUID = z.uuid();
 export const isId = (value: unknown): value is string => UUID.safeParse(value).success;
