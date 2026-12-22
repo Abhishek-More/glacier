@@ -1,15 +1,12 @@
 'use client';
 
 import { ChartLine, Download, Heart, Info, MessageCircle, UserPlus } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Button } from '../../components/ui/button';
-import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { combine, engagement, percentChange, type Account, type Measure, type Report } from './model';
-import { Picker } from './picker';
 
 const METRICS = [
   { key: 'engagement', label: 'Engagement', icon: ChartLine, style: 'bg-[#F2EDFF] text-[#59369C]' },
@@ -50,24 +47,9 @@ function csv(report: Report) {
   setTimeout(() => URL.revokeObjectURL(url));
 }
 
-type Props = {
-  report: Report; platforms: string[]; selectedPlatform: string;
-  options: Pick<Account, 'id' | 'name' | 'identifier' | 'profile'>[]; selected: string[];
-};
-
-export function Overview({ report, platforms, selectedPlatform, options, selected }: Props) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
+export function Overview({ report }: { report: Report }) {
   const [metric, setMetric] = useState<Measure>('views');
   const { days, accounts, brands, total, previous } = report;
-  const go = (range: number, network: string, ids: string[]) => {
-    const q = new URLSearchParams();
-    if (range !== 30) q.set('days', String(range));
-    if (network) q.set('platform', network);
-    for (const id of ids) q.append('channel', id);
-    start(() => router.push(`/analytics${q.size ? `?${q}` : ''}`, { scroll: false }));
-  };
-
   const dates = accounts[0]?.daily.slice(days).map(d => d.date) ?? [];
   const metricName = METRICS.find(m => m.key === metric)?.label;
   const label = metricName?.toLowerCase() ?? 'views';
@@ -91,25 +73,14 @@ export function Overview({ report, platforms, selectedPlatform, options, selecte
   const pendingViews = accounts.reduce((sum, a) => sum + (a.pendingViews ?? 0), 0);
   const hasBars = data.some(row => row.values.some(v => v != null && v !== 0));
 
-  return <div className="@container flex min-w-0 flex-col gap-4" aria-busy={pending}>
-    <header className="flex flex-wrap items-center justify-between gap-2">
-      <span className="hidden text-sm font-medium text-muted-foreground @3xl:block">
+  return <div className="@container flex min-w-0 flex-col gap-4">
+    <header className="flex items-center justify-between gap-2">
+      <span className="text-sm font-medium text-muted-foreground">
         {dates.length > 0 && `${day(dates[0])} – ${day(dates[days - 1])}`}
       </span>
-      <fieldset disabled={pending} aria-label="Analytics filters"
-        className="grid w-full min-w-0 grid-cols-2 gap-2 @xl:ml-auto @xl:flex @xl:w-auto @xl:gap-2.5">
-        <NativeSelect aria-label="Platform" value={selectedPlatform} onChange={e => go(days, e.target.value, [])} className="min-w-0 w-full @xl:w-fit">
-          <NativeSelectOption value="">All platforms</NativeSelectOption>
-          {platforms.map(k => <NativeSelectOption key={k} value={k}>{platform(k).name}</NativeSelectOption>)}
-        </NativeSelect>
-        <Picker accounts={options} value={selected} onApply={ids => go(days, selectedPlatform, ids)} />
-        <NativeSelect aria-label="Date range" value={String(days)} onChange={e => go(Number(e.target.value), selectedPlatform, selected)} className="min-w-0 w-full @xl:w-fit">
-          {[7, 14, 30].map(d => <NativeSelectOption key={d} value={d}>Last {d} days</NativeSelectOption>)}
-        </NativeSelect>
-        <Button variant="outline" disabled={!accounts.length} onClick={() => csv(report)} aria-label="Export channels as CSV">
-          <Download />Export
-        </Button>
-      </fieldset>
+      <Button variant="outline" disabled={!accounts.length} onClick={() => csv(report)} aria-label="Export channels as CSV">
+        <Download />Export
+      </Button>
     </header>
 
     <section aria-labelledby="analytics-chart" className="grid overflow-hidden rounded-2xl border bg-card @3xl:grid-cols-[minmax(288px,28%)_1fr]">

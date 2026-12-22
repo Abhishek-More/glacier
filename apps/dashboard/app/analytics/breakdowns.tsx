@@ -1,15 +1,13 @@
 'use client';
 
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Clapperboard, Info, Search,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Clapperboard, Info,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { Empty } from '../../components/bits';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
@@ -63,7 +61,7 @@ function useSort<K extends string>(initial: K) {
 
 type Sort = ReturnType<typeof useSort<Key>>;
 
-/** Page index that resets whenever `sig` (search, sort) changes and clamps when rows shrink. */
+/** Page index that resets whenever `sig` (the sort) changes and clamps when rows shrink. */
 function usePage(total: number, sig = '') {
   const [at, set] = useState({ sig, page: 0 });
   const page = at.sig === sig ? Math.min(at.page, Math.max(0, Math.ceil(total / PAGE) - 1)) : 0;
@@ -71,46 +69,24 @@ function usePage(total: number, sig = '') {
 }
 
 export function Breakdowns({ report }: { report: Report }) {
-  const params = useSearchParams();
   const [tab, setTab] = useState(1);
-  const [q, setQ] = useState('');
   const [all, setAll] = useState(false);
   const sort = useSort<Key>('views');
 
-  const focus = (channels: string[]) => {
-    const next = new URLSearchParams(params);
-    next.delete('channel');
-    for (const id of channels) next.append('channel', id);
-    return `?${next}`;
-  };
-  const needle = q.trim().toLowerCase();
-  const rows = sort.sort(needle
-    ? report.accounts.filter(a => [a.name, a.profile, a.brand ?? '', platform(a.identifier).name].some(s => s.toLowerCase().includes(needle)))
-    : report.accounts);
   const accounts = new Map(report.accounts.map(a => [a.id, a]));
 
-  const search = (className: string) => (
-    <div className={cn('relative', className)}>
-      <Search size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-      <Input type="search" aria-label="Search channels" value={q} onChange={e => setQ(e.target.value)} placeholder="Search channels" className="pl-8" />
-    </div>
-  );
-
   const tools = [
-    <>
-      {search('hidden w-52 @2xl:block')}
-      {!all && <NativeSelect aria-label="Sort channels" value={sort.key} onChange={e => sort.set([e.target.value as Key, 1])} className="@2xl:hidden">
-        {Object.entries(SORTS).map(([k, label]) => <NativeSelectOption key={k} value={k}>{label}</NativeSelectOption>)}
-      </NativeSelect>}
-    </>,
+    !all && <NativeSelect key="sort" aria-label="Sort channels" value={sort.key} onChange={e => sort.set([e.target.value as Key, 1])} className="@2xl:hidden">
+      {Object.entries(SORTS).map(([k, label]) => <NativeSelectOption key={k} value={k}>{label}</NativeSelectOption>)}
+    </NativeSelect>,
     <span key="period" className="hidden items-center gap-1.5 text-[13px] text-muted-foreground @2xl:flex">
       <Info size={15} />Growth vs. previous {report.days} days
     </span>,
   ];
   const panels = [
-    <Channels key="channels" rows={rows} count={report.accounts.length} total={report.total.views} days={report.days} sort={sort}
-      search={search('w-full')} query={needle} all={all} setAll={setAll} focus={id => focus([id])} />,
-    <Brands key="brands" brands={report.brands} focus={focus} />,
+    <Channels key="channels" rows={sort.sort(report.accounts)} total={report.total.views} days={report.days} sort={sort}
+      all={all} setAll={setAll} />,
+    <Brands key="brands" brands={report.brands} />,
     <Posts key="posts" videos={report.videos} accounts={accounts} days={report.days} />,
   ];
 
@@ -140,15 +116,14 @@ export function Breakdowns({ report }: { report: Report }) {
   );
 }
 
-function Channels({ rows, count, total, days, sort, search, query, all, setAll, focus }: {
-  rows: Account[]; count: number; total: number | null; days: number; sort: Sort; search: ReactNode; query: string;
-  all: boolean; setAll: (all: boolean) => void; focus: (id: string) => string;
+function Channels({ rows, total, days, sort, all, setAll }: {
+  rows: Account[]; total: number | null; days: number; sort: Sort; all: boolean; setAll: (all: boolean) => void;
 }) {
-  const [page, setPage] = usePage(rows.length, `${query}|${sort.key}|${sort.dir}`);
+  const [page, setPage] = usePage(rows.length, `${sort.key}|${sort.dir}`);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
-  const empty = <Empty>{query ? 'No channels match your search.' : `No channel analytics for the last ${days} days.`}</Empty>;
+  const empty = <Empty>No channel analytics for the last {days} days.</Empty>;
   const identity = (a: Account, sub?: ReactNode) => (
-    <Identity name={a.name} identifier={a.identifier} href={focus(a.id)} sub={sub} className="flex-1" />
+    <Identity name={a.name} identifier={a.identifier} sub={sub} className="flex-1" />
   );
   const view = (next: boolean) => { setAll(next); sort.set(['views', 1]); };
 
@@ -167,7 +142,6 @@ function Channels({ rows, count, total, days, sort, search, query, all, setAll, 
                 {sort.th('change', 'Change')}
                 {sort.th('engagement', 'Engagement', LG)}
                 {sort.th('followers', 'New followers', XL)}
-                <TableHead className="w-6"><span className="sr-only">Filter by channel</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -184,7 +158,6 @@ function Channels({ rows, count, total, days, sort, search, query, all, setAll, 
                   <TableCell className={cn(NUM, 'font-medium', tone(a.change))}>{signed(a.change, pct(a.change))}</TableCell>
                   <TableCell className={cn(NUM, LG)}>{pct(a.engagement)}</TableCell>
                   <TableCell className={cn(NUM, XL)}>{signed(a.followers, int(a.followers))}</TableCell>
-                  <TableCell><ChevronRight size={16} className="text-muted-foreground" aria-hidden /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -202,7 +175,6 @@ function Channels({ rows, count, total, days, sort, search, query, all, setAll, 
             <Button variant="link" size="sm" onClick={() => view(false)} className="mx-2 mt-3">
               <ArrowLeft aria-hidden />Top channels
             </Button>
-            <div className="px-4 pt-3">{search}</div>
             {rows.length ? (
               <>
                 <div className="mt-3 flex items-center gap-1 border-b px-2 pb-2 text-xs font-[490] text-muted-foreground @xs:gap-3 @xs:px-4">
@@ -211,7 +183,7 @@ function Channels({ rows, count, total, days, sort, search, query, all, setAll, 
                 </div>
                 <ul className="divide-y px-2 @xs:px-4">
                   {rows.map(a => (
-                    <li key={a.id} className="relative flex items-center gap-1 py-3 @xs:gap-3">
+                    <li key={a.id} className="flex items-center gap-1 py-3 @xs:gap-3">
                       {identity(a, <Spark account={a} />)}
                       <span className="w-20 text-right font-semibold tabular-nums">{int(a.views)}</span>
                     </li>
@@ -227,7 +199,7 @@ function Channels({ rows, count, total, days, sort, search, query, all, setAll, 
           <>
             <ul className="divide-y px-4">
               {rows.slice(0, 4).map((a, i) => (
-                <li key={a.id} className="relative flex items-center gap-3 py-3">
+                <li key={a.id} className="flex items-center gap-3 py-3">
                   <span className="w-3 text-[13px] text-muted-foreground tabular-nums">{i + 1}</span>
                   {identity(a)}
                   <Spark account={a} />
@@ -237,12 +209,11 @@ function Channels({ rows, count, total, days, sort, search, query, all, setAll, 
                       ? a.change != null && <div className={cn('text-xs font-medium', tone(a.change))}>{signed(a.change, pct(a.change))}</div>
                       : <div className="text-xs text-muted-foreground">{SORTS[sort.key]}</div>}
                   </div>
-                  <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
                 </li>
               ))}
             </ul>
             <Button variant="ghost" onClick={() => view(true)} className="h-11 w-full rounded-none border-t border-t-border text-primary">
-              View all {count} channels<ArrowRight aria-hidden />
+              View all {rows.length} channels<ArrowRight aria-hidden />
             </Button>
           </>
         ) : empty}
@@ -251,7 +222,7 @@ function Channels({ rows, count, total, days, sort, search, query, all, setAll, 
   );
 }
 
-function Brands({ brands, focus }: { brands: Brand[]; focus: (ids: string[]) => string }) {
+function Brands({ brands }: { brands: Brand[] }) {
   const sort = useSort<Key>('views');
   if (!brands.length) return <Empty>No channels in this report.</Empty>;
   return <Table>
@@ -265,7 +236,6 @@ function Brands({ brands, focus }: { brands: Brand[]; focus: (ids: string[]) => 
         {sort.th('followers', 'New followers', XL)}
         <TableHead className={cn(NUM, XL)}>Views / post</TableHead>
         <TableHead className="hidden text-right @2xl:table-cell">Daily views</TableHead>
-        <TableHead className="w-6"><span className="sr-only">Filter by brand</span></TableHead>
       </TableRow>
     </TableHeader>
     <TableBody>
@@ -276,8 +246,7 @@ function Brands({ brands, focus }: { brands: Brand[]; focus: (ids: string[]) => 
               <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl font-semibold text-white @2xl:size-10"
                 style={{ background: b.color }}>{b.name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span>
               <div className="min-w-0">
-                <Link href={focus(b.channelIds)} title={b.name} aria-label={`Filter by ${b.name}`}
-                  className="block truncate font-semibold after:absolute after:inset-0 @2xl:text-base">{b.name}</Link>
+                <p title={b.name} className="truncate font-semibold @2xl:text-base">{b.name}</p>
                 <p className="text-[13px] text-muted-foreground">{b.channelIds.length} {b.channelIds.length === 1 ? 'channel' : 'channels'}</p>
               </div>
             </div>
@@ -292,7 +261,6 @@ function Brands({ brands, focus }: { brands: Brand[]; focus: (ids: string[]) => 
           <TableCell className={cn(NUM, XL)}>{signed(b.followers, int(b.followers))}</TableCell>
           <TableCell className={cn(NUM, XL)}>{int(b.posts && b.views != null ? b.views / b.posts : null)}</TableCell>
           <TableCell className="hidden @2xl:table-cell"><Spark account={b} className="ml-auto" /></TableCell>
-          <TableCell><ChevronRight size={16} className="text-muted-foreground" aria-hidden /></TableCell>
         </TableRow>
       ))}
     </TableBody>
@@ -373,15 +341,13 @@ function Posts({ videos, accounts, days }: { videos: VideoRow[]; accounts: Map<s
   );
 }
 
-function Identity({ name, identifier, href, sub, className }: { name: string; identifier: string; href?: string; sub?: ReactNode; className?: string }) {
+function Identity({ name, identifier, sub, className }: { name: string; identifier: string; sub?: ReactNode; className?: string }) {
   const net = platform(identifier).name;
   return (
     <div className={cn('flex min-w-0 items-center gap-2.5', className)}>
       <PlatformIcon identifier={identifier} size={20} />
       <div className="min-w-0">
-        {href
-          ? <Link href={href} aria-label={`Filter by ${name} (${net})`} title={name} className="block truncate font-medium after:absolute after:inset-0">{name}</Link>
-          : <p className="truncate font-medium" title={name}>{name}</p>}
+        <p className="truncate font-medium" title={name}>{name}</p>
         <p className="truncate text-xs text-muted-foreground">{sub ?? net}</p>
       </div>
     </div>

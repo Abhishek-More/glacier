@@ -88,7 +88,8 @@ export function reportedPeriods(history: (YouTubeDay | FacebookDay)[], dates: st
   return { daily, current, prior };
 }
 
-export async function loadReport(days: number, requested: string, channelIds: string[]) {
+export async function loadReport(): Promise<Report | null> {
+  const days = 30;
   const day = today();
   const now = Date.now();
   const since = Date.parse(day) - (days - 1) * DAY;
@@ -99,16 +100,9 @@ export async function loadReport(days: number, requested: string, channelIds: st
       ${savedChannels(tx)} as channels from niches n`)),
   ]);
   if (!connected) return null;
-  const active = connected.data.filter(c => !c.disabled);
-  const platforms = [...new Set(active.map(c => platform(c.identifier).key))];
-  const selectedPlatform = platforms.includes(requested) ? requested : '';
-  const options = active.filter(c => !selectedPlatform || platform(c.identifier).key === selectedPlatform)
-    .map(({ id, name, identifier, profile }) => ({ id, name, identifier, profile: profile ?? '' }));
-  const requestedIds = new Set(channelIds);
-  const selected = options.filter(c => requestedIds.has(c.id)).map(c => c.id);
-  const ids = new Set(selected.length ? selected : options.map(c => c.id));
-  const live = active.filter(c => ids.has(c.id));
-  const links = channelLinks(active, saved ?? []);
+  const live = connected.data.filter(c => !c.disabled);
+  const ids = new Set(live.map(c => c.id));
+  const links = channelLinks(live, saved ?? []);
   const names = new Map(saved?.map(b => [b.id, b.name]));
   const published = (scheduled?.data ?? []).filter(p => p.state === 'PUBLISHED' && ids.has(p.integration.id)
     && Date.parse(p.publishDate) >= since && Date.parse(p.publishDate) <= now)
@@ -170,8 +164,8 @@ export async function loadReport(days: number, requested: string, channelIds: st
   }
   const previous = previousFor(accounts);
   const brands: Brand[] = [];
-  // Assign colors before filtering so a brand keeps its color when the scope changes.
-  const palette = [...new Set(active.flatMap(c => links.get(c.id)?.brandId ?? []))]
+  // Assign colors by name so a brand keeps its color when the ranking changes.
+  const palette = [...new Set(live.flatMap(c => links.get(c.id)?.brandId ?? []))]
     .sort((a, b) => names.get(a)!.localeCompare(names.get(b)!));
   for (const [id, group] of Map.groupBy(accounts, a => links.get(a.id)?.brandId)) {
     brands.push({
@@ -198,7 +192,6 @@ export async function loadReport(days: number, requested: string, channelIds: st
   if (postBased.size) notes.push(`${[...postBased].join(', ')} views come from published posts and aren't in the daily chart.`);
   if (accounts.some(a => a.views == null)) notes.push('Some channels have no view data.');
   if (!saved) notes.push('Brand assignments are unavailable.');
-  const report: Report = { days, accounts, brands: brands.sort(byViews), videos,
+  return { days, accounts, brands: brands.sort(byViews), videos,
     total: summarize(accounts, previous), previous, coverage: notes.join(' ') || null };
-  return { report, platforms, selectedPlatform, options, selected };
 }
