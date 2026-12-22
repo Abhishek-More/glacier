@@ -96,7 +96,7 @@ function Pager({ label, previous, next, children }: { label: string; previous?: 
 
 async function Inbox({ query, accounts, paused }: { query: Query; accounts: Channel[]; paused: boolean }) {
   const state = STATES.find(s => s === query.state && s !== 'review');
-  const queue = query.state && Object.hasOwn(QUEUES, query.state) ? query.state as keyof typeof QUEUES : state ? 'all' : 'review';
+  const queue = query.state && Object.hasOwn(QUEUES, query.state) ? query.state as keyof typeof QUEUES : 'all';
   const { rows, count, total, page } = await inbox({ ...query, page: Math.floor(Number(query.page)) || 1, states: state ? [state] : QUEUES[queue] });
   const index = query.edit === 'last' ? rows.length - 1 : Math.max(0, rows.findIndex(c => c.id === query.edit));
   const current = rows[index];
@@ -120,7 +120,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
           {(['brand', 'channel', 'state'] as const).map(k => query[k] && <input key={k} type="hidden" name={k} value={query[k]} />)}
         </form>
         <Popover key={filter({})}>
-          <PopoverTrigger render={<Button variant="outline" size="lg" className={cn('gap-2 px-3', (queue !== 'review' || query.channel) && 'text-primary')} />}>
+          <PopoverTrigger render={<Button variant="outline" size="lg" className={cn('gap-2 px-3', (queue !== 'all' || state || query.channel) && 'text-primary')} />}>
             <SlidersHorizontal />Filters
           </PopoverTrigger>
           <PopoverContent align="end" className="max-h-(--available-height) gap-1 overflow-y-auto">
