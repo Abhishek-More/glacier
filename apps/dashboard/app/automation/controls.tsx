@@ -228,12 +228,11 @@ function SharedSettings({ brand, account, enabled, pending }: { brand: Brand; ac
     </fieldset>
     <Collapsible className="border-t pt-[18px]">
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2.5 font-[530]"><SlidersHorizontal size={17} className="text-muted-foreground" />
-        Caption, hashtags and disclosure <ChevronDown size={16} className="ml-auto shrink-0 text-muted-foreground group-data-panel-open:rotate-180" />
+        Caption and hashtags <ChevronDown size={16} className="ml-auto shrink-0 text-muted-foreground group-data-panel-open:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent keepMounted className="mt-4 flex flex-col gap-3">
         <Label className={label}>Default caption<Textarea name="default_caption" defaultValue={brand.default_caption} maxLength={1000} className="font-normal" /></Label>
         <Label className={label}>Hashtags<Input name="hashtags" defaultValue={brand.hashtags} maxLength={300} className="font-normal" /></Label>
-        <Label className={label}>Affiliate link disclosure<Textarea name="disclosure" defaultValue={brand.disclosure} required maxLength={300} className="font-normal" /></Label>
       </CollapsibleContent>
     </Collapsible>
   </div>;

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { narrate } from '@glacier/voiceover';
@@ -12,6 +12,8 @@ import { PICK_CARDS, type Script } from './script.ts';
 import { meter } from './usage.ts';
 
 const root = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
+// GPU-less Linux containers (Railway): SwiftShader via ANGLE and at most two tabs, since each holds a 1080x1920 page.
+const linux = process.platform === 'linux';
 
 type Narration = { duration: number; words: Word[] };
 
@@ -53,7 +55,15 @@ export async function renderVideo(sql: postgres.Sql, id: string, tipSlug: string
     // Beat times come from the measured narration, never from the script.
     const beatWordCounts = script.beats.map(beat => beat.narration.split(/\s+/).length);
     await stage('Word timings');
-    let end = duration + 0.5;
+    // Paddle IQ uses the faster Brian take. Keep the cached WAV and its timings at original speed.
+    const speed = script.niche === 'pickleball' ? 1.15 : 1;
+    if (speed !== 1) {
+      for (const word of words) {
+        word.start /= speed;
+        word.end /= speed;
+      }
+    }
+    let end = duration / speed + 0.5;
     const pauses: number[] = [];
     let firstWord = 0;
     let cut = 0;
@@ -105,7 +115,9 @@ export async function renderVideo(sql: postgres.Sql, id: string, tipSlug: string
     }
     const voiceFile = join(dir, 'voice.wav');
     const audio = join(publicDir, 'voice.wav');
-    if (!pauses.length) {
+    if (speed !== 1) {
+      execFileSync('ffmpeg', ['-v', 'error', '-i', voiceFile, '-af', `atempo=${speed}`, audio]);
+    } else if (!pauses.length) {
       await copyFile(voiceFile, audio);
     } else {
       const clips = [0, ...pauses].map((start, i) => {
@@ -123,7 +135,8 @@ export async function renderVideo(sql: postgres.Sql, id: string, tipSlug: string
     await rm(video, { force: true });
     await stage('Rendering');
     await renderMedia({
-      composition, serveUrl, inputProps, codec: 'h264', outputLocation: partial, chromiumOptions: { gl: 'angle' },
+      composition, serveUrl, inputProps, codec: 'h264', outputLocation: partial,
+      chromiumOptions: { gl: linux ? 'swangle' : 'angle' }, concurrency: linux ? Math.min(2, availableParallelism()) : null,
       onProgress: ({ progress }) => {
         const percent = Math.floor(progress * 100);
         if (progressWrite || percent === lastProgress || Date.now() - lastProgressAt < 1000) return;

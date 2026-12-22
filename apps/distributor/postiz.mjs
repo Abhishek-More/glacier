@@ -53,6 +53,15 @@ async function postiz(endpoint, body) {
 
 export const integrations = () => postiz('integrations');
 
+// Manual posts can occupy the same minute without having a pipeline row.
+export async function slotOccupied(date, integrations) {
+  const startDate = new Date(+date - 60_000).toISOString();
+  const endDate = new Date(+date + 60_000).toISOString();
+  const { posts } = await postiz(`posts?${new URLSearchParams({ startDate, endDate })}`);
+  return posts.some(p => integrations.includes(p.integration.id) &&
+    Math.floor(Date.parse(p.publishDate) / 60_000) === Math.floor(+date / 60_000));
+}
+
 export async function publishedPosts(start, end) {
   const query = new URLSearchParams({ startDate: start.toISOString(), endDate: end.toISOString() });
   const { posts } = await postiz(`posts?${query}`);
@@ -110,6 +119,8 @@ async function vetted(tx, id, date, check) {
       (${date}::timestamptz at time zone 'UTC')::time = any(n.publish_times) as publish_time,
       n.status as niche_status, t.status as tip_status, t.niche_id = n.id as tip_in_niche,
       n.approval_required, n.disclosure, n.default_caption, n.hashtags,
+      n.cloud_pilot_start is not null and n.slug in ('beauty', 'pickleball')
+        and (${date}::timestamptz at time zone 'UTC')::date between n.cloud_pilot_start and n.cloud_pilot_start + 6 as pilot_slot,
       coalesce((select paused from publication_control), false) as paused,
       (select coalesce(array_agg(distinct btrim(p.affiliate_url) order by btrim(p.affiliate_url)), '{}')
          from tip_products tp join products p on p.id = tp.product_id
@@ -242,7 +253,7 @@ function brandContent(row, caption) {
     .map(part => part?.trim()).filter(Boolean).join('\n\n');
 }
 
-export async function scheduleVideo(sql, id, file, title, caption, channels, date) {
+export async function scheduleVideo(sql, id, file, title, caption, channels, date, pilot = false) {
   if (!title?.trim() || title.length > 100 || !caption?.trim()) throw new Error('Title (max 100 chars) and caption are required');
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) throw new Error('Invalid schedule date');
   const routed = channels.map(({ platform, postiz_integration_id: id }) => ({ id, platform: platformOf(platform) }));
@@ -261,7 +272,10 @@ export async function scheduleVideo(sql, id, file, title, caption, channels, dat
       if (row.status !== 'generating') return `is ${row.status}, not generating`;
       if (!row.qa_passed_at) return 'has not passed quality checks';
       if (row.niche_status !== 'active') return `niche is ${row.niche_status ?? 'missing'}, not active`;
-      if (row.tip_status !== 'approved' || !row.tip_in_niche) return 'tip is not an approved tip of its pipeline niche';
+      if (pilot && !row.pilot_slot) return 'no longer eligible for the cloud pilot';
+      if (!row.tip_in_niche || (row.tip_status !== 'approved' && !(pilot && row.tip_status === 'draft'))) {
+        return 'tip is not an approved tip of its pipeline niche';
+      }
       if (!row.future) return `schedule ${date.toISOString()} is not at least 5 minutes ahead`;
       if (!row.publish_time) return `schedule ${date.toISOString()} is not one of the niche publish_times (UTC)`;
       if (!row.slot_matches) return `is already slotted for ${row.scheduled_at.toISOString()}, not ${date.toISOString()}`;

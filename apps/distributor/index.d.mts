@@ -6,6 +6,8 @@ export class PublicationPaused extends Error {}
 /** Uploads an MP4 to Postiz media. Returns its media id and public path (used as preview_url). */
 export function upload(file: string): Promise<{ id: string; path: string }>;
 
+export function slotOccupied(date: Date, integrations: string[]): Promise<boolean>;
+
 /**
  * Hands a QA-passed pipeline video (status 'generating') to Postiz on its niche's automated, non-TikTok channels at
  * `date`, which must be a future UTC publish_time of the niche. Content, read at handoff: `caption`, the brand's
@@ -23,4 +25,5 @@ export function scheduleVideo(
   caption: string,
   channels: { platform: string; postiz_integration_id: string }[],
   date: Date,
+  pilot?: boolean,
 ): Promise<'scheduled' | 'drafted'>;

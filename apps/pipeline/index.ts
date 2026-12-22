@@ -4,16 +4,19 @@ import { realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireClaudeLogin } from '@glacier/claude';
-import { PublicationPaused, scheduleVideo, upload } from '@glacier/distributor';
+import { PublicationPaused, scheduleVideo, slotOccupied, upload } from '@glacier/distributor';
 import { directVideo } from '@glacier/generator/direct';
 import { renderVideo } from '@glacier/generator/render';
-import { Narration, Script } from '@glacier/generator/script';
+import { EPISODES, Narration, Script } from '@glacier/generator/script';
 import { meter, type Meter } from '@glacier/generator/usage';
 import { checkVideo } from '@glacier/quality-checks';
 import { writeScript } from '@glacier/scriptwriter';
 import postgres from 'postgres';
 
-const USAGE = 'Usage: pnpm pipeline [studio | listen | retry <video-uuid>]';
+import { astra } from './astra.ts';
+import { cloudScript } from './cloud.ts';
+
+const USAGE = 'Usage: pnpm pipeline [studio | listen | [cloud] retry <video-uuid> | cloud]';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LOCK = 0x676c6163; // 'glac': session advisory lock key shared by every pipeline run
 const LEAD = 300; // seconds a slot must be ahead to start, resume or schedule a job (scheduleVideo enforces the same)
@@ -27,19 +30,21 @@ type Job = {
   tip_id: string; tip_slug: string; mistake: string; fix: string; why: string; source_url: string; visuals: string[];
   tip_status: string; same_niche: boolean; distributed: boolean; studio: boolean; approved: boolean;
   niche_id: string; niche_slug: string; voice: string; niche_status: string; in_schedule: boolean | null; ahead: boolean | null;
+  cloud: boolean; pilot_slot: boolean;
 };
 type TipBrief = Pick<Job, 'tip_id' | 'niche_id' | 'niche_slug' | 'mistake' | 'fix' | 'why' | 'source_url' | 'visuals'>;
 type ScriptRequest = TipBrief & Pick<Job, 'tip_slug' | 'tip_status' | 'niche_status'> & { id: string; brief: string };
 
 class LockLost extends Error {}
 
-const args = process.argv.slice(2);
+const cloud = process.argv[2] === 'cloud';
+const args = process.argv.slice(cloud ? 3 : 2);
 const retryId = args[0] === 'retry' && args.length === 2 && UUID.test(args[1]) ? args[1] : undefined;
 const studioOnly = args.length === 1 && args[0] === 'studio';
 const listen = args.length === 1 && args[0] === 'listen';
 const { DATABASE_URL, DATABASE_URL_UNPOOLED } = process.env;
 
-if (args.length && !retryId && !studioOnly && !listen) {
+if (args.length && !retryId && (cloud || (!studioOnly && !listen))) {
   console.error(USAGE);
   process.exitCode = 1;
 } else if (!DATABASE_URL || !DATABASE_URL_UNPOOLED) {
@@ -83,7 +88,7 @@ async function run() {
 
 async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | undefined, studioOnly: boolean) {
   const stageEntry = (name: string) => sql`jsonb_build_array(jsonb_build_object('name', ${name}::text, 'at', now()))`;
-  const heartbeat = () => sql`
+  const heartbeat = () => cloud ? undefined : sql`
     insert into generator_health (singleton, last_seen) values (true, now())
     on conflict (singleton) do update set last_seen = excluded.last_seen`;
   // UTC publish slots of every niche from today through `days` days ahead; works across midnight.
@@ -119,6 +124,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
         exists (select 1 from videos o where o.tip_id = t.id and o.id <> v.id
           and (o.status in ('drafted', 'scheduled', 'published') or o.submission_started_at is not null)) as distributed,
         n.id as niche_id, n.slug as niche_slug, n.voice, n.status as niche_status,
+        n.cloud_pilot_start is not null as cloud, n.slug in ('beauty', 'pickleball') and
+          (v.scheduled_at at time zone 'utc')::date between n.cloud_pilot_start and n.cloud_pilot_start + 6 as pilot_slot,
         (v.scheduled_at at time zone 'utc')::time = any(n.publish_times) as in_schedule,
         v.scheduled_at > now() + ${LEAD}::int * interval '1 second' as ahead
       from videos v join tips t on t.id = v.tip_id join niches n on n.id = coalesce(v.pipeline_niche_id, t.niche_id)
@@ -137,7 +144,11 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
   function problem(job: Job, channels: Channel[]) {
     if (job.submission_started_at) return 'Postiz submission already started; reconcile its posts in Postiz by hand';
     if (job.niche_status !== 'active') return `Niche ${job.niche_slug} is ${job.niche_status}`;
-    if (job.tip_status !== 'approved' || !job.same_niche) return `Tip ${job.tip_slug} is no longer approved for ${job.niche_slug}`;
+    if (!job.studio && job.cloud !== cloud) return `Wrong worker for ${job.niche_slug}`;
+    if (cloud && (job.studio || !job.pilot_slot)) return 'Outside the cloud pilot';
+    if (!job.same_niche || (job.tip_status !== 'approved' && !(cloud && job.tip_status === 'draft'))) {
+      return `Tip ${job.tip_slug} is no longer approved for ${job.niche_slug}`;
+    }
     // Studio jobs never post, so neither earlier distribution nor channels matter; the saved draft must be untouched.
     if (job.studio) {
       if (!job.approved) return 'Narration no longer matches the selected studio draft';
@@ -154,6 +165,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
     const missing = postiz ? ['POSTIZ_URL', 'POSTIZ_API_KEY'].filter(name => !env[name]?.trim()) : [];
     if (voice === 'elevenlabs' && !env.ELEVENLABS_API_KEY?.trim()) missing.push('ELEVENLABS_API_KEY');
     if (voice !== 'local' && voice !== 'elevenlabs') missing.push('VOICE_PROVIDER (local or elevenlabs)');
+    if (cloud && !env.OPENAI_API_KEY?.trim()) missing.push('OPENAI_API_KEY');
+    if (cloud && (voice !== 'elevenlabs' || !env.ELEVENLABS_VOICE_ID?.trim())) missing.push('ElevenLabs voice');
     return missing;
   }
 
@@ -163,28 +176,31 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
     if (!job.ahead) return `Slot ${job.scheduled_at?.toISOString()} is too close or already passed`;
   }
 
-  // Claude's narration for a tip. Dedupes against every niche video's beats (including jobs that saved only a
-  // narration) and unselected studio drafts; selected drafts already live on their video.
-  async function writeNarration(tip: TipBrief, usage: Meter, brief?: string) {
-    const products = await sql<{ name: string }[]>`
-      select p.name from tip_products tp join products p on p.id = tp.product_id
-      where tp.tip_id = ${tip.tip_id} order by p.name`;
+  // Include unselected studio drafts; selected drafts already live on their video.
+  async function previousScripts(niche: string) {
     const previous = await sql<{ narration: string | null }[]>`
       select (select string_agg(b.value->>'narration', ' ' order by b.ordinality)
         from jsonb_array_elements(d.body->'beats') with ordinality b) as narration
       from (
         select coalesce(v.script, v.narration) as body, v.created_at
-        from videos v join tips t on t.id = v.tip_id where t.niche_id = ${tip.niche_id}
+        from videos v join tips t on t.id = v.tip_id where t.niche_id = ${niche}
         union all
         select r.narration, r.created_at
-        from script_requests r join tips t on t.id = r.tip_id where t.niche_id = ${tip.niche_id} and r.video_id is null
+        from script_requests r join tips t on t.id = r.tip_id where t.niche_id = ${niche} and r.video_id is null
       ) d
       where jsonb_typeof(d.body->'beats') = 'array'
       order by d.created_at`;
+    return previous.flatMap(row => row.narration ? [row.narration] : []);
+  }
+
+  async function writeNarration(tip: TipBrief, usage: Meter, brief?: string) {
+    const products = await sql<{ name: string }[]>`
+      select p.name from tip_products tp join products p on p.id = tp.product_id
+      where tp.tip_id = ${tip.tip_id} order by p.name`;
     const narration = Narration.parse(await writeScript({
       niche: tip.niche_slug, mistake: tip.mistake, fix: tip.fix, why: tip.why, source_url: tip.source_url,
       visuals: tip.visuals, products: products.map(product => product.name),
-    }, previous.flatMap(row => row.narration ? [row.narration] : []), brief, usage));
+    }, await previousScripts(tip.niche_id), brief, usage));
     if (narration.niche !== tip.niche_slug) throw new Error(`Narration is for ${narration.niche}, not ${tip.niche_slug}`);
     return narration;
   }
@@ -243,6 +259,13 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
       let script: Script;
       if (job.script) {
         script = Script.parse(job.script);
+      } else if (cloud) {
+        await stage(id, 'Research and direction (Astra)');
+        script = await cloudScript(job, await previousScripts(job.niche_id), usage);
+        await assertLock();
+        const { count } = await sql`update videos set script = ${sql.json(script)}, updated_at = now()
+          where id = ${id} and status = 'generating' and script is null and submission_started_at is null`;
+        if (!count) throw new Error(`Video ${id} changed while scripting`);
       } else {
         let narration: Narration;
         if (job.narration) {
@@ -293,7 +316,9 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
 
       if (!qaPassed) {
         await stage(id, 'Quality check');
-        await checkVideo(video.file, video.duration, usage);
+        await checkVideo(video.file, video.duration, usage, cloud
+          ? (prompt, frames, schema) => astra(prompt, frames, schema, usage)
+          : undefined);
         const { count } = await sql`
           update videos set qa_passed_at = now(), stage = 'QA passed', stages = stages || ${stageEntry('QA passed')}, updated_at = now()
           where id = ${id} and status = 'generating'`;
@@ -317,7 +342,10 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
       await heartbeat();
       // videos_pipeline_slot_check guarantees a slot on automated rows. The niche's approval mode, brand copy
       // and the publication pause are read under lock inside scheduleVideo.
-      const status = await scheduleVideo(sql, id, video.file, script.title, script.caption, channels, current.scheduled_at!);
+      if (cloud && await slotOccupied(current.scheduled_at!, channels.map(c => c.postiz_integration_id))) {
+        throw new Error(`A post already occupies this ${current.niche_slug} slot in Postiz`);
+      }
+      const status = await scheduleVideo(sql, id, video.file, script.title, script.caption, channels, current.scheduled_at!, cloud);
       console.log(`video ${id}: ${status === 'drafted' ? 'drafted for approval at' : 'scheduled for'} ${current.scheduled_at!.toISOString()}`);
       return true;
     } catch (error) {
@@ -343,6 +371,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
     // Studio jobs keep their null slot, so a retry renders again and never schedules.
     let at = job.scheduled_at;
     if (slotProblem(job)) {
+      if (cloud) throw new Error('Only retry an upcoming slot in the pilot schedule');
       const [slot] = await sql<{ at: Date }[]>`
         select s.at from ${slots(7)}
         where n.id = ${job.niche_id} and s.at > now() + ${LEAD}::int * interval '1 second'
@@ -457,20 +486,27 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
     }
   }
   await heartbeat();
+  if (cloud) {
+    const missing = missingCredentials(true);
+    if (missing.length) throw new Error(`Cloud rendering requires ${missing.join(', ')}`);
+  }
   if (retryId) return await retry(retryId) ? 0 : 1;
   if (studioOnly) return await studio() ? 0 : 1;
   // Studio work runs after every automated batch, slots or not.
   const automated = await automate();
+  if (cloud) return automated ? 0 : 1;
   return await studio() && automated ? 0 : 1;
 
   async function automate() {
     let ok = true;
     // We hold the lock, so every automated 'generating' row belongs to a run that died or was held by a pause.
     const interrupted = await sql<{ id: string }[]>`
-      select id from videos where status = 'generating' and pipeline_niche_id is not null order by scheduled_at`;
+      select v.id from videos v join niches n on n.id = v.pipeline_niche_id
+      where v.status = 'generating' and (n.cloud_pilot_start is not null) = ${cloud} order by v.scheduled_at`;
     for (const { id } of interrupted) {
       console.log(`video ${id}: resuming interrupted job`);
       ok = await runJob(id) && ok;
+      if (cloud) return ok;
     }
 
     // Paused: start nothing new (no tips consumed); resumed jobs above hold at their handoff.
@@ -483,7 +519,14 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
     const open = await sql<{ niche_id: string; slug: string; at: Date }[]>`
       select distinct n.id as niche_id, n.slug, s.at from ${slots(1)}
       where n.status = 'active'
-        and s.at between now() + ${LEAD}::int * interval '1 second' and now() + interval '1 hour'
+        and (n.cloud_pilot_start is not null) = ${cloud}
+        and s.at between now() + ${LEAD}::int * interval '1 second' and now() + ${cloud ? 20 : 1}::int * interval '1 hour'
+        ${cloud ? sql`and n.slug in ('beauty', 'pickleball')
+          and (s.at at time zone 'utc')::date between n.cloud_pilot_start and n.cloud_pilot_start + 6
+          and not exists (select 1 from videos v join tips t on t.id = v.tip_id where t.niche_id = n.id
+            and v.scheduled_at = s.at and (v.status in ('drafted','scheduled','published') or v.submission_started_at is not null))
+          and (select count(*) from videos v where v.pipeline_niche_id = n.id and
+            (v.scheduled_at at time zone 'utc')::date = (s.at at time zone 'utc')::date) < 3` : sql``}
         and exists (select 1 from channels c
           where c.niche_id = n.id and c.automated and c.platform in ('youtube', 'instagram', 'facebook'))
         and not exists (select 1 from videos v where v.pipeline_niche_id = n.id and v.scheduled_at = s.at)
@@ -495,7 +538,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
       console.error(`Set ${missing.join(', ')} before the pipeline starts ${open.length} open slot(s); no tips consumed`);
       return false;
     }
-    await requireClaudeLogin();
+    if (!cloud) await requireClaudeLogin();
     for (const slot of open) {
       const when = slot.at.toISOString();
       try {
@@ -503,24 +546,38 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
           console.warn(`${slot.slug} ${when}: slot came too close while earlier jobs ran; skipping`);
           continue;
         }
-        // Fresh tip: approved, never used by an automated job and never distributed or submitted by hand
+        if (cloud) {
+          const routes = await sql<Channel[]>`select platform, postiz_integration_id from channels where niche_id = ${slot.niche_id} and automated`;
+          if (await slotOccupied(slot.at, routes.map(c => c.postiz_integration_id))) {
+            console.log(`${slot.slug} ${when}: already occupied in Postiz`);
+            continue;
+          }
+        }
+        // A cloud topic needs an existing illustration set or a full court storyboard.
+        const artwork = slot.slug === 'pickleball'
+          ? sql`cardinality(t.visuals) = 6`
+          : sql`t.slug = any(${EPISODES}::text[]) and t.slug not in ('antiperspirant-timing','moisturizer-timing')`;
+        // Never used by an automated job and never distributed or submitted by hand
         // (an unconfirmed manual submission may have posted). Manual previews don't count.
         const [job] = await sql<{ id: string }[]>`
           insert into videos (tip_id, status, pipeline_niche_id, scheduled_at, stage, stages)
           select t.id, 'generating', ${slot.niche_id}, ${slot.at}, 'Queued', ${stageEntry('Queued')}
           from tips t
-          where t.niche_id = ${slot.niche_id} and t.status = 'approved'
+          where t.niche_id = ${slot.niche_id} and ${cloud
+            ? sql`t.status in ('draft','approved') and ${artwork}`
+            : sql`t.status = 'approved'`}
             and not exists (select 1 from videos v where v.tip_id = t.id
               and (v.pipeline_niche_id is not null or v.status in ('drafted', 'scheduled', 'published')
                 or v.submission_started_at is not null))
-          order by t.created_at, t.id limit 1
+          order by t.created_at, ${cloud ? sql`t.slug` : sql`t.id`} limit 1
           on conflict do nothing
           returning id`;
         if (!job) {
-          console.warn(`${slot.slug} ${when}: no fresh approved tip; skipping. Approve more tips.`);
+          console.warn(`${slot.slug} ${when}: no fresh eligible tip; skipping.`);
           continue;
         }
         ok = await runJob(job.id) && ok;
+        if (cloud) return ok;
       } catch (error) {
         if (error instanceof LockLost) throw error;
         console.error(`${slot.slug} ${when}: ${error instanceof Error ? error.message : String(error)}`);

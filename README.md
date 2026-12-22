@@ -332,6 +332,18 @@ Run a separate **Comments** service on Railway. Postiz publishes the video; Glac
 
 ## Automated pipeline
 
+### Glow Theory and Paddle IQ cloud pilots
+
+Run `pnpm pipeline cloud` hourly on Railway with `apps/pipeline/glow.Dockerfile`, no public domain and restart **Never**. Set `DATABASE_URL`, a direct `DATABASE_URL_UNPOOLED` for the lock, `OPENAI_API_KEY`, `VOICE_PROVIDER=elevenlabs`, `ELEVENLABS_VOICE_ID` (Brian), `ELEVENLABS_API_KEY`, `POSTIZ_URL` and `POSTIZ_API_KEY`. Apply migrations through `022_paddle_pilot.sql` before starting. The worker needs no CLI logins.
+
+Set `cloud_pilot_start` on each participating niche (`beauty` or `pickleball`) to its first UTC publication date. Select the channels and three daily UTC times per brand in Automation. For seven days the cloud worker prepares up to three videos per brand per day, one video per run, up to 20 hours ahead. Astra researches unused topics, including draft tips. Glow Theory uses existing illustrations. Paddle IQ uses six-shot court storyboards, checks rulings against USA Pickleball and renders Brian at 1.15×. After quality checks pass, **Automatic** schedules the video for its slot. **Approval required** creates drafts instead. Switching to automatic does not release existing drafts; schedule those in Publishing.
+
+Failed jobs stay visible in Pipelines; retry an upcoming slot with `pnpm pipeline cloud retry <video-uuid>` only after checking the failure and any Postiz submission.
+
+Pause the brand to stop new work. The pilot does not renew automatically. Clear the publish times before clearing `cloud_pilot_start` to avoid handing those times to the Mac timer.
+
+### Local worker
+
 `apps/pipeline` (`@glacier/pipeline`) is a one-shot worker. The Mac mini's launchd timer runs `pnpm pipeline` every 15 minutes. Each run:
 
 1. Takes a Postgres advisory lock on a dedicated unpooled connection. If another run holds it, the run logs that and exits 0. No transaction stays open while rendering.
@@ -460,7 +472,7 @@ Automated checks replace per-video review, so posts go out without anyone approv
 | `/channels` | One table of accounts, platforms, status, followers and recent posts | **New** connects Facebook, Instagram or YouTube. The row menu lets you reauthorize or disconnect. |
 | `/automation` | One row per channel with its brand, publishing mode and daily UTC times | Select a channel to enable automation or edit shared settings. Filter by brand to edit it directly. Pause or resume all automated publishing. |
 | `/comments` | Private | Review comments and reply banks, manage accounts and pause sending |
-| `/videos` | A video shows **Published** once any linked channel confirms a release, even if other channels are still scheduled. Published cards total available views, likes and comments across linked posts. A dash means no count was reported. | |
+| `/videos` | A video shows **Published** once any linked channel confirms a release, even if other channels are still scheduled. Sort by date or by most views, likes or comments across linked posts. Missing counts show a dash and sort last. | |
 | `/analytics` | Compare channels and brands, chart reach and engagement, find breakout posts, and export channel results | |
 | `/pipelines/new` | | Write and render studio scripts (below) |
 
@@ -610,13 +622,25 @@ Append **Collection → Pip** from `../out/pickleball/Pip.blend` with **Instance
 
 Blender scripts can call `add_pip(scene, 'pickleball', shirt='#3476CA', logo=path)` from `character.py` directly. The returned objects include `Move climber` (whole rig), `Hips`, `Grip.L/R` (hands) and `Pivot.L/R` (feet). Keyframe those in the scene, then call `check_reach(objects, frame)` after `scene.frame_set(frame)` to catch slipping IK targets. This does not change the Remotion pipeline.
 
+### Paddle IQ
+
+For manual Blender shorts, start with [the court and sample serve](apps/generator/blender/paddle_court.py). From `apps/generator/blender/`, run `blender -b --factory-startup --python-exit-code 1 -P paddle_court.py -- ../out/pickleball/serve` with a **new** output directory. Omit `--` and the directory for an in-memory check.
+
+`court()` returns the portrait camera, ball and player factory. Court coordinates are metres from the left sideline and net; players face −Y at heading zero. Use [Shot](apps/generator/blender/pickleball.py) for `serve`, `drive`, `drop`, `dink`, `volley` or `overhead`. Set outgoing velocity (m/s) and spin (rad/s) in player space. For a return, pass the previous shot's `outgoing` as `incoming` and its elapsed flight time as `arrival`. Place the player so `contact(kind)` meets that ball. Flight models gravity, approximate drag, spin and bounce, not paddle elasticity.
+
+Render and export at **24 fps**, including the outro. Sample a fresh pose and camera position for every frame, even in slow motion. Use physical seconds relative to contact, including zero. Slow the replay clock, not the physics. Store the result of `shot.sample(ball, t, frame)` as `motion` in each `tracks.json` row; add other players with `move((dx, dy), t, frame, watch=ball.location)` or `dodge=True`. Give each cut a distinct `cut` value. The frame renderer checks the saved poses, planted shoes, paddle contact and ball path before reusing or rendering frames.
+
 ### Bouldering
 
 For climbing technique videos, start with [the Blender wall](apps/generator/blender/bouldering-wall.blend). **Save As** a new file under `apps/generator/out/` before editing. Pick `Hip Turn` (the original) or `Cross Step` in the scene selector. Both use the same `Studio` panels, lighting and portrait camera. In `Layout`, move holds and volumes along X/Z, rotate around Y, or duplicate with Shift+D. Each hold includes its bolt.
 
 For new shorts, append [Pip](apps/generator/blender/climber-pip.blend) via **File → Append → climber-pip.blend → Collection → Climber** with **Instance Collections** off. The mascot print is embedded. Move `Move climber` to place the whole rig. Set `Grip.L/R` and `Pivot.L/R` at the holds, rotate the pivots to edge the shoes, then pose `Hips` and the elbow and knee guides. The limbs use non-stretch IK; the outfit, head and bag follow without a cloth bake. The starting contacts fit `Hip Turn`, not arbitrary routes. Check new moves against the holds: IK doesn't simulate gravity or friction.
 
-For Pip, use `pip` instead of `mpfb` in both commands below. Output goes to `../out/bouldering/Hip Turn - Pip/`. The generator checks reach before rendering.
+For new Crux Lab takes, use [climbing.py](apps/generator/blender/climbing.py) with `Climber(scene.objects)` on a fresh Pip rig. Supply contact positions in metres relative to `Move climber`. Use `transfer(start_hips, end_hips, contacts, limb, target, u)` to shift weight before reaching or stepping (`u` runs from zero to one). For flags and other custom positions use `pose(hips, contacts, free)`. Store `bake(frame)` as `motion` on each tracking row. The Blender frame renderer checks reach and planted contacts before rendering.
+
+For a two-hand jump, create `Dyno(climber, start, target)` once. `start` maps `Grip.L`, `Grip.R`, `Pivot.L`, `Pivot.R` to `mathutils.Vector` positions; `target` is the center of the finishing jug. Store `jump.sample(seconds, frame)` as `motion`. Sample the same move for every angle, using physical seconds relative to hand release (zero). Slow the clock for replays, not gravity. The flight check uses an estimated body center of mass, not a full muscle or friction simulation.
+
+For Hip Turn with Pip, use `pip` instead of `mpfb` in both commands below. Output goes to `../out/bouldering/Hip Turn - Pip/`.
 
 Add [the climber](apps/generator/blender/climber.blend) with **File → Append → climber.blend → Collection → Climber**. Disable **Instance Collections** to edit the rig. The starting pose fits `Hip Turn`. Use `Move climber` for placement, `Grip.L/R` for the hands, `Pivot.L/R` for the shoe tips and `Hips` for weight shifts. Use the elbow and knee guides to control the bend. Adjust muscle definition on `Climber | proportions`; the shirt follows. Bake the shorts after blocking the animation. The [MB-Lab license](https://github.com/animate1978/MB-Lab/blob/master/license.txt) applies to the 3D model, not the rendered videos.
 

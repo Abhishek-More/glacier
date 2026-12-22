@@ -17,7 +17,6 @@ export type Brand = {
   times: string[];
   default_caption: string;
   hashtags: string;
-  disclosure: string;
   approval_required: boolean;
   channels: { id: string; platform: string; automated: boolean }[];
 };
@@ -31,7 +30,7 @@ export const automation = () => read(async tx => {
   const [brands, [control], posts, holds] = await Promise.all([
     tx<Brand[]>`select n.id, n.xmin::text as version, coalesce(nullif(n.brand_name, ''), n.name) as name, n.name as niche, n.brand_name, n.status,
         array(select to_char(t, 'HH24:MI') from unnest(n.publish_times) t order by t) as times,
-        n.default_caption, n.hashtags, n.disclosure, n.approval_required,
+        n.default_caption, n.hashtags, n.approval_required,
         ${savedChannels(tx)} as channels
       from niches n order by 3`,
     tx<{ paused: boolean }[]>`select paused from publication_control`,

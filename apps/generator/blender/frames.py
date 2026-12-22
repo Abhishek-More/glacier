@@ -12,11 +12,43 @@ def render_poses():
     scene = bpy.context.scene
     blend = Path(bpy.data.filepath)
     out = blend.parent
-    ids = sorted({row['frame'] for row in json.loads((out / 'tracks.json').read_text())})
+    tracks = json.loads((out / 'tracks.json').read_text())
+    ids = sorted({row['frame'] for row in tracks})
     if not ids or ids[0] < scene.frame_start or ids[-1] > scene.frame_end:
         raise ValueError('Tracking data does not match the animation range')
     if scene.render.use_motion_blur or bpy.data.is_dirty:
         raise ValueError('Save the baked scene with motion blur off before rendering isolated poses')
+
+    if 'pickleball' in scene or 'Wall angle' in scene.objects:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+    if 'pickleball' in scene:
+        from pickleball import check_take
+        check_take(scene, tracks)
+
+    if 'Wall angle' in scene.objects and 'Pip | kit' in scene.objects:
+        from climbing import check_pose
+
+        # Check the actual saved poses before cache reuse or destructive retiming.
+        previous = {}
+        last_cut = None
+        seen = set()
+        for row in tracks:
+            frame = row['frame']
+            if frame in seen:
+                continue
+            seen.add(frame)
+            scene.frame_set(frame)
+            if row.get('cut') != last_cut:
+                previous = {}
+                last_cut = row.get('cut')
+            motion = row.get('motion')
+            check_pose(scene.objects, frame, motion)
+            for name, point in motion.items():
+                if name != 'flight' and name in previous and previous[name] != point:
+                    raise ValueError(f'Frame {frame}: release {name} before changing holds')
+            previous = motion
 
     cache = out / 'frames'
     cache.mkdir(exist_ok=True)

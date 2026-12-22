@@ -64,7 +64,7 @@ export function costs(selected?: string) {
         forecast: total(rows.map(r => r.forecast ?? r.usd)) };
     });
     const period = history.find(h => h.key === month)!;
-    const llms = usage.filter(u => u.provider === 'claude' || u.provider === 'codex');
+    const llms = usage.filter(u => u.provider === 'claude' || u.provider === 'codex' || u.provider === 'openai');
     const alerts: string[] = [];
     for (const row of period.rows) {
       if (row.failed || row.stale) alerts.push(`${row.label}: ${row.failed ? 'sync failed' : 'reading is stale'}. ${row.synced ? 'Showing the last successful reading.' : ''}`);
@@ -76,7 +76,7 @@ export function costs(selected?: string) {
     }
     const inbox = reports.find(r => r.month === month && r.provider === 'receipts');
     if (inbox?.failed_at) alerts.push('Receipt sync failed. Previously imported receipts are preserved.');
-    const seconds = total(usage.filter(u => u.provider === 'render').map(u => u.seconds));
+    const seconds = total(usage.filter(u => u.provider === 'render' && u.model !== 'Railway').map(u => u.seconds));
     // Illustrative full-load M4 Mac mini (Apple HT103253), not a power meter or the user's tariff.
     const electricity = seconds == null ? null : seconds / 3600 * 0.065 * 0.17;
     return { period, current, history, alerts, runs, usage, electricity, inbox: inbox?.lines[0]?.detail,

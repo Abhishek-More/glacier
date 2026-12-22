@@ -5,6 +5,7 @@ import type { Tone } from './golf/visual';
 import { PICK_CARDS, type Script } from '../src/script';
 import { ChalkBagScene } from './ChalkBagScene';
 import { GlowTheory } from './GlowTheory';
+import { PaddleCourt } from './PaddleCourt';
 
 export const FPS = 30;
 
@@ -52,6 +53,18 @@ export const Short = ({ hook, words, beats, narrated, affiliate }: ShortProps) =
       </div>
     </div>
   );
+  if (visual.camera === 'court') {
+    const lines = toLines(words);
+    const line = lines[lines.findLastIndex(candidate => candidate[0].start <= time)] ?? [];
+    return (
+      <AbsoluteFill>
+        {narrated && <Html5Audio src={staticFile('voice.wav')} />}
+        <PaddleCourt shot={visual.shot} heading={visual.heading} opening={beatIndex === 0}
+          progress={progress} line={line} time={time} />
+        {disclosure}
+      </AbsoluteFill>
+    );
+  }
   if ('heading' in visual) {
     return (
       <AbsoluteFill>

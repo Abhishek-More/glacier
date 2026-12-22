@@ -15,7 +15,7 @@ type Probe = {
   streams: { codec_type: string; codec_name: string; width?: number; height?: number; pix_fmt?: string; r_frame_rate: string; duration?: string }[];
 };
 
-export async function checkVideo(file: string, duration: number, meter?: Meter): Promise<void> {
+export async function checkVideo(file: string, duration: number, meter?: Meter, vision = complete): Promise<void> {
   const probe = await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries',
     'format=format_name:stream=codec_type,codec_name,width,height,pix_fmt,r_frame_rate,duration', file]);
   const { format, streams } = JSON.parse(probe.stdout) as Probe;
@@ -58,7 +58,7 @@ export async function checkVideo(file: string, duration: number, meter?: Meter):
     return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: stdout.toString('base64') } } as const;
   }));
 
-  const verdict = await complete(PROMPT, [...frames, { type: 'text', text: `${frames.length} frames from a ${measured.toFixed(1)}s video.` }], {
+  const verdict = await vision(PROMPT, [...frames, { type: 'text', text: `${frames.length} frames from a ${measured.toFixed(1)}s video.` }], {
     type: 'object', additionalProperties: false, required: ['pass', 'reason'],
     properties: { pass: { type: 'boolean' }, reason: { type: 'string' } },
   }, meter) as { pass?: unknown; reason?: unknown } | null | undefined;

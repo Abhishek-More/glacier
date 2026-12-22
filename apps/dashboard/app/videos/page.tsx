@@ -9,7 +9,7 @@ import { library, UUID, type Video } from '../../lib/data';
 import { ago, clock, compact } from '../../lib/format';
 import { postResults, sampleSettled } from '../../lib/insights';
 import { videoCounters } from '../../lib/native-analytics';
-import { COMMENTS, find, LIKES, recentReleases, total, value, VIEWS } from '../../lib/postiz';
+import { COMMENTS, find, LIKES, recentReleases, value, VIEWS } from '../../lib/postiz';
 
 export default function Page({ searchParams }: PageProps<'/videos'>) {
   return <Shell title="Video library" section="/videos"><Library searchParams={searchParams} /></Shell>;
@@ -21,6 +21,7 @@ const STATS = [
   ['likes', Heart, LIKES],
   ['comments', MessageCircle, COMMENTS],
 ] as const;
+type Totals = Record<typeof STATS[number][0], number | null>;
 const STATUSES = { generating: 'Generating', rendered: 'Rendered', drafted: 'Drafted', scheduled: 'Scheduled', published: 'Published', failed: 'Failed' } as const;
 const DAYS = { 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days' } as const;
 type Query = { q?: string; status?: string; brand?: string; days?: string; sort?: string };
@@ -34,17 +35,20 @@ const href = (query: Query, change: Partial<Query>) => {
 async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParams'>) {
   const raw = await searchParams;
   const [status, brandId, days] = [one(raw.status), one(raw.brand), one(raw.days)];
+  const sort = one(raw.sort);
+  const metric = STATS.find(([key]) => key === sort)?.[0];
   const query: Query = {
     q: one(raw.q)?.slice(0, 100),
     status: status && Object.hasOwn(STATUSES, status) ? status : undefined,
     brand: brandId && UUID.test(brandId) ? brandId : undefined,
     days: days && Object.hasOwn(DAYS, days) ? days : undefined,
-    sort: one(raw.sort) === 'oldest' ? 'oldest' : undefined,
+    sort: sort === 'oldest' ? sort : metric,
   };
   const published = await recentReleases();
+  const rank = metric && (!query.status || query.status === 'published');
   const { list, counts, brands } = await library({
-    q: query.q, status: query.status as Video['status'] | undefined, brand: query.brand, days: Number(query.days) || undefined, oldest: !!query.sort,
-  }, LIMIT, published.map(p => p.id));
+    q: query.q, status: query.status as Video['status'] | undefined, brand: query.brand, days: Number(query.days) || undefined, oldest: sort === 'oldest',
+  }, rank ? null : LIMIT, published.map(p => p.id));
   const count = [...counts.values()].reduce((a, b) => a + b, 0);
   const shown = query.status ? counts.get(query.status as Video['status']) ?? 0 : count;
   const filtered = !!(query.q || query.status || query.brand || query.days);
@@ -59,13 +63,32 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
     videoCounters(linked, [...ids]),
     postResults([...linked.slice(0, 10), ...sampleSettled(linked, now)], now),
   ]);
+  const totals = new Map<Video, Totals>();
+  for (const video of list) {
+    if (video.status !== 'published') continue;
+    const sums: Totals = { views: null, likes: null, comments: null };
+    for (const id of new Set(video.postiz_post_ids)) {
+      const counter = counters.get(id);
+      for (const [key, , patterns] of STATS) {
+        const n = counter?.[key] ?? value(find(metrics.get(id), patterns));
+        if (n != null && Number.isFinite(n)) sums[key] = (sums[key] ?? 0) + n;
+      }
+    }
+    totals.set(video, sums);
+  }
+  // Rank before the display limit. Stable sort keeps newest first for ties, including missing counts.
+  if (rank) {
+    list.sort((a, b) => (totals.get(b)?.[metric] ?? -1) - (totals.get(a)?.[metric] ?? -1));
+    if (list.length > LIMIT) list.length = LIMIT;
+  }
+
   function engagement(video: Video) {
-    if (video.status !== 'published') return null;
-    const postIds = [...new Set(video.postiz_post_ids)];
+    const sums = totals.get(video);
+    if (!sums) return null;
     return (
       <dl className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] font-medium tabular-nums">
-        {STATS.map(([key, Icon, patterns]) => {
-          const amount = total(postIds.map(id => counters.get(id)?.[key] ?? value(find(metrics.get(id), patterns))));
+        {STATS.map(([key, Icon]) => {
+          const amount = sums[key];
           return (
             <div key={key} className="flex items-center gap-1" title={`${key}: ${amount?.toLocaleString('en-US') ?? 'Unavailable'}`}>
               <dt><Icon size={14} className="text-muted-foreground" aria-hidden /><span className="sr-only">{key}</span></dt>
@@ -111,6 +134,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
         <Jump label="Sort" value={query.sort ?? ''} options={[
           { value: '', label: 'Newest first', href: href(query, { sort: undefined }) },
           { value: 'oldest', label: 'Oldest first', href: href(query, { sort: 'oldest' }) },
+          ...STATS.map(([key]) => ({ value: key, label: `Most ${key}`, href: href(query, { sort: key }) })),
         ]} />
       </span>
     </div>

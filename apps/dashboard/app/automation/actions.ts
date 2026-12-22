@@ -86,7 +86,6 @@ const Settings = z.object({
     return [...new Set(list.map(t => t.padStart(5, '0')))].sort();
   }),
   approval: z.enum(['automatic', 'approval']),
-  disclosure: z.string().trim().min(1, 'Add a disclosure for affiliate links.').max(300, 'Keep the disclosure to 300 characters.'),
   default_caption: z.string().trim().max(1000, 'Keep the default caption to 1,000 characters.'),
   hashtags: z.string().trim().max(300, 'Keep hashtags to 300 characters.'),
 });
@@ -130,7 +129,7 @@ export async function saveAutomation(form: FormData) {
       }
       await tx`update niches set brand_name = ${s.brand_name}, status = ${s.status},
         publish_times = ${`{${s.times.join(',')}}`}::time[], approval_required = ${approval},
-        disclosure = ${s.disclosure}, default_caption = ${s.default_caption}, hashtags = ${s.hashtags}
+        default_caption = ${s.default_caption}, hashtags = ${s.hashtags}
         where id = ${s.niche}`;
       return { hold: approval && !previous.approval_required };
     });

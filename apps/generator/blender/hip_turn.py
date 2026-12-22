@@ -10,7 +10,8 @@ from mathutils import Quaternion, Vector
 
 assets = Path(__file__).resolve().parent
 sys.path.insert(0, str(assets))
-from character import add_pip, check_reach
+from character import add_pip
+from climbing import check_pose
 
 variant = 'pip' if 'pip' in sys.argv else 'mpfb' if 'mpfb' in sys.argv else ''
 label = {'pip': 'Pip', 'mpfb': 'MPFB', '': 'Crux Lab'}[variant]
@@ -172,10 +173,13 @@ def project(point):
 
 
 tracks = []
+if variant == 'pip':
+    planted = {name: list(objects[name].matrix_world.translation)
+               for name in ('Grip.L', 'Pivot.L', 'Pivot.R')}
 for f in range(1, scene.frame_end + 1):
     scene.frame_set(f)
     if variant == 'pip':
-        check_reach(objects, f)
+        check_pose(objects, f, planted)
     tracks.append({
         'hold': project(Vector((-.517, .07, 2.164))),
         'toe': project(pivot.matrix_world.translation),

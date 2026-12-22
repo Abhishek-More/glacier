@@ -37,6 +37,17 @@ const Beauty = z.object({
   }
 });
 
+const Court = z.object({
+  camera: z.enum(['court']),
+  shot: z.enum([
+    'toe', 'momentum', 'volley', 'reset', 'dink', 'bounce', 'serve', 'short', 'foot', 'drop', 'return', 'rush',
+    'tape', 'net', 'post', 'line', 'out', 'long', 'body', 'hand', 'miss', 'double', 'spin', 'reach', 'winner',
+    'protest', 'smug', 'ready', 'follow',
+  ]),
+  heading: z.string().trim().min(1).max(20),
+}).strict();
+export type CourtShot = z.infer<typeof Court>['shot'];
+
 const beat = z.object({
   // Handwritten scripts and saved drafts may predate shot hints.
   shotHint: z.string().trim().min(1).max(160).optional(),
@@ -68,6 +79,7 @@ const spoken = (script: { beats: { narration: string }[] }, ctx: z.core.$Refinem
 
 export const Script = z.discriminatedUnion('niche', [
   base.extend({ niche: z.literal('beauty'), beats: beats(Beauty) }),
+  base.extend({ niche: z.literal('pickleball'), beats: beats(Court) }),
   base.extend({ niche: z.literal('bouldering'), beats: beats(Bouldering) }),
   base.extend({ niche: z.literal('golf'), beats: beats(Golf) }),
 ]).superRefine(spoken);

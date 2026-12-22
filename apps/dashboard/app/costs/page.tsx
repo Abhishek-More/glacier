@@ -10,7 +10,7 @@ import { ago, clock } from '../../lib/format';
 import { studioAccess } from '../../lib/studio';
 
 const money = (usd: number | null) => usd == null ? '–' : usd > 0 && usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`;
-const names: Record<string, string> = { claude: 'Claude', codex: 'Codex', elevenlabs: 'ElevenLabs', kokoro: 'Kokoro', render: 'Render' };
+const names: Record<string, string> = { claude: 'Claude', codex: 'Codex', openai: 'OpenAI API', elevenlabs: 'ElevenLabs', kokoro: 'Kokoro', render: 'Render' };
 const tones = { actual: 'success', estimated: 'accent', included: 'neutral', unavailable: 'warning' } as const;
 const monthName = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const status = (kind: Line['kind']) => <Status tone={tones[kind]}>{kind[0].toUpperCase() + kind.slice(1)}</Status>;
