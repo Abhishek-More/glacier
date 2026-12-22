@@ -15,7 +15,7 @@ import { publishableRenders } from '../../publishing/new/types';
 import { clock, compact, today } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
 import { postResults } from '../../../lib/insights';
-import { find, LIKES, POST_STATE, posts, settle, value, VIEWS } from '../../../lib/postiz';
+import { COMMENTS, find, LIKES, POST_STATE, posts, settle, value, VIEWS } from '../../../lib/postiz';
 import { videoCounters } from '../../../lib/native-analytics';
 
 export default function Page({ params }: PageProps<'/videos/[id]'>) {
@@ -70,7 +70,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
       <div className="grid grid-cols-1 items-start gap-3 [overflow-wrap:anywhere] @3xl/main:grid-cols-[min(36%,43svh)_minmax(0,1fr)] @3xl/main:grid-rows-[auto_1fr] @3xl/main:gap-x-8 @3xl/main:gap-y-5 @5xl/main:gap-x-12">
         <div className="space-y-1.5 @3xl/main:space-y-3">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground @3xl/main:gap-x-3">
-            <VideoStatus video={v} />
+            {published.length ? <Status tone="success">Published</Status> : <VideoStatus video={v} />}
             <span className="font-medium text-foreground">{v.niche}</span>
             <span aria-hidden className="h-3 border-l" />
             <LocalTime value={v.created_at} />
@@ -131,8 +131,13 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                     </div>
                     {post.error && <p className="mt-3 text-destructive">{post.error}</p>}
                     <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-3 text-[13px] text-muted-foreground">
-                      <span><strong className="font-semibold text-foreground">{compact(counter ? counter.views : value(find(stats, VIEWS)))}</strong> views</span>
-                      <span><strong className="font-semibold text-foreground">{compact(counter ? counter.likes : value(find(stats, LIKES)))}</strong> likes</span>
+                      {post.state === 'PUBLISHED' && ([
+                        ['view', counter ? counter.views : value(find(stats, VIEWS))],
+                        ['like', counter ? counter.likes : value(find(stats, LIKES))],
+                        ['comment', counter ? counter.comments : value(find(stats, COMMENTS))],
+                      ] as const).map(([label, amount]) => (
+                        <span key={label}><strong className="font-semibold text-foreground">{compact(amount)}</strong> {label}{amount === 1 ? '' : 's'}</span>
+                      ))}
                       {post.releaseURL && <a href={post.releaseURL} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 font-medium text-primary hover:underline">
                         View post<ExternalLink size={13} aria-hidden />
                       </a>}

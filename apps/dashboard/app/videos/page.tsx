@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { Eye, Heart, MessageCircle, Search } from 'lucide-react';
 import Link from 'next/link';
 import { Empty, VideoStatus } from '../../components/bits';
 import { Jump, Refresh } from '../../components/client';
@@ -6,13 +6,21 @@ import { Shell } from '../../components/shell';
 import { Input } from '../../components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { library, UUID, type Video } from '../../lib/data';
-import { ago, clock } from '../../lib/format';
+import { ago, clock, compact, today } from '../../lib/format';
+import { postResults, sampleSettled } from '../../lib/insights';
+import { videoCounters } from '../../lib/native-analytics';
+import { COMMENTS, find, LIKES, posts, settle, total, value, VIEWS } from '../../lib/postiz';
 
 export default function Page({ searchParams }: PageProps<'/videos'>) {
   return <Shell title="Video library" section="/videos"><Library searchParams={searchParams} /></Shell>;
 }
 
 const LIMIT = 120;
+const STATS = [
+  ['views', Eye, VIEWS],
+  ['likes', Heart, LIKES],
+  ['comments', MessageCircle, COMMENTS],
+] as const;
 const STATUSES = { generating: 'Generating', rendered: 'Rendered', drafted: 'Drafted', scheduled: 'Scheduled', published: 'Published', failed: 'Failed' } as const;
 const DAYS = { 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days' } as const;
 type Query = { q?: string; status?: string; brand?: string; days?: string; sort?: string };
@@ -33,13 +41,41 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
     days: days && Object.hasOwn(DAYS, days) ? days : undefined,
     sort: one(raw.sort) === 'oldest' ? 'oldest' : undefined,
   };
+  const recent = (await settle(posts(today())))?.data ?? [];
+  const published = recent.filter(p => p.state === 'PUBLISHED');
   const { list, counts, brands } = await library({
     q: query.q, status: query.status as Video['status'] | undefined, brand: query.brand, days: Number(query.days) || undefined, oldest: !!query.sort,
-  }, LIMIT);
-  const total = [...counts.values()].reduce((a, b) => a + b, 0);
-  const shown = query.status ? counts.get(query.status as Video['status']) ?? 0 : total;
+  }, LIMIT, published.map(p => p.id));
+  const count = [...counts.values()].reduce((a, b) => a + b, 0);
+  const shown = query.status ? counts.get(query.status as Video['status']) ?? 0 : count;
   const filtered = !!(query.q || query.status || query.brand || query.days);
-  if (!filtered && !total) return <Empty>No videos yet.</Empty>;
+  if (!filtered && !count) return <Empty>No videos yet.</Empty>;
+
+  const ids = new Set(list.flatMap(v => v.status === 'published' ? v.postiz_post_ids : []));
+  const linked = published.filter(p => ids.has(p.id)).sort((a, b) => Date.parse(b.publishDate) - Date.parse(a.publishDate));
+  for (const p of recent) ids.delete(p.id);
+  const now = Date.now();
+  const [counters, metrics] = await Promise.all([
+    videoCounters(linked, [...ids]),
+    postResults([...linked.slice(0, 10), ...sampleSettled(linked, now)], now),
+  ]);
+  function engagement(video: Video) {
+    if (video.status !== 'published') return null;
+    const postIds = [...new Set(video.postiz_post_ids)];
+    return (
+      <dl className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] font-medium tabular-nums">
+        {STATS.map(([key, Icon, patterns]) => {
+          const amount = total(postIds.map(id => counters.get(id)?.[key] ?? value(find(metrics.get(id), patterns))));
+          return (
+            <div key={key} className="flex items-center gap-1" title={`${key}: ${amount?.toLocaleString('en-US') ?? 'Unavailable'}`}>
+              <dt><Icon size={14} className="text-muted-foreground" aria-hidden /><span className="sr-only">{key}</span></dt>
+              <dd>{compact(amount)}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    );
+  }
 
   const brand = brands.find(b => b.id === query.brand)?.name;
   const scope = [query.q && `match “${query.q}”`, brand && `in ${brand}`, query.days && `from the ${DAYS[Number(query.days) as keyof typeof DAYS].toLowerCase()}`]
@@ -49,7 +85,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
     <Tabs value={query.status ?? 'all'}>
       <TabsList variant="line" aria-label="Video status"
         className="w-full justify-start gap-5 overflow-x-auto border-b px-0 [scrollbar-width:none] group-data-horizontal/tabs:h-11 *:flex-none *:px-0 *:after:bg-primary *:data-active:text-primary">
-        {[['all', 'All', total] as const, ...Object.entries(STATUSES).map(([key, label]) => [key, label, counts.get(key as Video['status']) ?? 0] as const)]
+        {[['all', 'All', count] as const, ...Object.entries(STATUSES).map(([key, label]) => [key, label, counts.get(key as Video['status']) ?? 0] as const)]
           .map(([key, label, count]) => <TabsTrigger key={key} value={key} nativeButton={false}
             render={<Link href={href(query, { status: key === 'all' ? undefined : key })} />}>
             {label}<span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
@@ -103,6 +139,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
               <p className="truncate text-muted-foreground">{v.niche} · {ago(v.created_at)}</p>
             </div>
             <VideoStatus video={v} />
+            {engagement(v)}
           </Link>
         ))}
       </div>

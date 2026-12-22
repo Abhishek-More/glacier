@@ -35,18 +35,18 @@ export type VideoCounter = {
   views: number | null; likes: number | null; comments: number | null;
 };
 
-export async function videoCounters(posts: Post[]) {
+export async function videoCounters(posts: Post[], outsideWindow: string[] = []) {
   const byId = new Map(posts.filter(nativeVideo).map(p => [p.id, p]));
-  if (!byId.size) return new Map<string, VideoCounter>();
+  if (!byId.size && !outsideWindow.length) return new Map<string, VideoCounter>();
   const rows = await settle(read(tx => tx<VideoCounter[]>`
     select post_id, integration_id, video_id, published_at, checked_at,
       views::float8, likes::float8, comments::float8
     from (select * from youtube_videos union all select * from facebook_videos) videos
-    where post_id in ${tx([...byId.keys()])} and checked_at > now() - interval '30 days'`));
+    where post_id in ${tx([...byId.keys(), ...outsideWindow])} and checked_at > now() - interval '30 days'`));
   const counters = new Map<string, VideoCounter>();
   for (const row of rows ?? []) {
-    const post = byId.get(row.post_id)!;
-    if (row.integration_id !== post.integration.id || (post.releaseId && row.video_id !== post.releaseId)) continue;
+    const post = byId.get(row.post_id);
+    if (post && (row.integration_id !== post.integration.id || (post.releaseId && row.video_id !== post.releaseId))) continue;
     counters.set(row.post_id, row);
   }
   return counters;

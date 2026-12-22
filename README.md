@@ -460,6 +460,7 @@ Automated checks replace per-video review, so posts go out without anyone approv
 | `/channels` | One table of accounts, platforms, status, followers and recent posts | **New** connects Facebook, Instagram or YouTube. The row menu lets you reauthorize or disconnect. |
 | `/automation` | One row per channel with its brand, publishing mode and daily UTC times | Select a channel to enable automation or edit shared settings. Filter by brand to edit it directly. Pause or resume all automated publishing. |
 | `/comments` | Private | Review comments and reply banks, manage accounts and pause sending |
+| `/videos` | Browse videos by status. Published cards total available views, likes and comments across linked posts. A dash means no count was reported. | |
 | `/analytics` | Compare channels and brands, chart reach and engagement, find breakout posts, and export channel results | |
 | `/pipelines/new` | | Write and render studio scripts (below) |
 

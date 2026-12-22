@@ -42,8 +42,8 @@ export async function read<T>(fn: (tx: Tx) => Promise<T>) {
   return (await pool.begin('read only', fn)) as T;
 }
 
-const videos = (tx: Tx) => tx`
-  select v.id, coalesce(v.script->>'title', v.narration->>'title') as title, t.mistake as tip, n.name as niche, v.status, v.stage, v.progress, v.stages,
+const videos = (tx: Tx, status = tx`v.status`) => tx`
+  select v.id, coalesce(v.script->>'title', v.narration->>'title') as title, t.mistake as tip, n.name as niche, ${status} as status, v.stage, v.progress, v.stages,
     v.error, v.created_at, v.updated_at, v.rendered_at, v.duration_seconds, v.preview_url, v.postiz_post_ids
   from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id`;
 
@@ -71,17 +71,22 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export type LibraryFilter = { q?: string; status?: Video['status']; brand?: string; days?: number; oldest?: boolean };
 
 // ponytail: ilike scan over title and tip; add a trigram index if the library grows past a few thousand videos.
-export const library = (f: LibraryFilter, limit: number) => read(async tx => {
+export const library = (f: LibraryFilter, limit: number, published: string[]) => read(async tx => {
+  // The pipeline stops at scheduled. Native counters also cover posts outside Postiz's 30-day window.
+  const status = tx`case when v.postiz_post_ids && ${published}::text[]
+    or exists (select 1 from youtube_videos where post_id = any(v.postiz_post_ids) and checked_at > now() - interval '30 days')
+    or exists (select 1 from facebook_videos where post_id = any(v.postiz_post_ids) and checked_at > now() - interval '30 days')
+    then 'published' else v.status end`;
   const like = f.q && `%${f.q.replace(/[\\%_]/g, '\\$&')}%`;
   const scope = tx`where true
     ${like ? tx`and (coalesce(v.script->>'title', v.narration->>'title') ilike ${like} or t.mistake ilike ${like})` : tx``}
     ${f.brand ? tx`and n.id = ${f.brand}` : tx``}
     ${f.days ? tx`and v.created_at > now() - make_interval(days => ${f.days})` : tx``}`;
   const [list, counts, brands] = await Promise.all([
-    tx<Video[]>`${videos(tx)} ${scope} ${f.status ? tx`and v.status = ${f.status}` : tx``}
+    tx<Video[]>`${videos(tx, status)} ${scope} ${f.status ? tx`and ${status} = ${f.status}` : tx``}
       order by v.created_at ${f.oldest ? tx`asc` : tx`desc`} limit ${limit}`,
     tx<{ status: Video['status']; count: number }[]>`
-      select v.status, count(*)::int as count from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id ${scope} group by 1`,
+      select ${status} as status, count(*)::int as count from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id ${scope} group by 1`,
     tx<{ id: string; name: string }[]>`select id, coalesce(nullif(brand_name, ''), name) as name from niches order by 2`,
   ]);
   return { list: [...list], counts: new Map(counts.map(c => [c.status, c.count])), brands: [...brands] };
