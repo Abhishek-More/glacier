@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireClaudeLogin } from '@glacier/claude';
-import { PublicationPaused, scheduleVideo, slotOccupied, upload } from '@glacier/distributor';
+import { CLOUD_PILOT_DAYS, PublicationPaused, scheduleVideo, slotOccupied, upload } from '@glacier/distributor';
 import { directVideo } from '@glacier/generator/direct';
 import { renderVideo } from '@glacier/generator/render';
 import { EPISODES, Narration, Script } from '@glacier/generator/script';
@@ -125,7 +125,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
           and (o.status in ('drafted', 'scheduled', 'published') or o.submission_started_at is not null)) as distributed,
         n.id as niche_id, n.slug as niche_slug, n.voice, n.status as niche_status,
         n.cloud_pilot_start is not null as cloud, n.slug in ('beauty', 'pickleball') and
-          (v.scheduled_at at time zone 'utc')::date between n.cloud_pilot_start and n.cloud_pilot_start + 6 as pilot_slot,
+          (v.scheduled_at at time zone 'utc')::date between n.cloud_pilot_start and n.cloud_pilot_start + ${CLOUD_PILOT_DAYS - 1}::int as pilot_slot,
         (v.scheduled_at at time zone 'utc')::time = any(n.publish_times) as in_schedule,
         v.scheduled_at > now() + ${LEAD}::int * interval '1 second' as ahead
       from videos v join tips t on t.id = v.tip_id join niches n on n.id = coalesce(v.pipeline_niche_id, t.niche_id)
@@ -252,7 +252,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
 
       if (job.studio && !job.rendered_at) {
         const missing = missingCredentials(false);
-        if (missing.length) throw new Error(`Set ${missing.join(', ')} on the Mac mini before rendering`);
+        if (missing.length) throw new Error(`Set ${missing.join(', ')} on the worker before rendering`);
       }
 
       // A complete saved script needs neither model; a saved narration skips Claude, so an Astra failure never pays for writing twice.
@@ -522,7 +522,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
         and (n.cloud_pilot_start is not null) = ${cloud}
         and s.at between now() + ${LEAD}::int * interval '1 second' and now() + ${cloud ? 20 : 1}::int * interval '1 hour'
         ${cloud ? sql`and n.slug in ('beauty', 'pickleball')
-          and (s.at at time zone 'utc')::date between n.cloud_pilot_start and n.cloud_pilot_start + 6
+          and (s.at at time zone 'utc')::date between n.cloud_pilot_start and n.cloud_pilot_start + ${CLOUD_PILOT_DAYS - 1}::int
           and not exists (select 1 from videos v join tips t on t.id = v.tip_id where t.niche_id = n.id
             and v.scheduled_at = s.at and (v.status in ('drafted','scheduled','published') or v.submission_started_at is not null))
           and (select count(*) from videos v where v.pipeline_niche_id = n.id and

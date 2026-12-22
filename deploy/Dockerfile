@@ -1,0 +1,32 @@
+# Build context: repo root. Targets: dashboard, services. The worker is apps/pipeline/glow.Dockerfile.
+FROM node:24-alpine AS node
+WORKDIR /glacier
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN corepack enable
+
+FROM node AS build
+COPY apps/dashboard/package.json apps/dashboard/
+RUN pnpm install --filter @glacier/dashboard --frozen-lockfile
+COPY apps/dashboard apps/dashboard
+RUN cd apps/dashboard && NEXT_STANDALONE=1 NEXT_TELEMETRY_DISABLED=1 pnpm build
+
+FROM node:24-alpine AS dashboard
+WORKDIR /glacier
+COPY --from=build /glacier/apps/dashboard/.next/standalone ./
+COPY --from=build /glacier/apps/dashboard/.next/static apps/dashboard/.next/static
+ENV HOSTNAME=0.0.0.0 PORT=3000
+USER node
+CMD ["node", "apps/dashboard/server.js"]
+
+# First-run setup, comment replies and the hourly analytics and cost sync.
+FROM node AS services
+RUN apk add --no-cache postgresql17-client
+COPY apps/distributor/package.json apps/distributor/
+RUN pnpm install --filter @glacier/distributor --prod --frozen-lockfile
+COPY apps/distributor apps/distributor
+# migrate.ts reads ../db and only needs the postgres package installed above.
+COPY apps/generator/src/migrate.ts apps/distributor/src/
+COPY apps/generator/db apps/distributor/db
+COPY deploy/bootstrap.sh apps/distributor/
+WORKDIR /glacier/apps/distributor
+USER node

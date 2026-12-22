@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim
+FROM node:24-bookworm-slim AS base
 # Chrome Headless Shell libraries (remotion.dev/docs/miscellaneous/linux-dependencies), ffmpeg/ffprobe for
 # narration, audio splits and QA, and free stand-ins for the macOS fonts Glow Theory names.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -41,4 +41,15 @@ COPY apps/generator/scripts /glacier/apps/generator/scripts
 COPY apps/generator/public/beauty /glacier/apps/generator/public/beauty
 COPY apps/pipeline/*.ts ./
 USER node
+
+# Self-hosted (deploy/compose.yaml): the same worker on a loop, plus the CLIs the script studio signs in with.
+FROM base AS worker
+USER root
+RUN npm install -g @anthropic-ai/claude-code@2.1.356 @openai/codex@0.179.0 && npm cache clean --force
+COPY apps/pipeline/worker.sh ./
+USER node
+CMD ["sh", "worker.sh"]
+
+# Railway cron builds the last stage.
+FROM base
 CMD ["node", "index.ts", "cloud"]

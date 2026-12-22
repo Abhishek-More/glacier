@@ -6,7 +6,7 @@ import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import postgres from 'postgres';
 import { isOnline, read, type Beat, type Script } from './data';
-import { isDemo, SESSION, signature, studioNeedsLogin } from './session';
+import { ADMIN, isDemo, SESSION, signature, studioNeedsLogin } from './session';
 
 export type Tip = { id: string; niche: string; mistake: string; fix: string };
 export type Draft = {
@@ -16,8 +16,6 @@ export type Draft = {
 };
 
 export const STUDIO = '/pipelines/new';
-/** The only Google account that can sign in. */
-export const ADMIN = 'abhimore74@gmail.com';
 const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = process.env;
 const OAUTH = 'glacier-oauth';
 // Display only (sidebar footer), readable by the browser; access is decided by SESSION alone.
@@ -31,13 +29,11 @@ export const studioAccess = async (): Promise<'open' | 'disabled'> => process.en
 
 const DEMO_REFUSAL = 'Changes are off in the demo.';
 
-/** proxy.ts: signed-out visitors can open every page (as the demo; see isDemo) and call server actions, nothing else. */
+/**
+ * proxy.ts: signed-out visitors can open every page (as the demo; see isDemo) and call server actions, nothing else.
+ * Until sign-in is configured, a deployment serves everyone the demo.
+ */
 export async function sessionGate(request: NextRequest) {
-  if (!studioNeedsLogin()) {
-    // Local `pnpm dev` stays open (isDemo still requires loopback). A deployment without sign-in serves nothing.
-    if (process.env.NODE_ENV === 'development' && process.env.GLACIER_LOCAL_STUDIO === '1') return NextResponse.next();
-    return new Response('Sign-in is not configured. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET.', { status: 503 });
-  }
   if (request.method === 'GET' || request.method === 'HEAD' || !await isDemo()) return NextResponse.next();
   // Next also runs 'use cache' functions by action id (first hex digit 8-f), which would return real Postiz data. Server
   // actions (0-7) refuse in requireWrite() with a message the page can show.
@@ -86,7 +82,7 @@ function publicOrigin(request: NextRequest) {
 
 /** GET /auth/google: sends the browser to Google with a one-time state cookie that also remembers where to return. */
 export function googleSignIn(request: NextRequest) {
-  if (!studioNeedsLogin()) return new Response('Google sign-in is not configured.', { status: 503 });
+  if (!studioNeedsLogin()) return new Response('Sign-in is not configured. Set ADMIN_EMAIL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET.', { status: 503 });
   const origin = publicOrigin(request);
   const { searchParams } = request.nextUrl;
   const wanted = searchParams.get('next') ?? '/';

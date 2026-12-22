@@ -7,7 +7,7 @@ export async function Access() {
   return (
     <p className="flex items-center gap-2 text-muted-foreground">
       <LockKeyhole size={15} aria-hidden className="shrink-0" />
-      Read-only. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, AUTH_SECRET and DATABASE_URL in the dashboard environment to make changes here.
+      Read-only. Set DATABASE_URL in the dashboard environment to make changes here.
     </p>
   );
 }

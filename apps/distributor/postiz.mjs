@@ -7,6 +7,9 @@ const PLATFORMS = ['youtube', 'instagram', 'facebook'];
 const platformOf = identifier => identifier === 'instagram-standalone' ? 'instagram' : identifier;
 const entry = (sql, name) => sql`jsonb_build_array(jsonb_build_object('name', ${name}::text, 'at', now()))`;
 
+/** Days a brand's cloud automation runs from its cloud_pilot_start. */
+export const CLOUD_PILOT_DAYS = Number(process.env.CLOUD_PILOT_DAYS || 7);
+
 // publication_control.paused held an automated handoff; the row stays resumable (nothing was posted).
 export class PublicationPaused extends Error {}
 
@@ -34,7 +37,8 @@ async function postiz(endpoint, body) {
   const { POSTIZ_URL, POSTIZ_API_KEY } = process.env;
   if (!POSTIZ_API_KEY || !POSTIZ_URL) throw new Error('Set POSTIZ_URL and POSTIZ_API_KEY in .env');
   const url = new URL(POSTIZ_URL);
-  const local = url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+  // Plain HTTP only on this machine: loopback, or a single-label name such as a Docker Compose service.
+  const local = url.protocol === 'http:' && (/^[a-z0-9-]+$/.test(url.hostname) || url.hostname === '127.0.0.1');
   if ((!local && url.protocol !== 'https:') || url.href !== `${url.origin}/`) {
     throw new Error('POSTIZ_URL must be an HTTPS origin');
   }
@@ -120,7 +124,7 @@ async function vetted(tx, id, date, check) {
       n.status as niche_status, t.status as tip_status, t.niche_id = n.id as tip_in_niche,
       n.approval_required, n.disclosure, n.default_caption, n.hashtags,
       n.cloud_pilot_start is not null and n.slug in ('beauty', 'pickleball')
-        and (${date}::timestamptz at time zone 'UTC')::date between n.cloud_pilot_start and n.cloud_pilot_start + 6 as pilot_slot,
+        and (${date}::timestamptz at time zone 'UTC')::date between n.cloud_pilot_start and n.cloud_pilot_start + ${CLOUD_PILOT_DAYS - 1}::int as pilot_slot,
       coalesce((select paused from publication_control), false) as paused,
       (select coalesce(array_agg(distinct btrim(p.affiliate_url) order by btrim(p.affiliate_url)), '{}')
          from tip_products tp join products p on p.id = tp.product_id

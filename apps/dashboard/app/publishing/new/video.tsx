@@ -115,7 +115,7 @@ export function Media({ source, render }: { source: Source | null; render?: Rend
       : <div className="flex max-w-[340px] flex-col items-center gap-3 text-center text-muted-foreground" aria-live="polite">
           {awaiting ? <LoaderCircle className="animate-spin" /> : <Clapperboard size={32} />}
           {render && <p className="font-semibold text-foreground">{render.title}</p>}
-          {!source ? 'Choose a video to preview it here.' : render?.previewError ? 'The preview upload failed.' : awaiting ? 'The Mac mini is uploading the preview…' : 'Upload a preview from the Mac mini to watch and post this render.'}
+          {!source ? 'Choose a video to preview it here.' : render?.previewError ? 'The preview upload failed.' : awaiting ? 'The worker is uploading the preview…' : 'Upload a preview to watch and post this render.'}
           {render && !awaiting && <Button variant="outline" disabled={pending} onClick={() => request(render.id)}>{pending ? 'Requesting…' : render.previewError ? 'Retry upload' : 'Upload preview'}</Button>}
         </div>}
     {metadata && <p className="text-sm text-muted-foreground">{metadata}{source?.kind === 'upload' && ` · ${(source.bytes / 1048576).toFixed(1)} MB`}</p>}

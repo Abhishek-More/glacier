@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/.next
+**/.turbo
+**/.env*
+**/.venv
+**/*.tsbuildinfo
+.vercel
+out
+apps/generator/out

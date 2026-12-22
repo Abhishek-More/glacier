@@ -3,10 +3,12 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 
 const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, AUTH_SECRET: secret } = process.env;
+/** The only Google account that can sign in. */
+export const ADMIN = process.env.ADMIN_EMAIL?.trim().toLowerCase() ?? '';
 /** The admin's one site-wide session cookie. */
 export const SESSION = 'glacier-session';
 
-export function studioNeedsLogin() { return !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && secret); }
+export function studioNeedsLogin() { return !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && secret && ADMIN); }
 
 // AUTH_SECRET signs sessions; rotating it signs everyone out.
 export const signature = (value: string) => createHmac('sha256', secret!).update(`session:${value}`).digest('hex');

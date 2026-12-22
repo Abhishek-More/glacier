@@ -338,7 +338,7 @@ export async function requestPreview(videoId: string): Promise<string> {
   try {
     await wakeStudio();
   } catch {
-    return 'Preview requested, but the local worker could not start. Run pnpm pipeline studio on the Mac mini.';
+    return 'Preview requested, but the local worker could not start. Run pnpm pipeline studio.';
   }
   return '';
 }

@@ -98,9 +98,9 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                 <Film size={28} strokeWidth={1.5} aria-hidden />
                 <p className="max-w-56 text-pretty">
                   {v.status === 'failed' ? 'No preview. The run failed before uploading to Postiz'
-                    : v.stage === 'Queued' ? 'Waiting for the Mac mini'
-                    : v.status === 'rendered' ? 'Rendered on the Mac mini. No upload or publishing requested.'
-                    : v.status === 'generating' && !v.rendered_at ? 'Rendering on the Mac mini'
+                    : v.stage === 'Queued' ? 'Waiting for the worker'
+                    : v.status === 'rendered' ? 'Rendered on the worker. No upload or publishing requested.'
+                    : v.status === 'generating' && !v.rendered_at ? 'Rendering on the worker'
                     : 'The preview appears once the video is uploaded to Postiz'}
                 </p>
               </div>}

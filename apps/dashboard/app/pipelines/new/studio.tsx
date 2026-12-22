@@ -141,7 +141,7 @@ function Detail({ draft: d }: { draft: Draft }) {
       {!script && !d.error && (
         <p className="flex items-center gap-2 text-muted-foreground">
           <LoaderCircle size={15} className={cn(d.started_at && 'animate-spin')} aria-hidden />
-          {d.started_at ? 'Writing your script. This page updates automatically.' : 'Waiting for the Mac mini to start writing.'}
+          {d.started_at ? 'Writing your script. This page updates automatically.' : 'Waiting for the worker to start writing.'}
         </p>
       )}
       {d.error && !script && (
@@ -179,7 +179,7 @@ function Detail({ draft: d }: { draft: Draft }) {
             <span className="font-[570]">Video</span>
             <Link href={`/videos/${d.video_id}`} className="font-medium text-primary">Open video #{d.video_id.slice(0, 8)}</Link>
           </p>
-          {d.video_status === 'generating' && <p className="text-muted-foreground">{d.video_stage ?? 'Queued'}. Renders on the Mac mini, then stops. Nothing is uploaded or published.</p>}
+          {d.video_status === 'generating' && <p className="text-muted-foreground">{d.video_stage ?? 'Queued'}. Renders on the worker, then stops. Nothing is uploaded or published.</p>}
           {d.video_status === 'failed' && <>
             {d.video_error && <p role="alert" className="text-destructive">{d.video_error}</p>}
             <Act action={retryVideo} fields={{ id: d.id }}>Retry video</Act>

@@ -53,7 +53,7 @@ async function change(form: FormData, operation: 'write' | 'rewrite' | 'render' 
   revalidatePath(STUDIO);
   if (!count) return 'This request changed or the topic is no longer available. Check its current status.';
   try { await wakeStudio(); } catch {
-    return 'Queued, but the local worker could not start. Run pnpm pipeline studio on the Mac mini.';
+    return 'Queued, but the local worker could not start. Run pnpm pipeline studio.';
   }
   return '';
 }

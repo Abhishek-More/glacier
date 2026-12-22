@@ -14,13 +14,13 @@ async function System() {
   const attention = connected?.data.filter(c => c.disabled || c.reconnectSuggested).length ?? 0;
   const services: { name: string; detail: string; status: [string, Tone] }[] = [
     {
-      name: 'Generator · Mac mini',
+      name: 'Generator',
       detail: !db ? 'Unknown while the database is unreachable'
-        : db.lastSeen ? `Last heartbeat ${ago(db.lastSeen)}` : 'No heartbeat yet. Schedule pnpm heartbeat with launchd.',
+        : db.lastSeen ? `Last heartbeat ${ago(db.lastSeen)}` : 'No heartbeat yet. Start the pipeline worker.',
       status: !db ? ['Unknown', 'neutral'] : isOnline(db.lastSeen) ? ['Online', 'success'] : ['Offline', 'danger'],
     },
     {
-      name: 'Neon Postgres',
+      name: 'Postgres',
       detail: db ? `Answered in ${db.latency} ms` : 'Queries are failing',
       status: db ? ['Healthy', 'success'] : ['Unreachable', 'danger'],
     },

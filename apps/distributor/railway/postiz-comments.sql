@@ -1,4 +1,4 @@
--- Run as the Postiz database owner with psql -v org=... -v integrations=id1,id2 ...
+-- Run as the Postiz database owner with psql -v org=... -v integrations=id1,id2 ... or integrations='*' for all.
 -- No password in this file. Set it separately with \password glacier_comments.
 \set ON_ERROR_STOP on
 begin;
@@ -12,7 +12,7 @@ revoke all on schema glacier_comments from public;
 create or replace view glacier_comments.connections with (security_barrier = true) as
   select id, "providerIdentifier" as platform, "internalId" as account_id, token
   from public."Integration"
-  where "organizationId" = :'org' and id = any(string_to_array(:'integrations', ','))
+  where "organizationId" = :'org' and (:'integrations' = '*' or id = any(string_to_array(:'integrations', ',')))
     and "providerIdentifier" in ('facebook','instagram','youtube')
     and "deletedAt" is null and not disabled and not "inBetweenSteps" and not "refreshNeeded"
     and ("tokenExpiration" is null or "tokenExpiration" > timezone('UTC', clock_timestamp()))

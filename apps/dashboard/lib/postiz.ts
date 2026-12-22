@@ -53,7 +53,8 @@ export async function postiz<T>(path: string, init: RequestInit = {}): Promise<T
   const { POSTIZ_URL, POSTIZ_API_KEY } = process.env;
   if (!POSTIZ_URL || !POSTIZ_API_KEY) throw new Error('Set POSTIZ_URL and POSTIZ_API_KEY');
   const base = new URL(POSTIZ_URL);
-  const local = base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+  // Plain HTTP only on this machine: loopback, or a single-label name such as a Docker Compose service.
+  const local = base.protocol === 'http:' && (/^[a-z0-9-]+$/.test(base.hostname) || ['127.0.0.1', '[::1]'].includes(base.hostname));
   if (!local && base.protocol !== 'https:') throw new Error('POSTIZ_URL must be an HTTPS origin');
   const name = `Postiz ${init.method ?? 'GET'} ${path.split('?')[0]}`;
   const headers = new Headers(init.headers);

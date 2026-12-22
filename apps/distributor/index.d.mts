@@ -1,5 +1,8 @@
 import type postgres from 'postgres';
 
+/** Days a brand's cloud automation runs from its cloud_pilot_start. */
+export const CLOUD_PILOT_DAYS: number;
+
 /** Thrown when publication_control.paused holds an automated handoff. Nothing was posted; the row stays resumable. */
 export class PublicationPaused extends Error {}
 
