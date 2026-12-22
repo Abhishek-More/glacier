@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { BankContent, isId, type Mode, type Reply, type State } from '../../lib/comments';
 import { requireWrite, writeDb } from '../../lib/studio';
 
-export type Result = { ok: boolean; text: string } | null;
+export type Result = { ok: boolean; text: string; version?: string } | null;
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const SAVE_FAILED = 'Could not save. Check the dashboard database permissions and migrations.';
@@ -165,7 +165,7 @@ export async function revokeBank(_: Result, form: FormData): Promise<Result> {
 
 // Every move names the only states it may start from, so a decision made on a stale view never applies.
 const MOVES: Record<string, { from: State[]; to: State; done: string }> = {
-  reply: { from: ['review'], to: 'ready', done: 'Reply queued. The worker rechecks live mode and pauses before sending.' },
+  reply: { from: ['review'], to: 'ready', done: 'Reply queued.' },
   ignore: { from: ['review', 'quarantined'], to: 'ignored', done: 'Ignored. Nothing will be sent.' },
   cancel: { from: ['ready'], to: 'review', done: 'Back in review. Nothing was sent.' },
   review: { from: ['failed'], to: 'review', done: 'Back in review.' },
@@ -173,11 +173,11 @@ const MOVES: Record<string, { from: State[]; to: State; done: string }> = {
   unsent: { from: ['unknown'], to: 'failed', done: 'Marked as not sent. Move it back to review to answer it.' },
 };
 
-export async function moderate(_: Result, form: FormData): Promise<Result> {
+export async function moderate(form: FormData): Promise<Result> {
   return guarded(async () => {
     const id = form.get('id');
     const name = String(form.get('move'));
-    const move = Object.hasOwn(MOVES, name) ? MOVES[name] : null;
+    const move = name === 'undo' ? MOVES.cancel : Object.hasOwn(MOVES, name) ? MOVES[name] : null;
     if (!isId(id) || !move) return { ok: false, text: 'Reload the page and try again.' };
     const sql = writeDb();
     const stale = { ok: false, text: 'This comment changed since you opened it. Reload and check it again.' };
@@ -185,7 +185,8 @@ export async function moderate(_: Result, form: FormData): Promise<Result> {
       const { count } = await sql`update comments set state = ${move.to}, updated_at = now(),
           manual = case when ${move.to === 'review'} then false else manual end,
           error = case when ${move.to === 'failed'} then 'Marked not sent by an operator' else error end
-        where id = ${id} and state in ${sql(move.from)}`;
+        where id = ${id} and state in ${sql(move.from)}
+          ${name === 'undo' ? sql`and manual and xmin::text = ${String(form.get('version'))}` : sql``}`;
       return count ? { ok: true, text: move.done } : stale;
     }
     const text = String(form.get('text') ?? '').trim();
@@ -204,8 +205,9 @@ export async function moderate(_: Result, form: FormData): Promise<Result> {
       if (row.mode !== 'live') return { ok: false, text: 'This account isn’t live. Turn on live replies in Accounts first.' };
       if (row.paused) return { ok: false, text: 'Comment sending is paused. Resume it before replying.' };
       if (!row.eligible) return { ok: false, text: 'This comment predates activation or its automation is disabled.' };
-      await tx`update comments set state = 'ready', manual = true, response = ${text}, error = null, updated_at = now() where id = ${id}`;
-      return { ok: true, text: move.done };
+      const [queued] = await tx<{ version: string }[]>`update comments set state = 'ready', manual = true, response = ${text},
+        error = null, updated_at = now() where id = ${id} returning xmin::text as version`;
+      return { ok: true, text: move.done, version: queued.version };
     });
   });
 }

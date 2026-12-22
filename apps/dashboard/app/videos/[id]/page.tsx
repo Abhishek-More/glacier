@@ -59,8 +59,8 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           <ArrowLeft size={16} aria-hidden />All videos
         </Link>
         {access === 'open' && (
-          <Button variant="outline" size="lg" nativeButton={false} render={<Link href={`/comments?view=banks&edit=${v.id}`} />}>
-            <MessageSquareText aria-hidden />Saved replies
+          <Button variant="outline" size="lg" nativeButton={false} render={<Link href={`/comments?view=accounts&override=${v.id}`} />}>
+            <MessageSquareText aria-hidden />Video overrides
           </Button>
         )}
         {publishable && (

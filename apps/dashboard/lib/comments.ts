@@ -11,21 +11,17 @@ export type Reply = { intent: string; description: string; keyword: string; text
 
 export type Comment = {
   id: string; channel_id: string; platform: string; integration: string; brand: string; brand_id: string; post_id: string;
-  video_id: string | null; title: string | null; external_id: string | null; body: string;
+  video_id: string | null; title: string | null; preview_url: string | null; external_id: string | null; body: string;
   occurred_at: Date; state: State; response: string | null; manual: boolean; error: string | null; eligible: boolean;
 };
 export type Account = {
   channel_id: string; account_id: string; platform: string; integration: string; brand_id: string; brand: string;
   mode: Mode; first_enabled: boolean; replies_enabled: boolean; daily_limit: number; enabled_at: Date | null;
-  last_poll_at: Date | null; last_sync_at: Date | null; error: string | null; sent: number;
+  last_poll_at: Date | null; defaults_approved: boolean; error: string | null; sent: number;
 };
 export type Bank = {
   id: string; niche_id: string; video_id: string | null; first_comment: string; replies: Reply[];
   approved_at: Date | null; updated_at: Date; version: string;
-};
-type ReplySet = {
-  brand: string; niche_id: string; video_id: string | null; title: string | null; preview_url: string | null;
-  id: string | null; approved: boolean; count: number;
 };
 type Tx = postgres.TransactionSql;
 
@@ -77,7 +73,8 @@ export const brands = () => privately(tx => tx<{ id: string; name: string }[]>`
 
 export const accounts = () => privately(tx => tx<Account[]>`
   select s.channel_id, s.account_id, ch.platform, ch.postiz_integration_id as integration, n.id as brand_id, coalesce(nullif(n.brand_name, ''), n.name) as brand,
-    s.mode, s.first_enabled, s.replies_enabled, s.daily_limit, s.enabled_at, s.last_poll_at, s.last_sync_at, s.error,
+    s.mode, s.first_enabled, s.replies_enabled, s.daily_limit, s.enabled_at, s.last_poll_at, s.error,
+    exists(select 1 from comment_templates where niche_id = n.id and video_id is null and approved_at is not null) as defaults_approved,
     (select count(*)::int from comments c where c.channel_id = s.channel_id and c.state in ('sending', 'replied', 'unknown')
       and c.updated_at > now() - interval '24 hours') as sent
   from comment_settings s join channels ch on ch.id = s.channel_id join niches n on n.id = ch.niche_id
@@ -106,7 +103,7 @@ export const inbox = (filter: Filter) => privately(async tx => {
   const rows = await tx<Comment[]>`
     select c.id, c.channel_id, ch.platform, ch.postiz_integration_id as integration, n.id as brand_id,
       coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id, c.video_id,
-      coalesce(v.script->>'title', v.narration->>'title') as title, c.external_id, c.body, c.occurred_at,
+      coalesce(v.script->>'title', v.narration->>'title') as title, v.preview_url, c.external_id, c.body, c.occurred_at,
       c.state, c.response, c.manual, c.error, n.status = 'active' and s.mode = 'live' and
       case when c.external_id is null then s.first_enabled and c.occurred_at > s.first_since
         else s.replies_enabled and c.occurred_at > s.replies_since end as eligible
@@ -115,47 +112,13 @@ export const inbox = (filter: Filter) => privately(async tx => {
   return { rows, page, total, count };
 });
 
-/** Match the worker: a video replaces all brand variations for the same topic. */
-export const replyOptions = (comment: Comment) => privately(async tx => {
-  const sets = await tx<Pick<Bank, 'video_id' | 'replies' | 'first_comment'>[]>`
-    select video_id, replies, first_comment from comment_templates where niche_id = ${comment.brand_id}
-    and (video_id is null or video_id = ${comment.video_id}) and approved_at is not null order by video_id nulls last`;
-  if (!comment.external_id) {
-    const first = sets.find(s => s.first_comment);
-    return first ? [{ intent: 'FIRST_COMMENT', text: first.first_comment }] : [];
-  }
-  const specific = sets.find(s => s.video_id)?.replies ?? [];
-  const defaults = sets.find(s => !s.video_id)?.replies ?? [];
-  const topics = new Set(specific.map(r => r.intent));
-  return specific.concat(defaults.filter(r => !topics.has(r.intent))).map(({ intent, text }) => ({ intent, text }));
-});
-
-export const replySets = (brand?: string) => privately(tx => tx<ReplySet[]>`
-  with targets as (
-    select id as niche_id, null::uuid as video_id, null as title, null as preview_url, null::timestamptz as created_at from niches
-    union all
-    select t.niche_id, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake), v.preview_url, v.created_at
-    from videos v join tips t on t.id = v.tip_id
-    where cardinality(v.postiz_post_ids) > 0
-      or exists (select 1 from deliveries d where d.video_id = v.id and d.post_id is not null)
-      or exists (select 1 from comment_templates ct where ct.video_id = v.id)
-  )
-  select coalesce(nullif(n.brand_name, ''), n.name) as brand, t.niche_id, t.video_id, t.title, t.preview_url,
-    ct.id, ct.approved_at is not null as approved, coalesce(jsonb_array_length(ct.replies), 0) as count
-  from targets t join niches n on n.id = t.niche_id
-  left join comment_templates ct on ct.niche_id = t.niche_id and ct.video_id is not distinct from t.video_id
-  ${brand ? tx`where t.niche_id = ${brand}` : tx``}
-  order by t.created_at desc nulls last, brand, t.video_id`.then(rows => [...rows]));
-
-export const approvedBrands = () => privately(async tx => new Set((await tx<{ niche_id: string }[]>`
-  select distinct niche_id from comment_templates where approved_at is not null and (first_comment <> '' or replies <> '[]'::jsonb)`)
-  .map(row => row.niche_id)));
-
-export const videoContext = (id: string) => privately(async tx => {
-  const [row] = await tx<{ preview_url: string | null; beats: { narration: string }[] | null }[]>`
-    select preview_url, coalesce(script->'beats', narration->'beats') as beats from videos where id = ${id}`;
-  return { preview: row?.preview_url, script: row?.beats?.map(b => b.narration).join(' ') };
-});
+export const replyVideos = (brand: string) => privately(tx => tx<{ id: string; title: string }[]>`
+  select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title
+  from videos v join tips t on t.id = v.tip_id
+  where t.niche_id = ${brand} and (cardinality(v.postiz_post_ids) > 0
+    or exists (select 1 from deliveries d where d.video_id = v.id and d.post_id is not null)
+    or exists (select 1 from comment_templates ct where ct.video_id = v.id))
+  order by v.created_at desc, v.id`);
 
 const UUID = z.uuid();
 export const isId = (value: unknown): value is string => UUID.safeParse(value).success;
