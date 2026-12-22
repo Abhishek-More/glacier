@@ -498,7 +498,7 @@ Each niche is one brand. New accounts automatically match a brand or one of its 
 
 - **Compose:** pick a recent render or upload an MP4. In **Publish to**, search by account or filter by platform and select up to 20 channels for one brand. Shared copy applies to every platform unless you customize a field on its tab. Review each post before choosing **Schedule**, **Publish now** or **Save as draft**.
 
-- **Calendar:** select a day in the week to see posts in your local time. A red dot marks days with failures. Use **Today** to return to the current week, or open **Drafts**, **Scheduled**, **Published** or **Failed** for posts within 30 days of today.
+- **Calendar:** select a day in the week to see posts in your local time. A red dot marks days with failures. Use **Today** to return to the current week, or open **Drafts**, **Scheduled**, **Published** or **Failed** for posts within 30 days of today. The same video appears once per day or status tab. Select a channel in its row to see that post’s caption, status and actions.
 - **Scheduling:** dates are stored in UTC. Check the time zone when scheduling or rescheduling. Postiz publishes at the post's date; the pipeline never marks a row `published`.
 - **Retry** only applies to a failed post that never went out. It reschedules that same post; accounts where the same submission succeeded are left alone, so nothing is posted twice.
 - **Cancel** deletes only that account's post (its Postiz group, including any thread). Posts from the same submission on other accounts stay queued; cancel each one you want gone.

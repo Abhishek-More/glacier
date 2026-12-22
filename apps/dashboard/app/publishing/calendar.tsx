@@ -24,6 +24,15 @@ const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'lo
 const dateLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' });
 const trigger = 'flex-none rounded-none px-0 text-muted-foreground after:bg-primary data-active:text-primary @max-[350px]/main:text-xs! @min-[350px]/main:@max-xl/main:text-[13px]!';
 
+/** Keep independent posts for actions, but count and render one entry per video within each view. */
+function groupVideos<K>(items: Item[] | null, bucket: (item: Item) => K) {
+  const result = new Map<K, Item[][]>();
+  for (const [key, rows] of Map.groupBy(items ?? [], bucket)) {
+    result.set(key, Array.from(Map.groupBy(rows, row => row.groupKey).values()));
+  }
+  return result;
+}
+
 export function Calendar({ day, first, end, now, items, calendar, open }: {
   day: string | null; first: string; end: string; now: number; items: Item[] | null; calendar: Item[] | null; open: boolean;
 }) {
@@ -32,8 +41,8 @@ export function Calendar({ day, first, end, now, items, calendar, open }: {
   const today = local.format(now);
   const selected = day ?? today;
   const monday = shift(selected, -(new Date(selected).getUTCDay() + 6) % 7);
-  const byDay = Map.groupBy(calendar ?? [], p => local.format(Date.parse(p.date)));
-  const groups = Map.groupBy(items ?? [], p => p.state);
+  const byDay = groupVideos(calendar, p => local.format(Date.parse(p.date)));
+  const groups = groupVideos(items, p => p.state);
   const arrow = (offset: number) => {
     const target = shift(selected, offset);
     const prev = offset < 0;
@@ -71,7 +80,7 @@ export function Calendar({ day, first, end, now, items, calendar, open }: {
             const date = shift(monday, i);
             const name = weekday.format(Date.parse(date));
             const rows = byDay.get(date) ?? [];
-            const failed = rows.some(p => p.state === 'ERROR');
+            const failed = rows.some(video => video.some(p => p.state === 'ERROR'));
             const count = `${rows.length} ${rows.length === 1 ? 'post' : 'posts'}`;
             const active = date === selected;
             if (date < first || date >= end) return <span key={date} />;
@@ -111,17 +120,28 @@ export function Calendar({ day, first, end, now, items, calendar, open }: {
 }
 
 function Agenda({ rows, open, empty, reverse, timeOnly, now }: {
-  rows: Item[]; open: boolean; empty: string; reverse?: boolean; timeOnly?: boolean; now?: number;
+  rows: Item[][]; open: boolean; empty: string; reverse?: boolean; timeOnly?: boolean; now?: number;
 }) {
   if (!rows.length) return <Empty>{empty}</Empty>;
-  const ordered = rows.toSorted((a, b) => (reverse ? -1 : 1) * (Date.parse(a.date) - Date.parse(b.date)));
-  const next = now === undefined ? -1 : ordered.findIndex(p => Date.parse(p.date) > now);
+  const compare = (a: Item, b: Item) => (reverse ? -1 : 1) * (Date.parse(a.date) - Date.parse(b.date));
+  const ordered = rows.map(group => group.length > 1 ? group.toSorted(compare) : group).sort((a, b) => compare(a[0], b[0]));
+  const next = now === undefined ? -1 : ordered.findIndex(group => Date.parse(group[0].date) > now);
   const marker = now !== undefined && <li className="flex h-6 items-center text-xs font-semibold text-primary">
     <span className="w-16 @xl/main:w-24 @5xl/main:w-28"><span className="sr-only">Now: </span><When value={new Date(now).toISOString()} time /></span>
     <span className="size-1.5 rounded-full bg-primary" /><span className="h-px flex-1 bg-primary/60" />
   </li>;
-  return <ul>{ordered.map((item, index) => <Fragment key={item.id}>
-    {index === next && marker}
-    <PostRow item={item} time={timeOnly}><PostActions item={item} open={open} /></PostRow>
-  </Fragment>)}{next === -1 && marker}</ul>;
+  return <ul>{ordered.map((group, index) => {
+    const first = group[0];
+    const shared = group.length > 1 ? {
+      account: group.every(p => p.channel.name === first.channel.name),
+      status: group.every(p => p.state === first.state),
+      date: group.every(p => Math.floor(Date.parse(p.date) / 60_000) === Math.floor(Date.parse(first.date) / 60_000)),
+    } : null;
+    return <Fragment key={first.groupKey}>
+      {index === next && marker}
+      <PostRow items={group} time={timeOnly} shared={shared}>
+        {group.map(p => <PostActions key={p.id} item={p} open={open} shared={shared} time={timeOnly} />)}
+      </PostRow>
+    </Fragment>;
+  })}{next === -1 && marker}</ul>;
 }

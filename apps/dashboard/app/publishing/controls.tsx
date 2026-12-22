@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useActionState, useState, useTransition } from 'react';
 import { ChannelCell, Status } from '../../components/bits';
-import { When, useZone, type Item } from '../../components/posts';
+import { PlatformIcon } from '../../components/platform-icon';
+import { When, useZone, type Item, type Shared } from '../../components/posts';
+import { platform } from '../../lib/format';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
@@ -30,10 +32,11 @@ const YEAR = 365 * 86_400_000;
 /** Local wall-clock value for <input type="datetime-local">. */
 const local = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
-export function PostActions({ item, open }: { item: Item; open: boolean }) {
+export function PostActions({ item, open, shared, time }: { item: Item; open: boolean; shared?: Shared | null; time?: boolean }) {
   const [kind, setKind] = useState<Kind | 'details' | null>(null);
   const [notice, setNotice] = useState('');
-  const title = `${item.channel.name}, ${item.video?.title || item.text || 'No caption'}`;
+  const network = platform(item.channel.identifier).name;
+  const title = `${network}, ${item.channel.name}, ${item.video?.title || item.text || 'No caption'}`;
   const button = (k: Kind, label: string) => (
     <Button onClick={() => { setNotice(''); setKind(k); }} aria-haspopup="dialog" className="text-[13px]"
       variant={k === 'approve' ? 'default' : k === 'cancel' || k === 'retry' ? 'destructive' : 'outline'}>
@@ -48,10 +51,17 @@ export function PostActions({ item, open }: { item: Item; open: boolean }) {
     : item.state === 'ERROR' && !item.released ? button('retry', 'Review failure') : null;
   return (
     <>
-      <div className="hidden @min-[820px]/main:block">{primary}</div>
-      <Button variant="ghost" size="icon-sm" aria-label={`Post details: ${title}`} aria-haspopup="dialog" onClick={() => setKind('details')}
-        className="text-muted-foreground @max-[820px]/main:after:absolute @max-[820px]/main:after:inset-0">
-        <ChevronRight className="@min-[820px]/main:hidden" /><Ellipsis className="hidden @min-[820px]/main:block" />
+      {!shared && <div className="hidden @min-[820px]/main:block">{primary}</div>}
+      <Button variant={shared ? 'outline' : 'ghost'} size={shared ? 'default' : 'icon-sm'} aria-label={`Post details: ${title}`}
+        aria-haspopup="dialog" onClick={() => setKind('details')}
+        className={shared ? 'h-auto min-h-8 max-w-full flex-wrap justify-start gap-1.5 px-2 py-1 text-xs @xl/main:text-[13px]'
+          : 'text-muted-foreground @max-[820px]/main:after:absolute @max-[820px]/main:after:inset-0'}>
+        {shared ? <>
+          <PlatformIcon identifier={item.channel.identifier} size={18} />
+          <span className="truncate">{network}{!shared.account && ` · ${item.channel.name}`}</span>
+          {!shared.date && <span className="whitespace-normal text-muted-foreground"><When value={item.date} time={time} /></span>}
+          {!shared.status && <Status tone={item.status[1]}>{item.status[0]}</Status>}
+        </> : <><ChevronRight className="@min-[820px]/main:hidden" /><Ellipsis className="hidden @min-[820px]/main:block" /></>}
       </Button>
       {notice && <p role="status" className="absolute right-0 bottom-0 text-xs text-success">{notice}</p>}
       {kind === 'details' && <Dialog open onOpenChange={next => { if (!next) setKind(null); }}>

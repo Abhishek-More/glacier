@@ -27,7 +27,7 @@ export default function Page({ searchParams }: { searchParams: Search }) {
 type Linked = { post: string; id: string; title: string; preview_url: string | null };
 type Delivery = {
   id: string; integration_id: string; video_id: string | null; title: string | null; post_id: string | null;
-  media_path: string; state: 'pending' | 'confirmed' | 'unknown' | 'rejected' | 'cancelled'; error: string | null; created_at: Date;
+  media_id: string; media_path: string; state: 'pending' | 'confirmed' | 'unknown' | 'rejected' | 'cancelled'; error: string | null; created_at: Date;
 };
 type Operation = { post_id: string; operation: string; started_at: Date };
 
@@ -62,7 +62,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
       from videos v join tips t on t.id = v.tip_id, unnest(v.postiz_post_ids) p`),
     settle(read(tx => tx<Delivery[]>`
       select d.id, d.integration_id, d.video_id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title,
-        d.post_id, d.media_path, d.state, d.error, d.created_at
+        d.post_id, d.media_id, d.media_path, d.state, d.error, d.created_at
       from deliveries d left join videos v on v.id = d.video_id left join tips t on t.id = v.tip_id
       -- ponytail: reads every delivery that produced a post; bound by created_at if the table grows past a few thousand rows.
       where d.post_id is not null or d.state = 'unknown' or (d.state = 'pending' and d.created_at < now() - interval '10 minutes')
@@ -77,10 +77,11 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   // Past STUCK_MS changePost re-reads Postiz and settles the old write, so stuck posts get their actions back.
   const busy = new Map((ops ?? []).filter(o => Date.now() - o.started_at.getTime() <= STUCK_MS).map(o => [o.post_id, o.operation]));
   const item = (p: Post): Item => {
-    const video = videos.get(p.id);
     const delivery = deliveries.get(p.id);
+    const video = videos.get(p.id) ?? (delivery?.video_id ? { id: delivery.video_id, title: delivery.title ?? 'Video', preview_url: null } : null);
     return {
       id: p.id,
+      groupKey: video ? `video:${video.id}` : delivery?.media_id ? `upload:${delivery.media_id}` : `post:${p.id}`,
       date: p.publishDate,
       state: p.state,
       status: POST_STATE[p.state],
@@ -90,7 +91,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
       url: p.releaseURL,
       released: !!(p.releaseURL || p.releaseId),
       channel: { name: p.integration.name, picture: p.integration.picture, identifier: p.integration.providerIdentifier },
-      video: video ? { id: video.id, title: video.title } : delivery?.video_id ? { id: delivery.video_id, title: delivery.title ?? 'Video' } : null,
+      video: video ? { id: video.id, title: video.title } : null,
       preview: open ? url(video?.preview_url) ?? url(delivery?.media_path) : null,
       busy: busy.get(p.id) ?? null,
     };
@@ -102,7 +103,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
       <Refresh active={false} />
       <Panel title="Post details" action={<Link href="/publishing">All posts</Link>}>
         {!recent ? <Unavailable /> : !detail ? <Empty>Post no longer in the synced window.</Empty> :
-          <ul className="px-5"><PostRow item={detail}><PostActions item={detail} open={open} /></PostRow></ul>}
+          <ul className="px-5"><PostRow items={[detail]}><PostActions item={detail} open={open} /></PostRow></ul>}
       </Panel>
     </Shell>;
   }
