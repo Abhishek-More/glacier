@@ -1,6 +1,10 @@
+import { Plus } from 'lucide-react';
+import { io } from 'next/cache';
 import Link from 'next/link';
+import { Suspense } from 'react';
+import { z } from 'zod';
 import { Access } from '../../components/access';
-import { Empty, Kpis, Panel, Status, Unavailable } from '../../components/bits';
+import { Empty, Panel, Status, Unavailable } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { PostRow, When, type Item } from '../../components/posts';
 import { Shell } from '../../components/shell';
@@ -12,10 +16,12 @@ import { studioAccess } from '../../lib/studio';
 import { Calendar } from './calendar';
 import { PostActions, RefreshButton } from './controls';
 
-type Search = Promise<{ month?: string | string[]; post?: string | string[] }>;
+type Search = PageProps<'/publishing'>['searchParams'];
 
 export default function Page({ searchParams }: { searchParams: Search }) {
-  return <Shell title="Publishing" section="/publishing"><Publishing searchParams={searchParams} /></Shell>;
+  return <Suspense fallback={<Shell section="/publishing">Loading…</Shell>}>
+    <Publishing searchParams={searchParams} />
+  </Suspense>;
 }
 
 type Linked = { post: string; id: string; title: string; preview_url: string | null };
@@ -26,35 +32,31 @@ type Delivery = {
 type Operation = { post_id: string; operation: string; started_at: Date };
 
 const STUCK_MS = 2 * 60_000;
-// ponytail: navigation is bounded (6 months back, 13 ahead to cover the one-year scheduling limit plus time zones)
-// so public visitors can't drain the shared Postiz request budget.
-const BACK = 6;
-const AHEAD = 13;
-
-const by = (order: 1 | -1) => (a: Post, b: Post) => order * (Date.parse(a.publishDate) - Date.parse(b.publishDate));
-const shift = (month: string, by: number) => {
-  const d = new Date(`${month}-01T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + by);
-  return d.toISOString().slice(0, 7);
+const monthStart = (today: string, offset: number) => {
+  const date = new Date(today);
+  date.setUTCMonth(date.getUTCMonth() + offset, 1);
+  return date.toISOString().slice(0, 10);
 };
-const months = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5)) - Number(a.slice(5));
 const url = (path: string | null | undefined) => (path && /^https?:\/\//.test(path) ? path : null);
 /** Postiz stores captions as HTML; the preview shows them as plain text. */
 const plain = (html: string) => html.replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<[^>]+>/g, '')
   .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').trim();
 
 async function Publishing({ searchParams }: { searchParams: Search }) {
+  await io();
   const now = today();
-  const current = now.slice(0, 7);
-  const { month: asked, post } = await searchParams;
-  const month = typeof asked === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && months(current, asked) >= -BACK && months(current, asked) <= AHEAD ? asked : current;
+  const first = monthStart(now, -6), end = monthStart(now, 14);
+  const { day: asked, post } = await searchParams;
+  const date = z.iso.date().safeParse(asked).data;
+  const day = date && date >= first && date < end ? date : null;
   const access = await studioAccess();
   const open = access === 'open';
 
-  // Today's ±30 day window always covers the current month; other months use a window centred on their 15th.
+  // Leave six days plus a timezone offset on both sides of the week. More distant weeks share one cache key per month.
+  const distant = day !== null && Math.abs(Date.parse(day) - Date.parse(now)) > 23 * 86_400_000;
   const [recent, other, linked, delivered, ops, connected] = await Promise.all([
     settle(posts(now)),
-    month === current ? null : settle(posts(`${month}-15`)),
+    distant ? settle(posts(`${day.slice(0, 7)}-15`)) : null,
     read(tx => tx<Linked[]>`
       select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url
       from videos v join tips t on t.id = v.tip_id, unnest(v.postiz_post_ids) p`),
@@ -93,62 +95,34 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
       busy: busy.get(p.id) ?? null,
     };
   };
-  const list = (items: Post[], empty: string) => items.length
-    ? <ul>{items.map(p => { const i = item(p); return <PostRow key={p.id} item={i}>{open && <PostActions item={i} />}</PostRow>; })}</ul>
-    : <Empty>{empty}</Empty>;
-
-  if (typeof post === 'string' && post) return <>
-    <Refresh active={false} />
-    <Panel title="Post details" action={<Link href="/publishing">All posts</Link>}>
-      {recent ? list(recent.data.filter(p => p.id === post), 'Post no longer in the synced window.') : <Unavailable />}
-    </Panel>
-  </>;
-
-  const state = (s: Post['state']) => (recent?.data ?? []).filter(p => p.state === s);
-  const drafts = state('DRAFT').sort(by(1));
-  const queued = state('QUEUE').sort(by(1));
-  const failed = state('ERROR').sort(by(-1));
-  const published = state('PUBLISHED').sort(by(-1));
-  const shown = month === current ? recent : other;
-
-  return (
-    <>
+  if (typeof post === 'string' && post) {
+    const match = recent?.data.find(p => p.id === post);
+    const detail = match && item(match);
+    return <Shell section="/publishing">
       <Refresh active={false} />
-      <div className="-mt-2 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">
-          {recent ? `Lists cover 30 days back to 30 days ahead · synced from Postiz ${ago(recent.at)}` : 'Postiz is unreachable'}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {open && <RefreshButton />}
-          {open && <Button variant="outline" nativeButton={false} render={<Link href="/comments" />}>Comments</Button>}
-          {access !== 'disabled' && <Button nativeButton={false} render={<Link href="/publishing/new" />}>New post</Button>}
-        </div>
-      </div>
+      <Panel title="Post details" action={<Link href="/publishing">All posts</Link>}>
+        {!recent ? <Unavailable /> : !detail ? <Empty>Post no longer in the synced window.</Empty> :
+          <ul className="px-5"><PostRow item={detail}><PostActions item={detail} open={open} /></PostRow></ul>}
+      </Panel>
+    </Shell>;
+  }
+
+  const items = recent?.data.map(item) ?? null;
+  const synced = recent ? `Postiz synced ${ago(recent.at)}` : 'Postiz is unreachable';
+  const header = <>
+    {open ? <RefreshButton label={synced} /> : <span className="text-xs text-muted-foreground">{synced}</span>}
+    {access !== 'disabled' && <Button className="md:hidden" nativeButton={false}
+      render={<Link href={day && day > now ? `/publishing/new?day=${day}` : '/publishing/new'} />}><Plus />New post</Button>}
+  </>;
+  return (
+    <Shell section="/publishing" header={header}>
+      <Refresh active={false} />
       <Access />
       {open && <Reconcile ops={ops} deliveries={delivered} posts={recent?.data ?? []} claimed={new Set([...videos.keys(), ...deliveries.keys()])}
         names={new Map((connected?.data ?? []).map(c => [c.id, c.name]))} />}
-      {recent ? <>
-        <Kpis items={[
-          { label: 'Drafts', value: String(drafts.length), note: 'Waiting for approval' },
-          { label: 'Scheduled', value: String(queued.length) },
-          { label: 'Published', value: String(published.length) },
-          { label: 'Failed', value: String(failed.length), tone: failed.length ? 'danger' : undefined },
-        ]} />
-        {failed.length > 0 && <Panel title="Failed">{list(failed, '')}</Panel>}
-      </> : <Panel title="Posts"><Unavailable /></Panel>}
-      <Panel title="Calendar">
-        {shown
-          ? <Calendar month={month} current={current} items={shown.data.map(item)} open={open}
-              prev={months(current, shift(month, -1)) >= -BACK ? `/publishing?month=${shift(month, -1)}` : null}
-              next={months(current, shift(month, 1)) <= AHEAD ? `/publishing?month=${shift(month, 1)}` : null} />
-          : <Unavailable />}
-      </Panel>
-      {recent && <>
-        <Panel title="Drafts">{list(drafts, 'No drafts waiting for approval.')}</Panel>
-        <Panel title="Scheduled">{list(queued, 'Nothing scheduled.')}</Panel>
-        <Panel title="Published">{list(published, 'Nothing published in the last 30 days.')}</Panel>
-      </>}
-    </>
+      <Calendar day={day} first={first} end={end} now={Date.now()} items={items}
+        calendar={distant ? other?.data.map(item) ?? null : items} open={open} />
+    </Shell>
   );
 }
 
@@ -206,7 +180,7 @@ function Reconcile({ ops, deliveries, posts, claimed, names }: {
               {d.error && <span className="text-[13px] text-destructive">{d.error}</span>}
               <span className="text-[13px]">
                 {matches.length
-                  ? <>Possible matches on {name}: {matches.map((p, i) => <span key={p.id}>{i > 0 && ', '}<Link href={`/publishing?month=${p.publishDate.slice(0, 7)}`} className="text-primary">{POST_STATE[p.state][0]} <When value={p.publishDate} /></Link></span>)}. </>
+                  ? <>Possible matches on {name}: {matches.map((p, i) => <span key={p.id}>{i > 0 && ', '}<Link href={`/publishing?post=${encodeURIComponent(p.id)}`} className="text-primary">{POST_STATE[p.state][0]} <When value={p.publishDate} /></Link></span>)}. </>
                   : <>No matching post on {name} in the synced window. </>}
                 Check {name} before sending this again, or it may post twice.
               </span>

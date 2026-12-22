@@ -70,7 +70,7 @@ async function Overview({ searchParams }: Pick<PageProps<'/'>, 'searchParams'>) 
       </div>
       <nav aria-label="Schedule date" className="flex items-center gap-5">
         <div className="flex items-center rounded-lg border">{arrow(-1)}<Link className="px-1 py-2 font-medium hover:text-primary" href={href(current)}>Today</Link>{arrow(1)}</div>
-        <Link className={action} href={`/publishing?month=${day.slice(0, 7)}`}>Publishing <ArrowRight size={16} /></Link>
+        <Link className={action} href={`/publishing?day=${day}`}>Publishing <ArrowRight size={16} /></Link>
       </nav>
     </div>
     <div className="grid items-start gap-7 @min-[900px]/main:grid-cols-[minmax(0,1fr)_34%] xl:gap-11 xl:px-4">

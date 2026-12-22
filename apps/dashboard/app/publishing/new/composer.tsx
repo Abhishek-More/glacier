@@ -24,7 +24,7 @@ import { Library, Media, type Source } from './video';
 
 type Props = {
   brands: Brand[]; destinations: Destination[]; products: Product[]; renders: Render[];
-  preselect: string | null; logo: React.ReactNode; lockable: boolean;
+  preselect: string | null; initialDate: string; logo: React.ReactNode; lockable: boolean;
 };
 type Fields = { title: string; body: string; hashtags: string; visibility: Visibility };
 type Mode = PublishInput['type'];
@@ -48,7 +48,7 @@ export function Composer(props: Props) {
   }} />;
 }
 
-function Form({ brands, destinations, products, renders, preselect, logo, lockable, restart }: Props & { restart: () => void }) {
+function Form({ brands, destinations, products, renders, preselect, initialDate, logo, lockable, restart }: Props & { restart: () => void }) {
   const initial = preselect ? renders.find(r => r.id === preselect) : renders.find(r => r.ready && !r.unsettled) ?? renders[0];
   const [source, setSource] = useState<Source | null>(initial ? { kind: 'video', id: initial.id } : null);
   const [uploading, setUploading] = useState(false);
@@ -59,7 +59,7 @@ function Form({ brands, destinations, products, renders, preselect, logo, lockab
   const [tab, setTab] = useState(SHARED);
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState<Mode>('schedule');
-  const [date, setDate] = useState('');
+  const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState('');
   const [utc, setUtc] = useState(false);
   const [timingError, setTimingError] = useState('');
@@ -266,7 +266,7 @@ function Form({ brands, destinations, products, renders, preselect, logo, lockab
             </li>)}
           </ul>}
           {done && <div className="flex flex-wrap gap-3">
-            <Button size="lg" nativeButton={false} render={<Link href={scheduled ? `/publishing?month=${scheduled.toISOString().slice(0, 7)}` : '/publishing'} />}>View calendar <ArrowRight /></Button>
+            <Button size="lg" nativeButton={false} render={<Link href={scheduled ? `/publishing?day=${scheduled.toLocaleDateString('en-CA')}` : '/publishing'} />}>View calendar <ArrowRight /></Button>
             <Button size="lg" variant="outline" onClick={restart}>Create another post</Button>
           </div>}
           {result && !done && <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-destructive">

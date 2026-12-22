@@ -1,6 +1,6 @@
 'use client';
 
-import { LoaderCircle, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, Ellipsis, LoaderCircle, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useActionState, useState, useTransition } from 'react';
@@ -30,25 +30,59 @@ const YEAR = 365 * 86_400_000;
 /** Local wall-clock value for <input type="datetime-local">. */
 const local = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
-export function PostActions({ item }: { item: Item }) {
-  const [kind, setKind] = useState<Kind | null>(null);
+export function PostActions({ item, open }: { item: Item; open: boolean }) {
+  const [kind, setKind] = useState<Kind | 'details' | null>(null);
   const [notice, setNotice] = useState('');
-  if (item.busy) return <Status tone="warning">Updating · {item.busy}</Status>;
-  const button = (k: Kind, label: string, primary?: boolean) => (
-    <Button onClick={() => { setNotice(''); setKind(k); }} aria-haspopup="dialog"
-      variant={primary ? 'default' : k === 'cancel' ? 'destructive' : 'outline'}>
-      {label}<span className="sr-only">: {item.channel.name}, {item.video?.title ?? item.text}</span>
+  const title = `${item.channel.name}, ${item.video?.title || item.text || 'No caption'}`;
+  const button = (k: Kind, label: string) => (
+    <Button onClick={() => { setNotice(''); setKind(k); }} aria-haspopup="dialog" className="text-[13px]"
+      variant={k === 'approve' ? 'default' : k === 'cancel' || k === 'retry' ? 'destructive' : 'outline'}>
+      {label}<span className="sr-only">: {title}</span>
     </Button>
   );
+  const primary = item.url
+    ? <Button variant="ghost" nativeButton={false} render={<a href={item.url} target="_blank" rel="noreferrer" />}>View post <ArrowUpRight /></Button>
+    : !open || item.busy ? null
+    : item.state === 'QUEUE' ? button('reschedule', 'Reschedule')
+    : item.state === 'DRAFT' ? button('approve', 'Approve')
+    : item.state === 'ERROR' && !item.released ? button('retry', 'Review failure') : null;
   return (
     <>
-      {item.state === 'DRAFT' && <>{button('approve', 'Approve', true)}{button('cancel', 'Delete')}</>}
-      {item.state === 'QUEUE' && <>{button('reschedule', 'Reschedule')}{button('draft', 'Move to drafts')}{button('cancel', 'Cancel')}</>}
-      {item.state === 'ERROR' && !item.released && button('retry', 'Retry', true)}
-      {notice && <p role="status" className="basis-full text-right text-[13px] text-success max-md:text-left">{notice}</p>}
-      {kind && <Confirm kind={kind} item={item} onDone={message => { setKind(null); if (message) setNotice(message); }} />}
+      <div className="hidden @min-[820px]/main:block">{primary}</div>
+      <Button variant="ghost" size="icon-sm" aria-label={`Post details: ${title}`} aria-haspopup="dialog" onClick={() => setKind('details')}
+        className="text-muted-foreground @max-[820px]/main:after:absolute @max-[820px]/main:after:inset-0">
+        <ChevronRight className="@min-[820px]/main:hidden" /><Ellipsis className="hidden @min-[820px]/main:block" />
+      </Button>
+      {notice && <p role="status" className="absolute right-0 bottom-0 text-xs text-success">{notice}</p>}
+      {kind === 'details' && <Dialog open onOpenChange={next => { if (!next) setKind(null); }}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[520px]">
+          <DialogHeader><DialogTitle>Post details</DialogTitle></DialogHeader>
+          <PostPreview item={item} />
+          <div className="flex flex-wrap justify-end gap-2">
+            {item.busy && <Status tone="warning">Updating · {item.busy}</Status>}
+            {open && !item.busy && item.state === 'QUEUE' && <>{button('draft', 'Move to drafts')}{button('cancel', 'Cancel post')}</>}
+            {open && !item.busy && item.state === 'DRAFT' && button('cancel', 'Delete')}
+            {primary}
+          </div>
+        </DialogContent>
+      </Dialog>}
+      {kind && kind !== 'details' && <Confirm kind={kind} item={item} onDone={message => { setKind(null); setNotice(message ?? ''); }} />}
     </>
   );
+}
+
+function PostPreview({ item }: { item: Item }) {
+  return <div className="flex flex-col gap-3 rounded-lg border p-3 wrap-anywhere">
+    <div className="flex items-center justify-between gap-3">
+      <ChannelCell name={item.channel.name} picture={item.channel.picture} identifier={item.channel.identifier} />
+      <Status tone={item.status[1]}>{item.status[0]}</Status>
+    </div>
+    <p className="text-[13px] text-muted-foreground"><When value={item.date} /></p>
+    {item.video && <Link href={`/videos/${item.video.id}`} className="font-[570] text-primary">{item.video.title}</Link>}
+    {item.preview && <video src={item.preview} controls preload="metadata" playsInline className="max-h-72 w-full rounded-lg bg-black" />}
+    <p className="max-h-40 overflow-y-auto text-[13px] whitespace-pre-line">{item.caption || item.text || 'No caption'}</p>
+    {item.error && <p className="text-[13px] text-destructive">{item.error}</p>}
+  </div>;
 }
 
 function Confirm({ kind, item, onDone }: { kind: Kind; item: Item; onDone: (message?: string) => void }) {
@@ -79,23 +113,13 @@ function Confirm({ kind, item, onDone }: { kind: Kind; item: Item; onDone: (mess
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !pending) onDone(); }}>
-      <DialogContent showCloseButton={false} className="text-left sm:max-w-[520px]">
+      <DialogContent showCloseButton={false} className="max-h-[90dvh] overflow-y-auto text-left sm:max-w-[520px]">
       <form action={run} className="contents">
         <DialogHeader>
           <DialogTitle className="text-[17px] font-[610] tracking-[-0.026em]">{copy.title}</DialogTitle>
           <DialogDescription>{copy.body(item)}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3 rounded-lg border p-3 wrap-anywhere">
-          <div className="flex items-center justify-between gap-3">
-            <ChannelCell name={item.channel.name} picture={item.channel.picture} identifier={item.channel.identifier} />
-            <Status tone={item.status[1]}>{item.status[0]}</Status>
-          </div>
-          <p className="text-[13px] text-muted-foreground">Currently <When value={item.date} /></p>
-          {item.video && <Link href={`/videos/${item.video.id}`} className="font-[570] text-primary">{item.video.title}</Link>}
-          {item.preview && <video src={item.preview} controls preload="metadata" playsInline className="max-h-72 w-full rounded-lg bg-black" />}
-          <p className="max-h-40 overflow-y-auto text-[13px] whitespace-pre-line">{item.caption || 'No caption'}</p>
-          {item.error && <p className="text-[13px] text-destructive">{item.error}</p>}
-        </div>
+        <PostPreview item={item} />
         {kind === 'approve' && (
           <FieldSet className="gap-2">
             <FieldLegend variant="label">When</FieldLegend>
@@ -128,13 +152,13 @@ function Confirm({ kind, item, onDone }: { kind: Kind; item: Item; onDone: (mess
 }
 
 /** Busts the Postiz cache, then re-renders. Unlocked sessions only. */
-export function RefreshButton() {
+export function RefreshButton({ label }: { label: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState('');
   return (
     <>
-      <Button variant="outline" disabled={pending} aria-busy={pending} onClick={() => start(async () => {
+      <Button variant="ghost" className="text-xs text-muted-foreground" aria-label={`Refresh · ${label}`} disabled={pending} aria-busy={pending} onClick={() => start(async () => {
         try {
           await refreshPublishing();
           setError('');
@@ -144,7 +168,7 @@ export function RefreshButton() {
         }
       })}>
         <RefreshCw size={15} className={cn(pending && 'animate-spin')} aria-hidden />
-        {pending ? 'Refreshing' : 'Refresh'}
+        <span className="hidden md:inline">{pending ? 'Refreshing' : label}</span>
       </Button>
       {error && <p role="alert" className="text-[13px] text-destructive">{error}</p>}
     </>

@@ -2,6 +2,7 @@ import { ArrowLeft } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { z } from 'zod';
 import { Access } from '../../../components/access';
 import { Panel, Unavailable } from '../../../components/bits';
 import { Shell } from '../../../components/shell';
@@ -60,7 +61,8 @@ const composerData = (wanted: string | null) => read(async tx => {
 async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'>['searchParams'] }) {
   await io();
   if (await studioAccess() !== 'open') return <UnavailableComposer />;
-  const { video } = await searchParams;
+  const { video, day } = await searchParams;
+  const initialDate = z.iso.date().safeParse(day).data ?? '';
   const wanted = typeof video === 'string' && UUID.test(video) ? video : null;
   // ponytail: cached channel list (Postiz allows 30 requests/h); publish() rechecks channels live before posting.
   const [data, live] = await Promise.all([composerData(wanted), settle(channels())]);
@@ -79,5 +81,5 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
     </Panel>
   </UnavailableComposer>;
 
-  return <Composer {...data} destinations={destinations} preselect={wanted} logo={<Logo />} lockable={studioNeedsLogin()} />;
+  return <Composer {...data} destinations={destinations} preselect={wanted} initialDate={initialDate} logo={<Logo />} lockable={studioNeedsLogin()} />;
 }

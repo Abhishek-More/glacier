@@ -1,107 +1,127 @@
 'use client';
 
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { Fragment } from 'react';
+import { Empty, Unavailable } from '../../components/bits';
 import { PostRow, When, useZone, type Item } from '../../components/posts';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '../../lib/utils';
 import { PostActions } from './controls';
 
-const TONE = {
-  neutral: 'bg-muted text-foreground',
-  accent: 'bg-primary/10 text-primary',
-  success: 'bg-success/10 text-success',
-  warning: 'bg-warning/10 text-warning',
-  danger: 'bg-destructive/10 text-destructive',
-};
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const SHOWN = 3;
+const VIEWS = [
+  ['DRAFT', 'Drafts', 'No drafts waiting for approval.'],
+  ['QUEUE', 'Scheduled', 'Nothing scheduled.'],
+  ['PUBLISHED', 'Published', 'Nothing published in the last 30 days.'],
+  ['ERROR', 'Failed', 'No failed posts.'],
+] as const;
 
-/** Month grid in the viewer's timezone; on phones only days with posts show, as an agenda. */
-export function Calendar({ month, items, open, prev, next, current }: {
-  month: string; // YYYY-MM
-  items: Item[];
-  open: boolean;
-  prev: string | null;
-  next: string | null;
-  current: string;
+// Shift calendar dates, not local instants: a week can cross a daylight saving change.
+const shift = (day: string, offset: number) => new Date(Date.parse(day) + offset * 86_400_000).toISOString().slice(0, 10);
+const month = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long' });
+const dateLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' });
+const trigger = 'flex-none rounded-none px-0 text-muted-foreground after:bg-primary data-active:text-primary @max-[350px]/main:text-xs! @min-[350px]/main:@max-xl/main:text-[13px]!';
+
+export function Calendar({ day, first, end, now, items, calendar, open }: {
+  day: string | null; first: string; end: string; now: number; items: Item[] | null; calendar: Item[] | null; open: boolean;
 }) {
   const timeZone = useZone();
-  const [day, setDay] = useState<string | null>(null);
-  const key = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
-  const byDay = Map.groupBy(items.toSorted((a, b) => Date.parse(a.date) - Date.parse(b.date)), i => key.format(new Date(i.date)));
-  const first = new Date(`${month}-01T00:00:00Z`);
-  const days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  const today = key.format(new Date());
-  const title = first.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
-  const label = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
-  const empty = ![...byDay.keys()].some(k => k.startsWith(month));
+  const local = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const today = local.format(now);
+  const selected = day ?? today;
+  const monday = shift(selected, -(new Date(selected).getUTCDay() + 6) % 7);
+  const byDay = Map.groupBy(calendar ?? [], p => local.format(Date.parse(p.date)));
+  const groups = Map.groupBy(items ?? [], p => p.state);
+  const arrow = (offset: number) => {
+    const target = shift(selected, offset);
+    const prev = offset < 0;
+    const disabled = prev ? monday <= first : shift(monday, 7) >= end;
+    const date = target < first ? first : target >= end ? shift(end, -1) : target;
+    const label = prev ? 'Previous week' : 'Next week';
+    const Icon = prev ? ChevronLeft : ChevronRight;
+    if (disabled) return <Button variant="ghost" size="icon-lg" aria-label={label} disabled><Icon /></Button>;
+    return <Button variant="ghost" size="icon-lg" aria-label={label} nativeButton={false}
+      render={<Link href={`/publishing?day=${date}`} prefetch={false} scroll={false} />}><Icon /></Button>;
+  };
 
-  return (
-    <div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
-        <h3 className="font-[610]" aria-live="polite">{title}</h3>
-        <nav aria-label="Calendar months" className="flex items-center gap-2">
-          {month !== current && <Button variant="outline" nativeButton={false} render={<Link href="/publishing" />}>This month</Button>}
-          <NavLink href={prev} label="Previous month"><ChevronLeft size={16} aria-hidden /></NavLink>
-          <NavLink href={next} label="Next month"><ChevronRight size={16} aria-hidden /></NavLink>
-        </nav>
-      </div>
-      <p className="border-b px-5 py-2 text-xs text-muted-foreground">Times in {timeZone}</p>
-      {empty && <p className="px-5 py-6 text-center text-muted-foreground sm:hidden">No posts this month.</p>}
-      <div className="grid sm:grid-cols-7">
-        {WEEKDAYS.map(d => <div key={d} aria-hidden className="hidden border-b px-2 py-1.5 text-xs font-medium text-muted-foreground sm:block">{d}</div>)}
-        {Array.from({ length: first.getUTCDay() }, (_, i) => <div key={`blank-${i}`} aria-hidden className="hidden border-r border-b bg-muted/40 sm:block" />)}
-        {Array.from({ length: days }, (_, i) => {
-          const date = `${month}-${String(i + 1).padStart(2, '0')}`;
-          const posts = byDay.get(date) ?? [];
-          return (
-            <section key={date} aria-label={label(date)}
-              className={cn('flex min-w-0 flex-col gap-1 border-b px-5 py-3 sm:min-h-28 sm:border-r sm:px-1.5 sm:py-1.5 sm:nth-[7n]:border-r-0', !posts.length && 'max-sm:hidden')}>
-              <span className={cn('w-fit text-xs font-medium sm:px-1', date === today && 'rounded-full bg-primary px-1.5 text-white sm:px-1.5')}>
-                <span className="sm:hidden">{label(date)}</span><span className="max-sm:hidden">{i + 1}</span>
-              </span>
-              {posts.map((item, n) => (
-                <button key={item.id} type="button" onClick={() => setDay(date)} aria-haspopup="dialog"
-                  aria-label={`${item.status[0]} on ${item.channel.name}: ${item.video?.title ?? (item.text || 'No caption')}`}
-                  className={cn('flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs hover:opacity-80', TONE[item.status[1]], n >= SHOWN && 'sm:hidden')}>
-                  <span className="shrink-0 font-medium"><When value={item.date} time /></span>
-                  <span className="truncate">{item.channel.name} · {item.video?.title ?? (item.text || 'No caption')}</span>
-                </button>
-              ))}
-              {posts.length > SHOWN && (
-                <Button variant="link" size="xs" onClick={() => setDay(date)} aria-haspopup="dialog" className="hidden justify-start sm:inline-flex">
-                  +{posts.length - SHOWN} more
-                </Button>
-              )}
-            </section>
-          );
+  return <Tabs defaultValue="calendar" className="-mt-3 min-w-0 gap-0 xl:px-4">
+    <div className="overflow-x-auto border-b pb-1">
+      <TabsList variant="line" aria-label="Publishing views" className="gap-2 p-0 group-data-horizontal/tabs:h-11 @min-[350px]/main:gap-4 @xl/main:gap-7">
+        <TabsTrigger value="calendar" className={trigger}>Calendar</TabsTrigger>
+        {VIEWS.map(([state, label]) => {
+          const count = groups.get(state)?.length ?? 0;
+          const failed = state === 'ERROR' && count > 0;
+          return <TabsTrigger key={state} value={state} className={trigger}>{label}
+            {items && <span className={cn('rounded-md px-1.5 py-0.5 text-xs font-medium', failed ? 'bg-destructive/10 text-destructive' : 'hidden bg-muted text-muted-foreground @xl/main:inline')}>{count}</span>}
+          </TabsTrigger>;
         })}
-      </div>
-      {day && <Day label={label(day)} items={byDay.get(day) ?? []} open={open} onClose={() => setDay(null)} />}
+      </TabsList>
     </div>
-  );
+    <TabsContent value="calendar">
+      <nav aria-label="Calendar week" className="flex items-center gap-2 py-3 @xl/main:gap-5 @xl/main:py-7">
+        <h2 className="mr-auto text-lg font-[640] tracking-[-0.04em] @xl/main:mr-0 @xl/main:text-3xl">{month.format(Date.parse(selected))}</h2>
+        <div className="flex">{arrow(-7)}{arrow(7)}</div>
+        <Button variant="outline" nativeButton={false} render={<Link href="/publishing" scroll={false} />}>Today</Button>
+      </nav>
+      {calendar ? <>
+        <nav aria-label="Days of the week" className="grid grid-cols-7 gap-0.5 @xl/main:gap-2">
+          {Array.from({ length: 7 }, (_, i) => {
+            const date = shift(monday, i);
+            const name = weekday.format(Date.parse(date));
+            const rows = byDay.get(date) ?? [];
+            const failed = rows.some(p => p.state === 'ERROR');
+            const count = `${rows.length} ${rows.length === 1 ? 'post' : 'posts'}`;
+            const active = date === selected;
+            if (date < first || date >= end) return <span key={date} />;
+            return <Link key={date} href={`/publishing?day=${date}`} prefetch={false} scroll={false}
+              aria-current={active ? 'date' : undefined} aria-label={`${name}, ${dateLabel.format(Date.parse(date))}, ${count}${failed ? ', includes failed posts' : ''}`}
+              className={cn('relative flex h-17 flex-col items-center justify-center rounded-lg border @min-[720px]/main:h-21 @min-[720px]/main:items-start @min-[720px]/main:gap-2 @min-[720px]/main:rounded-xl @min-[720px]/main:px-3 @5xl/main:px-4',
+                active ? 'border-primary bg-primary/5 text-primary' : 'border-transparent hover:bg-muted @min-[720px]/main:border-border')}>
+              <span className="flex flex-col-reverse items-center @min-[720px]/main:flex-row @min-[720px]/main:gap-2">
+                <span className="text-[17px] leading-6 font-semibold tracking-tight @xl/main:text-[22px]">{Number(date.slice(-2))}</span>
+                <span className={cn('text-xs font-medium @xl/main:text-sm', !active && 'text-muted-foreground')}>{name.slice(0, 3)}<span className="hidden @min-[1050px]/main:inline">{name.slice(3)}</span></span>
+              </span>
+              <span className="text-[11px] whitespace-nowrap text-muted-foreground @xl/main:text-sm">
+                <span className="@min-[350px]/main:hidden">{rows.length}</span>
+                <span className="hidden @min-[350px]/main:inline">{rows.length ? count : 'No posts'}</span>
+              </span>
+              {failed && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-destructive @xl/main:top-3 @xl/main:right-2" />}
+            </Link>;
+          })}
+        </nav>
+        <div className="flex h-14 items-center justify-between border-b @xl/main:h-19">
+          <h3 aria-live="polite" className="text-[17px] font-semibold tracking-tight @xl/main:text-xl">
+            {selected === today ? 'Today' : weekday.format(Date.parse(selected))}, {dateLabel.format(Date.parse(selected))}
+          </h3>
+          {open && <Button variant="outline" className="hidden md:inline-flex" nativeButton={false}
+            render={<Link href={selected <= today ? '/publishing/new' : `/publishing/new?day=${selected}`} />}><Plus />Add post</Button>}
+        </div>
+        <Agenda rows={byDay.get(selected) ?? []} open={open} timeOnly now={selected === today ? now : undefined} empty="No posts on this day." />
+      </> : <Unavailable />}
+    </TabsContent>
+    {VIEWS.map(([state, label, empty]) => <TabsContent key={state} value={state}>
+      <h2 className="flex flex-wrap items-baseline gap-3 border-b py-5 text-xl font-semibold tracking-tight">{label}
+        <span className="text-xs font-normal tracking-normal text-muted-foreground">30 days back to 30 days ahead</span>
+      </h2>
+      {items ? <Agenda rows={groups.get(state) ?? []} open={open} empty={empty} reverse={state === 'PUBLISHED' || state === 'ERROR'} /> : <Unavailable />}
+    </TabsContent>)}
+  </Tabs>;
 }
 
-function NavLink({ href, label, children }: { href: string | null; label: string; children: React.ReactNode }) {
-  return href
-    ? <Button variant="outline" size="icon" nativeButton={false} aria-label={label} render={<Link href={href} />}>{children}</Button>
-    : <Button variant="outline" size="icon" disabled aria-label={`${label} unavailable`} title="Outside the navigable range">{children}</Button>;
-}
-
-function Day({ label, items, open, onClose }: { label: string; items: Item[]; open: boolean; onClose: () => void }) {
-  return (
-    <Dialog open onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent className="gap-0 p-0 sm:max-w-[960px]">
-        <DialogHeader className="border-b px-5 py-3 pr-12">
-          <DialogTitle className="text-[17px] font-[610] tracking-[-0.026em]">{label}</DialogTitle>
-        </DialogHeader>
-        {items.length
-          ? <ul className="max-h-[80dvh] overflow-y-auto">{items.map(item => <PostRow key={item.id} item={item}>{open && <PostActions item={item} />}</PostRow>)}</ul>
-          : <p className="px-5 py-10 text-center text-muted-foreground">No posts left on this day.</p>}
-      </DialogContent>
-    </Dialog>
-  );
+function Agenda({ rows, open, empty, reverse, timeOnly, now }: {
+  rows: Item[]; open: boolean; empty: string; reverse?: boolean; timeOnly?: boolean; now?: number;
+}) {
+  if (!rows.length) return <Empty>{empty}</Empty>;
+  const ordered = rows.toSorted((a, b) => (reverse ? -1 : 1) * (Date.parse(a.date) - Date.parse(b.date)));
+  const next = now === undefined ? -1 : ordered.findIndex(p => Date.parse(p.date) > now);
+  const marker = now !== undefined && <li className="flex h-6 items-center text-xs font-semibold text-primary">
+    <span className="w-16 @xl/main:w-24 @5xl/main:w-28"><span className="sr-only">Now: </span><When value={new Date(now).toISOString()} time /></span>
+    <span className="size-1.5 rounded-full bg-primary" /><span className="h-px flex-1 bg-primary/60" />
+  </li>;
+  return <ul>{ordered.map((item, index) => <Fragment key={item.id}>
+    {index === next && marker}
+    <PostRow item={item} time={timeOnly}><PostActions item={item} open={open} /></PostRow>
+  </Fragment>)}{next === -1 && marker}</ul>;
 }

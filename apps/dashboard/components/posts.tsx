@@ -1,9 +1,12 @@
 'use client';
 
-import { ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useSyncExternalStore } from 'react';
-import { ChannelCell, Status, type Tone } from './bits';
+import { platform } from '../lib/format';
+import { cn } from '../lib/utils';
+import { Status, type Tone } from './bits';
+import { Avatar } from './client';
+import { PlatformIcon } from './platform-icon';
 
 /** A Postiz post flattened for the client. preview is only set for unlocked sessions. */
 export type Item = {
@@ -38,26 +41,37 @@ export function When({ value, time }: { value: string; time?: boolean }) {
 }
 
 /** One post: time, channel, caption or linked video, status and per-post actions passed as children. */
-export function PostRow({ item, children }: { item: Item; children?: React.ReactNode }) {
+export function PostRow({ item, time, children }: { item: Item; time?: boolean; children: React.ReactNode }) {
+  const { channel, video, status } = item;
+  const timeZone = useZone();
+  const title = video?.title || item.text || 'No caption';
+  const detail = item.error || (video && item.text !== title ? item.text : '');
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b px-5 py-3.5 last:border-b-0 md:grid-cols-[150px_200px_minmax(0,1fr)_100px_auto]">
-      <span className="text-muted-foreground max-md:col-span-2 max-md:text-xs"><When value={item.date} /></span>
-      <ChannelCell name={item.channel.name} picture={item.channel.picture} identifier={item.channel.identifier} />
-      <div className="min-w-0 max-md:order-last max-md:col-span-2">
-        {item.video
-          ? <Link href={`/videos/${item.video.id}`} className="line-clamp-1 font-[570] hover:text-primary">{item.video.title}</Link>
-          : <span className="line-clamp-1">{item.text || 'No caption'}</span>}
-        {item.error && <span className="line-clamp-2 text-destructive">{item.error}</span>}
+    <li className="relative flex min-h-15 items-center border-b py-2 last:border-b-0 @xl/main:min-h-19 @xl/main:py-2.5">
+      <span className="w-16 shrink-0 text-xs font-medium @xl/main:w-24 @xl/main:text-sm @5xl/main:w-28">
+        {!time && <span className="block text-muted-foreground">{new Date(item.date).toLocaleDateString('en-US', { timeZone, month: 'short', day: 'numeric' })}</span>}
+        <When value={item.date} time />
+      </span>
+      <span className="mr-2.5 hidden h-9 w-12.5 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted @min-[350px]/main:flex @xl/main:mr-4 @xl/main:h-13 @xl/main:w-19">
+        {item.preview ? <video src={`${item.preview}#t=0.5`} muted playsInline preload="metadata" aria-hidden className="size-full object-cover" />
+          : <Avatar src={channel.picture} name={channel.name} />}
+      </span>
+      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 @min-[820px]/main:grid-cols-[minmax(0,1fr)_26%_110px] @min-[820px]/main:gap-x-5">
+        <div className="col-span-2 min-w-0 @min-[820px]/main:col-span-1">
+          {video ? <Link href={`/videos/${video.id}`} className="block truncate font-semibold tracking-tight hover:text-primary @xl/main:text-[15px]">{title}</Link>
+            : <p className="truncate font-semibold tracking-tight @xl/main:text-[15px]">{title}</p>}
+          {detail && <p className={cn('hidden truncate text-[13px] @min-[820px]/main:block', item.error ? 'text-destructive' : 'text-muted-foreground')}>{detail}</p>}
+        </div>
+        <div className="flex min-w-0 items-center gap-1.5 @min-[820px]/main:gap-2.5">
+          <PlatformIcon identifier={channel.identifier} size={18} />
+          <div className="min-w-0">
+            <p className="truncate text-xs font-medium @xl/main:text-sm">{channel.name}</p>
+            <p className="sr-only text-xs text-muted-foreground @min-[820px]/main:not-sr-only">{platform(channel.identifier).name}</p>
+          </div>
+        </div>
+        <Status tone={status[1]}>{status[0]}</Status>
       </div>
-      <Status tone={item.status[1]}>{item.status[0]}</Status>
-      <div className="flex flex-wrap items-center justify-end gap-2 max-md:order-last max-md:col-span-2 max-md:justify-start">
-        {item.url && (
-          <a href={item.url} target="_blank" rel="noreferrer" aria-label={`View on ${item.channel.name}`} className="inline-flex p-1 text-muted-foreground hover:text-primary">
-            <ExternalLink size={15} aria-hidden />
-          </a>
-        )}
-        {children}
-      </div>
+      <div className="flex shrink-0 items-center justify-end gap-2 @min-[820px]/main:w-40">{children}</div>
     </li>
   );
 }
