@@ -10,7 +10,7 @@ import { closeSession, requireWrite, STUDIO, wakeStudio, writeDb } from '../../.
 export async function lockStudio() { await closeSession(); redirect('/auth/login?signedOut=1'); }
 
 async function change(form: FormData, operation: 'write' | 'rewrite' | 'render' | 'retry') {
-  try { await requireWrite(); } catch { return 'Sign in to continue.'; }
+  try { await requireWrite(); } catch (error) { return (error as Error).message; }
   const sql = writeDb();
   const id = form.get(operation === 'write' ? 'tipId' : 'id');
   if (typeof id !== 'string' || !z.uuid().safeParse(id).success) return 'Choose a valid topic or script.';

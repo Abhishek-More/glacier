@@ -24,6 +24,17 @@ export function AppSidebar() {
   return <SidebarNav path={path} />;
 }
 
+/** Shown above every dashboard page to signed-out visitors. data-demo also sets --demo-banner and stops polling. */
+export function DemoBanner() {
+  if (usePathname().startsWith('/auth/')) return null;
+  return (
+    <p data-demo className="flex h-(--demo-banner) shrink-0 items-center justify-center gap-2 bg-primary/10 px-4 text-[13px] text-primary md:rounded-t-xl">
+      <span className="truncate"><strong className="font-semibold">Demo.</strong> Real videos, sample numbers.<span className="max-sm:hidden"> Changes are off.</span></span>
+      <a href="/auth/login" className="shrink-0 font-medium underline underline-offset-2">Sign in</a>
+    </p>
+  );
+}
+
 /** The sidebar for a known path; with no path (prerendering dynamic routes) nothing is highlighted. */
 export function SidebarNav({ path }: { path?: string }) {
   const item = ({ href, label, icon: Icon }: { href: string; label: string; icon: typeof CirclePlus }) => (

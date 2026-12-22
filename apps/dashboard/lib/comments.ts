@@ -1,8 +1,6 @@
 import 'server-only';
-import type postgres from 'postgres';
 import { z } from 'zod';
 import { read } from './data';
-import { studioAccess } from './studio';
 
 export const STATES = ['review', 'quarantined', 'pending', 'ready', 'sending', 'shadow', 'replied', 'failed', 'unknown', 'ignored'] as const;
 export type State = (typeof STATES)[number];
@@ -23,7 +21,6 @@ export type Bank = {
   id: string; niche_id: string; video_id: string | null; first_comment: string; replies: Reply[];
   approved_at: Date | null; updated_at: Date; version: string;
 };
-type Tx = postgres.TransactionSql;
 
 // Same rules the worker enforces before it sends anything; approval re-checks the saved row with these.
 const INTENT = /^[A-Z][A-Z0-9_]{0,39}$/;
@@ -56,22 +53,15 @@ export const BankContent = z.object({
   }
 });
 
-/** Comments, replies and banks are never public: every read here requires an unlocked session. */
-async function privately<T>(fn: (tx: Tx) => Promise<T>) {
-  if (await studioAccess() !== 'open') throw new Error('Sign in to see comments.');
-  return read(fn);
-}
-
-
-export const commentControl = () => privately(async tx => {
+export const commentControl = () => read(async tx => {
   const [row] = await tx<{ paused: boolean; comments_paused: boolean }[]>`select paused, comments_paused from publication_control`;
   return { paused: row?.paused ?? false, comments: row?.comments_paused ?? false };
 });
 
-export const brands = () => privately(tx => tx<{ id: string; name: string }[]>`
+export const brands = () => read(tx => tx<{ id: string; name: string }[]>`
   select id, coalesce(nullif(n.brand_name, ''), n.name) as name from niches n order by 2`.then(rows => [...rows]));
 
-export const accounts = () => privately(tx => tx<Account[]>`
+export const accounts = () => read(tx => tx<Account[]>`
   select s.channel_id, s.account_id, ch.platform, ch.postiz_integration_id as integration, n.id as brand_id, coalesce(nullif(n.brand_name, ''), n.name) as brand,
     s.mode, s.first_enabled, s.replies_enabled, s.daily_limit, s.enabled_at, s.last_poll_at, s.error,
     exists(select 1 from comment_templates where niche_id = n.id and video_id is null and approved_at is not null) as defaults_approved,
@@ -86,7 +76,7 @@ export const QUEUES = {
 } satisfies Record<string, readonly State[]>;
 type Filter = { states: readonly State[]; brand?: string; channel?: string; q?: string; page: number };
 
-export const inbox = (filter: Filter) => privately(async tx => {
+export const inbox = (filter: Filter) => read(async tx => {
   const like = filter.q && `%${filter.q.replace(/[\\%_]/g, '\\$&')}%`;
   const scope = () => tx`from comments c join channels ch on ch.id = c.channel_id
     join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
@@ -112,7 +102,7 @@ export const inbox = (filter: Filter) => privately(async tx => {
   return { rows, page, total, count };
 });
 
-export const replyVideos = (brand: string) => privately(tx => tx<{ id: string; title: string }[]>`
+export const replyVideos = (brand: string) => read(tx => tx<{ id: string; title: string }[]>`
   select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title
   from videos v join tips t on t.id = v.tip_id
   where t.niche_id = ${brand} and (cardinality(v.postiz_post_ids) > 0
@@ -124,7 +114,7 @@ const UUID = z.uuid();
 export const isId = (value: unknown): value is string => UUID.safeParse(value).success;
 
 /** One bank to edit: a video's (by video id) or a brand default. `bank` is null when none exists yet. */
-export const bankFor = (target: { video: string } | { brand: string }) => privately(async tx => {
+export const bankFor = (target: { video: string } | { brand: string }) => read(async tx => {
   if ('video' in target) {
     const [video] = await tx<{ id: string; title: string; niche_id: string; brand: string }[]>`
       select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, t.niche_id, coalesce(nullif(n.brand_name, ''), n.name) as brand

@@ -1,19 +1,26 @@
 import { ArrowRight } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
+import { demoPosts } from '../lib/demo';
 import { compact, platform } from '../lib/format';
 import { facebook, facebookHistory, unreportedPosts, videoCounters, youtube, youtubeHistory } from '../lib/native-analytics';
 import { channelAnalytics, freshPosts, settle, total, type Channel, type Post } from '../lib/postiz';
+import { isDemo } from '../lib/session';
 import { percentChange } from './analytics/model';
 import { periods, reportedPeriods } from './analytics/report';
 
 // The live Postiz window stops 30 days back. Share one historical read per UTC day across brands.
-async function previousPosts(start: string, end: string) {
+async function cachedPreviousPosts(start: string, end: string) {
   'use cache: remote';
   cacheLife('days');
-  const until = Date.parse(end);
-  const history = await freshPosts(new Date(start), new Date(until));
-  return history.filter(p => p.state === 'PUBLISHED' && Date.parse(p.publishDate) < until).map(p => p.integration.id);
+  return publishedBefore(await freshPosts(new Date(start), new Date(end)), end);
+}
+
+const publishedBefore = (history: Post[], end: string) =>
+  history.filter(p => p.state === 'PUBLISHED' && Date.parse(p.publishDate) < Date.parse(end)).map(p => p.integration.id);
+
+async function previousPosts(start: string, end: string) {
+  return await isDemo() ? publishedBefore(await demoPosts(new Date(start), new Date(end)), end) : cachedPreviousPosts(start, end);
 }
 
 export async function Performance({ day, now, accounts, posts, matches }: {

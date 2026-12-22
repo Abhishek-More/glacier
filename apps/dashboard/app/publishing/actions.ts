@@ -5,6 +5,7 @@ import type postgres from 'postgres';
 import { z } from 'zod';
 import { read } from '../../lib/data';
 import { freshPosts, invalidatePostiz, postiz, PostizError, type Post } from '../../lib/postiz';
+import { isDemo } from '../../lib/session';
 import { requireWrite, writeDb } from '../../lib/studio';
 
 type Operation = 'publish' | 'schedule' | 'draft' | 'cancel' | 'retry';
@@ -257,6 +258,7 @@ export async function changePost(input: { id: string; date: string; operation: O
 
 /** Reads Postiz again on the next render. */
 export async function refreshPublishing(): Promise<void> {
+  if (await isDemo()) return;
   await requireWrite();
   invalidatePostiz();
 }

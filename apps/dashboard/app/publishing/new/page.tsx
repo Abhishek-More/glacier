@@ -11,7 +11,8 @@ import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read, videoDisplayStatus } from '../../../lib/data';
 import { platform } from '../../../lib/format';
 import { channels, recentReleases, settle } from '../../../lib/postiz';
-import { studioAccess, studioNeedsLogin } from '../../../lib/studio';
+import { isDemo, studioNeedsLogin } from '../../../lib/session';
+import { studioAccess } from '../../../lib/studio';
 import { Composer } from './composer';
 import { publishableRenders, type Brand, type Destination, type Product, type Render } from './types';
 
@@ -35,7 +36,6 @@ function UnavailableComposer({ children }: { children?: React.ReactNode }) {
   </Shell>;
 }
 
-// Private: brand defaults, products and unpublished renders only load for an unlocked session.
 const composerData = (wanted: string | null, released: string[]) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
     tx<(Brand & { channels: { id: string; platform: string }[] })[]>`
@@ -82,5 +82,5 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
     </Panel>
   </UnavailableComposer>;
 
-  return <Composer {...data} destinations={destinations} preselect={wanted} initialDate={initialDate} logo={<Logo />} lockable={studioNeedsLogin()} />;
+  return <Composer {...data} destinations={destinations} preselect={wanted} initialDate={initialDate} logo={<Logo />} lockable={studioNeedsLogin() && !await isDemo()} />;
 }

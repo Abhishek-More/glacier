@@ -1,6 +1,7 @@
 import 'server-only';
 import postgres from 'postgres';
 import { savedChannels, type Brand } from './channel-mapping';
+import { isDemo } from './session';
 
 export type Stage = { name: string; at: string };
 export type Video = {
@@ -36,10 +37,17 @@ const url = process.env.DASHBOARD_DATABASE_URL ?? process.env.DATABASE_URL;
 // ponytail: one small pool per server instance; Neon's pooler absorbs the rest.
 const pool = url ? postgres(url, { max: 3, idle_timeout: 20, connect_timeout: 10, onnotice: () => {} }) : null;
 
-// Public dashboard reads never use a write transaction.
+/**
+ * Every dashboard read goes through here, never in a write transaction. Signed-out visitors read the demo schema alone:
+ * keep table names unqualified, so a table it lacks fails rather than falling back to real data.
+ */
 export async function read<T>(fn: (tx: Tx) => Promise<T>) {
   if (!pool) throw new Error('Set DATABASE_URL or DASHBOARD_DATABASE_URL');
-  return (await pool.begin('read only', fn)) as T;
+  if (!await isDemo()) return (await pool.begin('read only', fn)) as T;
+  return (await pool.begin('read only', async tx => {
+    await tx`set local search_path to demo`;
+    return fn(tx);
+  })) as T;
 }
 
 // Only confirmed releases enter the native tables. The counters can go stale without undoing publication.

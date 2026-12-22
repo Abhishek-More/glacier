@@ -1,6 +1,8 @@
 import 'server-only';
-import { cacheLife, cacheTag, updateTag } from 'next/cache';
+import { cacheLife, cacheTag, io, updateTag } from 'next/cache';
+import { demoChannelMetrics, demoChannels, demoPostMetrics, demoPosts } from './demo';
 import { today } from './format';
+import { isDemo } from './session';
 
 export type Channel = {
   id: string;
@@ -101,11 +103,22 @@ export function invalidatePostiz() {
 // ponytail: per-channel analytics outgrows the budget past ~15 channels; raise API_LIMIT on the Postiz service then.
 const QUARTER_HOUR = { stale: 60, revalidate: 900, expire: 7 * 86_400 };
 
-export async function channels() {
+async function syncedNow<T>(data: Promise<T>) {
+  await io(); // The clock is only available at request time.
+  return { at: Date.now(), data: await data };
+}
+
+// Cached reads are keyed by their arguments, not by who is asking. Each stays private to its module behind an isDemo()
+// check, so signed-out visitors never reach the cache or Postiz.
+async function cachedChannels() {
   'use cache: remote';
   cacheLife(QUARTER_HOUR);
   cacheTag(CHANNELS);
   return { at: Date.now(), data: await freshChannels() };
+}
+
+export async function channels() {
+  return await isDemo() ? syncedNow(demoChannels()) : cachedChannels();
 }
 
 /** Uncached; spends one request of the hourly budget. */
@@ -117,13 +130,18 @@ export async function freshPosts(start: Date, end: Date) {
   return (await postiz<{ posts: Post[] }>(`posts?${query}`)).posts;
 }
 
-/** Posts from 30 days before to 30 days after the given UTC day (YYYY-MM-DD). */
-export async function posts(day: string) {
+const around = (day: string) => [-30, 31].map(days => new Date(Date.parse(day) + days * 86_400_000)) as [Date, Date];
+
+async function cachedPosts(day: string) {
   'use cache: remote';
   cacheLife(QUARTER_HOUR);
   cacheTag(POSTS);
-  const offset = (days: number) => new Date(Date.parse(day) + days * 86_400_000);
-  return { at: Date.now(), data: await freshPosts(offset(-30), offset(31)) };
+  return { at: Date.now(), data: await freshPosts(...around(day)) };
+}
+
+/** Posts from 30 days before to 30 days after the given UTC day (YYYY-MM-DD). */
+export async function posts(day: string) {
+  return await isDemo() ? syncedNow(demoPosts(...around(day))) : cachedPosts(day);
 }
 
 // A platform release can survive a later Postiz error. A past scheduled time alone proves nothing.
@@ -134,16 +152,24 @@ export async function recentReleases() {
   return feed?.data.filter(released) ?? [];
 }
 
-export async function channelAnalytics(id: string, days = 30) {
+async function cachedChannelAnalytics(id: string, days: number) {
   'use cache: remote';
   cacheLife({ stale: 300, revalidate: 3600, expire: 7 * 86_400 });
   return postiz<Metric[]>(`analytics/${encodeURIComponent(id)}?date=${days}`);
 }
 
-export async function postAnalytics(id: string) {
+export async function channelAnalytics(id: string, days = 30) {
+  return await isDemo() ? demoChannelMetrics(id) : cachedChannelAnalytics(id, days);
+}
+
+async function cachedPostAnalytics(id: string) {
   'use cache: remote';
   cacheLife({ stale: 300, revalidate: 6 * 3600, expire: 7 * 86_400 });
   return postiz<Metric[]>(`analytics/post/${encodeURIComponent(id)}?date=30`);
+}
+
+export async function postAnalytics(id: string) {
+  return await isDemo() ? demoPostMetrics(id) : cachedPostAnalytics(id);
 }
 
 /** Postiz being down degrades a panel instead of failing the page. */

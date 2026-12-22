@@ -78,6 +78,8 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+:root:has([data-demo]) { --demo-banner: 2.25rem; }
+
 @layer base {
   * { @apply border-border outline-ring/50; }
   html { @apply font-sans; }

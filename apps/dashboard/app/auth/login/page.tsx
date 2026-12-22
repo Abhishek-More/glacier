@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Suspense } from 'react';
 import { Logo } from '../../../components/nav';
 import { Button } from '../../../components/ui/button';
@@ -11,7 +12,7 @@ const ERRORS: Record<string, string> = {
   denied: 'That Google account doesn’t have access to this dashboard.',
 };
 
-/** shadcn login-03: where proxy.ts sends signed-out visitors, sign-out lands and failed sign-ins return. */
+/** shadcn login-03: where the demo banner's Sign in leads, sign-out lands and failed sign-ins return. */
 export default function Page({ searchParams }: PageProps<'/auth/login'>) {
   return (
     <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10">
@@ -26,6 +27,7 @@ export default function Page({ searchParams }: PageProps<'/auth/login'>) {
             <Suspense fallback={<Google href="/auth/google" />}><Form searchParams={searchParams} /></Suspense>
           </CardContent>
         </Card>
+        <Link href="/" className="self-center font-medium text-primary hover:underline">View the demo</Link>
       </div>
     </div>
   );

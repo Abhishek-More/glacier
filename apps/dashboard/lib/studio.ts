@@ -1,11 +1,12 @@
 import 'server-only';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import postgres from 'postgres';
 import { isOnline, read, type Beat, type Script } from './data';
+import { isDemo, SESSION, signature, studioNeedsLogin } from './session';
 
 export type Tip = { id: string; niche: string; mistake: string; fix: string };
 export type Draft = {
@@ -17,9 +18,7 @@ export type Draft = {
 export const STUDIO = '/pipelines/new';
 /** The only Google account that can sign in. */
 export const ADMIN = 'abhimore74@gmail.com';
-const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret, AUTH_SECRET: secret } = process.env;
-// One site-wide session.
-const SESSION = 'glacier-session';
+const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = process.env;
 const OAUTH = 'glacier-oauth';
 // Display only (sidebar footer), readable by the browser; access is decided by SESSION alone.
 const PROFILE = 'glacier-profile';
@@ -27,40 +26,23 @@ const MAX_AGE = 12 * 3600;
 // Secure follows the origin, so Vercel (https) and local production QA on http://127.0.0.1 both work.
 const cookie = (origin: string) => ({ httpOnly: true, secure: origin.startsWith('https:'), sameSite: 'lax', path: '/' } as const);
 
-export function studioNeedsLogin() { return !!(clientId && clientSecret && secret); }
+/** Whether pages show their controls, demo included. Not an auth check: requireWrite() decides who may change anything. */
+export const studioAccess = async (): Promise<'open' | 'disabled'> => process.env.DATABASE_URL ? 'open' : 'disabled';
 
-// AUTH_SECRET signs sessions; rotating it signs everyone out.
-const signature = (value: string) => createHmac('sha256', secret!).update(`session:${value}`).digest('hex');
+const DEMO_REFUSAL = 'Changes are off in the demo.';
 
-export async function studioAccess(): Promise<'open' | 'locked' | 'disabled'> {
-  if (!process.env.DATABASE_URL) return 'disabled';
+/** proxy.ts: signed-out visitors can open every page (as the demo; see isDemo) and call server actions, nothing else. */
+export async function sessionGate(request: NextRequest) {
   if (!studioNeedsLogin()) {
-    // Only the loopback-bound `pnpm dev` command opts in. Never trust Host alone on a deployment.
-    if (process.env.NODE_ENV !== 'development' || process.env.GLACIER_LOCAL_STUDIO !== '1') return 'disabled';
-    const host = (await headers()).get('host') ?? '';
-    return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? 'open' : 'disabled';
-  }
-  return validSession((await cookies()).get(SESSION)?.value) ? 'open' : 'locked';
-}
-
-function validSession(token = '') {
-  const parts = /^(\d+)\.([a-f0-9]{64})$/.exec(token);
-  if (!parts || Number(parts[1]) <= Date.now()) return false;
-  return timingSafeEqual(Buffer.from(parts[2]), Buffer.from(signature(parts[1])));
-}
-
-/** proxy.ts: every page, action and route needs the admin session; signed-out GETs go to the login page and come back. */
-export function sessionGate(request: NextRequest) {
-  if (!studioNeedsLogin()) {
-    // Local `pnpm dev` stays open (studioAccess still requires loopback). A deployment without sign-in serves nothing.
+    // Local `pnpm dev` stays open (isDemo still requires loopback). A deployment without sign-in serves nothing.
     if (process.env.NODE_ENV === 'development' && process.env.GLACIER_LOCAL_STUDIO === '1') return NextResponse.next();
     return new Response('Sign-in is not configured. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET.', { status: 503 });
   }
-  if (validSession(request.cookies.get(SESSION)?.value)) return NextResponse.next();
-  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Sign in to continue.', { status: 401 });
-  const target = new URL('/auth/login', publicOrigin(request));
-  target.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);
-  return NextResponse.redirect(target);
+  if (request.method === 'GET' || request.method === 'HEAD' || !await isDemo()) return NextResponse.next();
+  // Next also runs 'use cache' functions by action id (first hex digit 8-f), which would return real Postiz data. Server
+  // actions (0-7) refuse in requireWrite() with a message the page can show.
+  if (/^[0-7][0-9a-f]+$/i.test(request.headers.get('next-action') ?? '')) return NextResponse.next();
+  return Response.json({ error: DEMO_REFUSAL }, { status: 401 });
 }
 
 /**
@@ -79,10 +61,10 @@ async function sameOrigin() {
   return origin;
 }
 
-/** Call first in every server action and upload route. Throws unless this is a same-origin request with an open session. */
+/** Call first in every server action and upload route. Throws unless this is a same-origin request from the admin. */
 export async function requireWrite(): Promise<void> {
   await sameOrigin();
-  if (await studioAccess() !== 'open') throw new Error('Sign in to make changes.');
+  if (await isDemo()) throw new Error(DEMO_REFUSAL);
 }
 
 let pool: postgres.Sql | undefined;
@@ -113,7 +95,7 @@ export function googleSignIn(request: NextRequest) {
   const state = randomBytes(16).toString('hex');
   const google = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   google.search = new URLSearchParams({
-    client_id: clientId!, redirect_uri: `${origin}/auth/callback`, response_type: 'code', scope: 'openid email profile', state, login_hint: ADMIN,
+    client_id: clientId!, redirect_uri: `${origin}/auth/callback`, response_type: 'code', scope: 'openid email profile', state,
   }).toString();
   const response = NextResponse.redirect(google);
   response.cookies.set(OAUTH, `${state}:${next}`, { ...cookie(origin), path: '/auth', maxAge: 600 });

@@ -39,7 +39,8 @@ export function Refresh({ active }: { active: boolean }) {
   useEffect(() => {
     if (pending) return;
     const refresh = () => {
-      if (!document.hidden) start(() => router.refresh());
+      // Sample data has nothing new to fetch, and public visitors shouldn't keep the database awake.
+      if (!document.hidden && !document.querySelector('[data-demo]')) start(() => router.refresh());
     };
     const interval = setInterval(refresh, active ? 3000 : 30_000);
     document.addEventListener('visibilitychange', refresh);

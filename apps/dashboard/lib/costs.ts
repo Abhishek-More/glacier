@@ -37,7 +37,7 @@ export function costs(selected?: string) {
           sum(g.seconds) filter (where g.provider='render')::float8 as seconds
         from generation_usage g left join script_requests r on r.id=g.script_request_id
         join videos v on v.id=coalesce(g.video_id,r.video_id) join tips t on t.id=v.tip_id join niches n on n.id=t.niche_id
-        where g.recorded_at >= ${start} and g.recorded_at < ${end} group by v.id,t.mistake,n.name order by max(g.recorded_at) desc limit 30`,
+        where g.recorded_at >= ${start} and g.recorded_at < ${end} group by 1,2,3,4 order by max(g.recorded_at) desc limit 30`,
       tx<{ month: string; rendered: number; failed: number }[]>`select to_char(coalesce(rendered_at,created_at) at time zone 'UTC','YYYY-MM') as month,
           count(rendered_at)::int as rendered, count(*) filter (where status='failed')::int as failed from videos group by 1`,
     ]);

@@ -47,7 +47,7 @@ function Identity({ account }: { account: Account }) {
 const columns = 'grid items-center px-4 md:grid-cols-[29fr_20.5fr_22fr_26.5fr_21px] md:px-5';
 
 export function AutomationList({ rows, brands, scope, access, paused }: {
-  rows: Account[]; brands: Brand[]; scope?: string; access: 'open' | 'locked' | 'disabled'; paused: boolean;
+  rows: Account[]; brands: Brand[]; scope?: string; access: 'open' | 'disabled'; paused: boolean;
 }) {
   const [selected, select] = useState<Selection | null>(null);
   const [feedback, setFeedback] = useState<Result>(null);

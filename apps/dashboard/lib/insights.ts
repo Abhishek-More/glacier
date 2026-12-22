@@ -1,10 +1,12 @@
 import 'server-only';
 import { cacheLife } from 'next/cache';
+import { demoPostMetrics } from './demo';
 import { platform } from './format';
 import { nativeVideo } from './native-analytics';
 import {
   postAnalytics, postiz, settle, type Metric, type Post,
 } from './postiz';
+import { isDemo } from './session';
 
 const DAY = 86_400_000;
 
@@ -13,10 +15,14 @@ const SETTLED_MS = 3 * DAY;
 // ponytail: newest settled posts only, refreshed daily: at most ~30 Postiz reads a day; widen once API_LIMIT is raised.
 const SAMPLE = 30;
 
-async function settledAnalytics(id: string) {
+async function cachedSettledAnalytics(id: string) {
   'use cache: remote';
   cacheLife({ stale: 3600, revalidate: DAY / 1000, expire: 30 * DAY / 1000 });
   return postiz<Metric[]>(`analytics/post/${encodeURIComponent(id)}?date=30`);
+}
+
+async function settledAnalytics(id: string) {
+  return await isDemo() ? demoPostMetrics(id) : cachedSettledAnalytics(id);
 }
 
 const settled = (p: Post, now: number) => now - Date.parse(p.publishDate) >= SETTLED_MS;

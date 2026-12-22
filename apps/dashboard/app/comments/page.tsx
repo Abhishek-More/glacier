@@ -15,6 +15,7 @@ import {
 } from '../../lib/comments';
 import { ago, compact, platform, today } from '../../lib/format';
 import { channels, posts, settle } from '../../lib/postiz';
+import { isDemo } from '../../lib/session';
 import { studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { AccountSettings, CommentActions, PauseComments } from './controls';
@@ -57,7 +58,7 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
   const names = new Map(live?.data.map(c => [c.id, c.name]));
   const scoped = list.filter(a => !query.brand || a.brand_id === query.brand).map(a => ({ ...a, name: names.get(a.integration) || a.brand }));
   const paused = control.comments || control.paused;
-  return <div className="@container/main flex h-dvh min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem)] md:rounded-xl">
+  return <div className="@container/main flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl">
     <header className="flex h-16 shrink-0 items-center gap-2 border-b px-3 @max-3xl/main:[&:has(~_div_[data-detail-open])]:hidden @3xl/main:gap-4 @3xl/main:px-5">
       <SidebarTrigger className="-ml-1" />
       <span aria-hidden className="hidden h-5 border-l @3xl/main:block" />
@@ -170,6 +171,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
 }
 
 async function postUrl(c: Comment) {
+  if (await isDemo()) return c.preview_url;
   if (c.platform === 'youtube') return `https://www.youtube.com/watch?v=${encodeURIComponent(c.post_id)}${c.external_id ? `&lc=${encodeURIComponent(c.external_id)}` : ''}`;
   if (c.platform === 'facebook') return `https://www.facebook.com/${encodeURIComponent(c.post_id)}`;
   if (c.platform !== 'instagram' || !process.env.POSTIZ_URL || !process.env.POSTIZ_API_KEY) return null;

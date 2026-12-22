@@ -21,8 +21,8 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 async function guard(request: Request) {
   try {
     await requireWrite();
-  } catch {
-    return { denied: fail(403, 'Sign in to upload videos.'), id: null };
+  } catch (error) {
+    return { denied: fail(403, (error as Error).message), id: null };
   }
   const id = new URL(request.url).searchParams.get('id');
   return { denied: null, id: id && UUID.test(id) ? id : null };
