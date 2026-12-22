@@ -1,20 +1,90 @@
+import { Search } from 'lucide-react';
 import Link from 'next/link';
 import { Empty, VideoStatus } from '../../components/bits';
-import { Refresh } from '../../components/client';
+import { Jump, Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
-import { recentVideos } from '../../lib/data';
+import { Input } from '../../components/ui/input';
+import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
+import { library, UUID, type Video } from '../../lib/data';
 import { ago, clock } from '../../lib/format';
 
-export default function Page() {
-  return <Shell title="Video library" section="/videos"><Library /></Shell>;
+export default function Page({ searchParams }: PageProps<'/videos'>) {
+  return <Shell title="Video library" section="/videos"><Library searchParams={searchParams} /></Shell>;
 }
 
-async function Library() {
-  const list = await recentVideos(60);
-  if (!list.length) return <Empty>No videos yet.</Empty>;
-  return (
-    <>
-      <Refresh active={list.some(v => v.status === 'generating')} />
+const LIMIT = 120;
+const STATUSES = { generating: 'Generating', rendered: 'Rendered', drafted: 'Drafted', scheduled: 'Scheduled', published: 'Published', failed: 'Failed' } as const;
+const DAYS = { 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days' } as const;
+type Query = { q?: string; status?: string; brand?: string; days?: string; sort?: string };
+
+const one = (value: string | string[] | undefined) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+const href = (query: Query, change: Partial<Query>) => {
+  const params = new URLSearchParams(Object.entries({ ...query, ...change }).filter((e): e is [string, string] => !!e[1]));
+  return params.size ? `/videos?${params}` : '/videos';
+};
+
+async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParams'>) {
+  const raw = await searchParams;
+  const [status, brandId, days] = [one(raw.status), one(raw.brand), one(raw.days)];
+  const query: Query = {
+    q: one(raw.q)?.slice(0, 100),
+    status: status && Object.hasOwn(STATUSES, status) ? status : undefined,
+    brand: brandId && UUID.test(brandId) ? brandId : undefined,
+    days: days && Object.hasOwn(DAYS, days) ? days : undefined,
+    sort: one(raw.sort) === 'oldest' ? 'oldest' : undefined,
+  };
+  const { list, counts, brands } = await library({
+    q: query.q, status: query.status as Video['status'] | undefined, brand: query.brand, days: Number(query.days) || undefined, oldest: !!query.sort,
+  }, LIMIT);
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  const shown = query.status ? counts.get(query.status as Video['status']) ?? 0 : total;
+  const filtered = !!(query.q || query.status || query.brand || query.days);
+  if (!filtered && !total) return <Empty>No videos yet.</Empty>;
+
+  const brand = brands.find(b => b.id === query.brand)?.name;
+  const scope = [query.q && `match “${query.q}”`, brand && `in ${brand}`, query.days && `from the ${DAYS[Number(query.days) as keyof typeof DAYS].toLowerCase()}`]
+    .filter(Boolean).join(' ');
+  return <>
+    <Refresh active={list.some(v => v.status === 'generating')} />
+    <Tabs value={query.status ?? 'all'}>
+      <TabsList variant="line" aria-label="Video status"
+        className="w-full justify-start gap-5 overflow-x-auto border-b px-0 [scrollbar-width:none] group-data-horizontal/tabs:h-11 *:flex-none *:px-0 *:after:bg-primary *:data-active:text-primary">
+        {[['all', 'All', total] as const, ...Object.entries(STATUSES).map(([key, label]) => [key, label, counts.get(key as Video['status']) ?? 0] as const)]
+          .map(([key, label, count]) => <TabsTrigger key={key} value={key} nativeButton={false}
+            render={<Link href={href(query, { status: key === 'all' ? undefined : key })} />}>
+            {label}<span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
+          </TabsTrigger>)}
+      </TabsList>
+    </Tabs>
+
+    <div className="flex flex-wrap items-center gap-2">
+      <form action="/videos" role="search" className="relative w-full sm:w-72">
+        <Search size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Input type="search" name="q" defaultValue={query.q} placeholder="Search by title or tip" aria-label="Search videos" className="h-9 pl-8" />
+        {Object.entries(query).map(([key, value]) => key !== 'q' && value && <input key={key} type="hidden" name={key} value={value} />)}
+      </form>
+      <Jump label="Filter by brand" value={query.brand ?? ''} options={[
+        { value: '', label: 'All brands', href: href(query, { brand: undefined }) },
+        ...brands.map(b => ({ value: b.id, label: b.name, href: href(query, { brand: b.id }) })),
+      ]} />
+      <Jump label="Filter by date" value={query.days ?? ''} options={[
+        { value: '', label: 'All dates', href: href(query, { days: undefined }) },
+        ...Object.entries(DAYS).map(([days, label]) => ({ value: days, label, href: href(query, { days }) })),
+      ]} />
+      <span className="sm:ml-auto">
+        <Jump label="Sort" value={query.sort ?? ''} options={[
+          { value: '', label: 'Newest first', href: href(query, { sort: undefined }) },
+          { value: 'oldest', label: 'Oldest first', href: href(query, { sort: 'oldest' }) },
+        ]} />
+      </span>
+    </div>
+
+    {filtered && <p className="text-[13px] text-muted-foreground">
+      <span className="font-semibold text-foreground">{shown} {shown === 1 ? 'video' : 'videos'}</span>{scope && ` ${scope}`}
+      {' · '}<Link href={href({}, { sort: query.sort })} className="font-medium text-primary">Clear filters</Link>
+    </p>}
+
+    {!list.length ? <Empty>No videos match these filters.</Empty> : <>
       <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
         {list.map(v => (
           <Link key={v.id} href={`/videos/${v.id}`} className="group flex min-w-0 flex-col gap-2.5">
@@ -36,6 +106,7 @@ async function Library() {
           </Link>
         ))}
       </div>
-    </>
-  );
+      {shown > list.length && <p className="text-center text-[13px] text-muted-foreground">Showing the first {list.length} of {shown}. Narrow the search to see the rest.</p>}
+    </>}
+  </>;
 }

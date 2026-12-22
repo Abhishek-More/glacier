@@ -23,6 +23,15 @@ export function BrandFilter({ brands, selected }: { brands: { id: string; name: 
   </span>;
 }
 
+/** A select whose options are links: picking one navigates to its href. */
+export function Jump({ label, value, options }: { label: string; value: string; options: { value: string; label: string; href: string }[] }) {
+  const router = useRouter();
+  return <NativeSelect aria-label={label} className="min-w-0" value={value}
+    onChange={e => router.push(options.find(o => o.value === e.target.value)!.href)}>
+    {options.map(o => <NativeSelectOption key={o.value} value={o.value}>{o.label}</NativeSelectOption>)}
+  </NativeSelect>;
+}
+
 // Re-renders the server components: every 3s while a video is generating, otherwise every 30s.
 export function Refresh({ active }: { active: boolean }) {
   const router = useRouter();

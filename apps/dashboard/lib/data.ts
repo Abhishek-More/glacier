@@ -66,7 +66,26 @@ export const overview = (requested: string | undefined) => read(async tx => {
 export const recentVideos = (limit: number) =>
   read(tx => tx<Video[]>`${videos(tx)} order by v.created_at desc limit ${limit}`.then(rows => [...rows]));
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type LibraryFilter = { q?: string; status?: Video['status']; brand?: string; days?: number; oldest?: boolean };
+
+// ponytail: ilike scan over title and tip; add a trigram index if the library grows past a few thousand videos.
+export const library = (f: LibraryFilter, limit: number) => read(async tx => {
+  const like = f.q && `%${f.q.replace(/[\\%_]/g, '\\$&')}%`;
+  const scope = tx`where true
+    ${like ? tx`and (coalesce(v.script->>'title', v.narration->>'title') ilike ${like} or t.mistake ilike ${like})` : tx``}
+    ${f.brand ? tx`and n.id = ${f.brand}` : tx``}
+    ${f.days ? tx`and v.created_at > now() - make_interval(days => ${f.days})` : tx``}`;
+  const [list, counts, brands] = await Promise.all([
+    tx<Video[]>`${videos(tx)} ${scope} ${f.status ? tx`and v.status = ${f.status}` : tx``}
+      order by v.created_at ${f.oldest ? tx`asc` : tx`desc`} limit ${limit}`,
+    tx<{ status: Video['status']; count: number }[]>`
+      select v.status, count(*)::int as count from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id ${scope} group by 1`,
+    tx<{ id: string; name: string }[]>`select id, coalesce(nullif(brand_name, ''), name) as name from niches order by 2`,
+  ]);
+  return { list: [...list], counts: new Map(counts.map(c => [c.status, c.count])), brands: [...brands] };
+});
 
 export async function video(id: string) {
   if (!UUID.test(id)) return null;

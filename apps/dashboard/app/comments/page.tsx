@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Access } from '../../components/access';
 import { Empty, Panel, Status, type Tone } from '../../components/bits';
-import { LocalTime, Refresh } from '../../components/client';
+import { Jump, LocalTime, Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Shell } from '../../components/shell';
 import { Button } from '../../components/ui/button';
@@ -13,7 +13,7 @@ import { ago, platform } from '../../lib/format';
 import { channels, settle } from '../../lib/postiz';
 import { studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
-import { AccountSettings, BankEditor, CommentActions, Jump, PauseComments } from './controls';
+import { AccountSettings, BankEditor, CommentActions, PauseComments } from './controls';
 
 export default function Page({ searchParams }: PageProps<'/comments'>) {
   return <Shell title="Comments" section="/comments"><Comments searchParams={searchParams} /></Shell>;

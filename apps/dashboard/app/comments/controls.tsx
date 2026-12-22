@@ -1,7 +1,6 @@
 'use client';
 
 import { Check, Pause, Play, Plus, X } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useActionState, useState, useTransition } from 'react';
 import { LocalTime } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
@@ -9,7 +8,6 @@ import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
-import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { RadioGroup, RadioGroupPill } from '../../components/ui/radio-group';
 import { Switch } from '../../components/ui/switch';
 import { Textarea } from '../../components/ui/textarea';
@@ -20,14 +18,6 @@ import { approveBank, moderate, revokeBank, saveBank, saveSettings, setCommentsP
 
 const note = (result: Result) => result && <p role="status" className={cn('text-[13px]', result.ok ? 'text-success' : 'text-destructive')}>{result.text}</p>;
 const label = 'flex-col items-stretch gap-1.5';
-
-export function Jump({ label, value, options }: { label: string; value: string; options: { value: string; label: string; href: string }[] }) {
-  const router = useRouter();
-  return <NativeSelect aria-label={label} className="min-w-0" value={value}
-    onChange={e => router.push(options.find(o => o.value === e.target.value)!.href)}>
-    {options.map(o => <NativeSelectOption key={o.value} value={o.value}>{o.label}</NativeSelectOption>)}
-  </NativeSelect>;
-}
 
 export function PauseComments({ paused }: { paused: boolean }) {
   const [result, run, pending] = useActionState(setCommentsPaused, null);
