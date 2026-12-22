@@ -6,10 +6,10 @@ import { Shell } from '../../components/shell';
 import { Input } from '../../components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { library, UUID, type Video } from '../../lib/data';
-import { ago, clock, compact, today } from '../../lib/format';
+import { ago, clock, compact } from '../../lib/format';
 import { postResults, sampleSettled } from '../../lib/insights';
 import { videoCounters } from '../../lib/native-analytics';
-import { COMMENTS, find, LIKES, posts, settle, total, value, VIEWS } from '../../lib/postiz';
+import { COMMENTS, find, LIKES, recentReleases, total, value, VIEWS } from '../../lib/postiz';
 
 export default function Page({ searchParams }: PageProps<'/videos'>) {
   return <Shell title="Video library" section="/videos"><Library searchParams={searchParams} /></Shell>;
@@ -41,8 +41,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
     days: days && Object.hasOwn(DAYS, days) ? days : undefined,
     sort: one(raw.sort) === 'oldest' ? 'oldest' : undefined,
   };
-  const recent = (await settle(posts(today())))?.data ?? [];
-  const published = recent.filter(p => p.state === 'PUBLISHED');
+  const published = await recentReleases();
   const { list, counts, brands } = await library({
     q: query.q, status: query.status as Video['status'] | undefined, brand: query.brand, days: Number(query.days) || undefined, oldest: !!query.sort,
   }, LIMIT, published.map(p => p.id));
@@ -53,7 +52,8 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
 
   const ids = new Set(list.flatMap(v => v.status === 'published' ? v.postiz_post_ids : []));
   const linked = published.filter(p => ids.has(p.id)).sort((a, b) => Date.parse(b.publishDate) - Date.parse(a.publishDate));
-  for (const p of recent) ids.delete(p.id);
+  // Native sync can confirm a release before the cached Postiz queue updates.
+  for (const p of linked) ids.delete(p.id);
   const now = Date.now();
   const [counters, metrics] = await Promise.all([
     videoCounters(linked, [...ids]),

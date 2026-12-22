@@ -8,13 +8,15 @@ import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { recentVideos } from '../../lib/data';
 import { clock } from '../../lib/format';
+import { recentReleases } from '../../lib/postiz';
 
 export default function Page() {
   return <Shell title="Pipelines" section="/pipelines"><Pipelines /></Shell>;
 }
 
 async function Pipelines() {
-  const runs = await recentVideos(100);
+  const released = await recentReleases();
+  const runs = await recentVideos(100, released.map(p => p.id));
   const dayAgo = Date.now() - 86_400_000;
   const running = runs.filter(v => v.status === 'generating');
   const recent = (status: string) => runs.filter(v => v.status === status && v.updated_at.getTime() > dayAgo).length;

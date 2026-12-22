@@ -1,5 +1,6 @@
 import 'server-only';
 import { cacheLife, cacheTag, updateTag } from 'next/cache';
+import { today } from './format';
 
 export type Channel = {
   id: string;
@@ -123,6 +124,14 @@ export async function posts(day: string) {
   cacheTag(POSTS);
   const offset = (days: number) => new Date(Date.parse(day) + days * 86_400_000);
   return { at: Date.now(), data: await freshPosts(offset(-30), offset(31)) };
+}
+
+// A platform release can survive a later Postiz error. A past scheduled time alone proves nothing.
+export const released = (post: Post) => post.state === 'PUBLISHED' || !!(post.releaseId || post.releaseURL);
+
+export async function recentReleases() {
+  const feed = await settle(posts(today()));
+  return feed?.data.filter(released) ?? [];
 }
 
 export async function channelAnalytics(id: string, days = 30) {

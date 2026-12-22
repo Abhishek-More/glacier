@@ -8,9 +8,9 @@ import { Panel, Unavailable } from '../../../components/bits';
 import { Shell } from '../../../components/shell';
 import { Logo } from '../../../components/nav';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
-import { read } from '../../../lib/data';
+import { read, videoDisplayStatus } from '../../../lib/data';
 import { platform } from '../../../lib/format';
-import { channels, settle } from '../../../lib/postiz';
+import { channels, recentReleases, settle } from '../../../lib/postiz';
 import { studioAccess, studioNeedsLogin } from '../../../lib/studio';
 import { Composer } from './composer';
 import { publishableRenders, type Brand, type Destination, type Product, type Render } from './types';
@@ -36,7 +36,7 @@ function UnavailableComposer({ children }: { children?: React.ReactNode }) {
 }
 
 // Private: brand defaults, products and unpublished renders only load for an unlocked session.
-const composerData = (wanted: string | null) => read(async tx => {
+const composerData = (wanted: string | null, released: string[]) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
     tx<(Brand & { channels: { id: string; platform: string }[] })[]>`
       select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
@@ -48,7 +48,7 @@ const composerData = (wanted: string | null) => read(async tx => {
     // Keep the linked video in the recent library even when it's older than the latest 50.
     tx<Render[]>`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title,
         coalesce(v.script->>'caption', v.narration->>'caption', '') as caption, t.mistake as tip, t.id as "tipId",
-        t.niche_id as "brandId", v.status, v.duration_seconds as duration, v.preview_url as preview,
+        t.niche_id as "brandId", ${videoDisplayStatus(tx, released)} as status, v.duration_seconds as duration, v.preview_url as preview,
         v.preview_url is not null and v.postiz_media_id is not null as ready,
         v.preview_requested_at is not null as requested, v.preview_error as "previewError",
         coalesce(d."postedTo", '{}') as "postedTo", coalesce(d.unsettled, false) as unsettled
@@ -65,8 +65,9 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   const initialDate = z.iso.date().safeParse(day).data ?? '';
   const wanted = typeof video === 'string' && UUID.test(video) ? video : null;
   // ponytail: cached channel list (Postiz allows 30 requests/h); publish() rechecks channels live before posting.
-  const [data, live] = await Promise.all([composerData(wanted), settle(channels())]);
+  const [released, live] = await Promise.all([recentReleases(), settle(channels())]);
   if (!live) return <UnavailableComposer><Panel title="Channels"><Unavailable /></Panel></UnavailableComposer>;
+  const data = await composerData(wanted, released.map(p => p.id));
 
   const links = channelLinks(live.data, data.brands);
   const destinations: Destination[] = live.data.filter(c => SUPPORTED[platform(c.identifier).key]).map(c => ({

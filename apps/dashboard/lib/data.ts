@@ -42,6 +42,13 @@ export async function read<T>(fn: (tx: Tx) => Promise<T>) {
   return (await pool.begin('read only', fn)) as T;
 }
 
+// Only confirmed releases enter the native tables. The counters can go stale without undoing publication.
+export const videoDisplayStatus = (tx: Tx, released: string[] = []) => tx`case
+  when v.postiz_post_ids && ${released}::text[]
+    or exists (select 1 from youtube_videos where post_id = any(v.postiz_post_ids))
+    or exists (select 1 from facebook_videos where post_id = any(v.postiz_post_ids))
+  then 'published' else v.status end`;
+
 const videos = (tx: Tx, status = tx`v.status`) => tx`
   select v.id, coalesce(v.script->>'title', v.narration->>'title') as title, t.mistake as tip, n.name as niche, ${status} as status, v.stage, v.progress, v.stages,
     v.error, v.created_at, v.updated_at, v.rendered_at, v.duration_seconds, v.preview_url, v.postiz_post_ids
@@ -63,8 +70,8 @@ export const overview = (requested: string | undefined) => read(async tx => {
   return { brands, brand, active, lastSeen: beat?.last_seen ?? null };
 });
 
-export const recentVideos = (limit: number) =>
-  read(tx => tx<Video[]>`${videos(tx)} order by v.created_at desc limit ${limit}`.then(rows => [...rows]));
+export const recentVideos = (limit: number, released: string[]) =>
+  read(tx => tx<Video[]>`${videos(tx, videoDisplayStatus(tx, released))} order by v.created_at desc limit ${limit}`.then(rows => [...rows]));
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -72,11 +79,7 @@ export type LibraryFilter = { q?: string; status?: Video['status']; brand?: stri
 
 // ponytail: ilike scan over title and tip; add a trigram index if the library grows past a few thousand videos.
 export const library = (f: LibraryFilter, limit: number, published: string[]) => read(async tx => {
-  // The pipeline stops at scheduled. Native counters also cover posts outside Postiz's 30-day window.
-  const status = tx`case when v.postiz_post_ids && ${published}::text[]
-    or exists (select 1 from youtube_videos where post_id = any(v.postiz_post_ids) and checked_at > now() - interval '30 days')
-    or exists (select 1 from facebook_videos where post_id = any(v.postiz_post_ids) and checked_at > now() - interval '30 days')
-    then 'published' else v.status end`;
+  const status = videoDisplayStatus(tx, published);
   const like = f.q && `%${f.q.replace(/[\\%_]/g, '\\$&')}%`;
   const scope = tx`where true
     ${like ? tx`and (coalesce(v.script->>'title', v.narration->>'title') ilike ${like} or t.mistake ilike ${like})` : tx``}
@@ -96,7 +99,7 @@ export async function video(id: string) {
   if (!UUID.test(id)) return null;
   return read(async tx => {
     const [[row], [extra]] = await Promise.all([
-      tx<Video[]>`${videos(tx)} where v.id = ${id}`,
+      tx<Video[]>`${videos(tx, videoDisplayStatus(tx))} where v.id = ${id}`,
       tx<{ script: Script | null }[]>`select script from videos where id = ${id}`,
     ]);
     return row ? { ...row, script: extra.script } : null;

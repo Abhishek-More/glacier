@@ -15,7 +15,7 @@ import { publishableRenders } from '../../publishing/new/types';
 import { clock, compact, today } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
 import { postResults } from '../../../lib/insights';
-import { COMMENTS, find, LIKES, POST_STATE, posts, settle, value, VIEWS } from '../../../lib/postiz';
+import { COMMENTS, find, LIKES, POST_STATE, posts, released, settle, value, VIEWS } from '../../../lib/postiz';
 import { videoCounters } from '../../../lib/native-analytics';
 
 export default function Page({ params }: PageProps<'/videos/[id]'>) {
@@ -42,8 +42,11 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   ]);
   const publishable = eligible && access !== 'disabled';
   const linked = scheduled?.data.filter(p => v.postiz_post_ids.includes(p.id)) ?? [];
-  const published = linked.filter(p => p.state === 'PUBLISHED');
-  const [metrics, counters] = await Promise.all([postResults(published, Date.now()), videoCounters(published)]);
+  const published = linked.filter(released);
+  const [metrics, counters] = await Promise.all([
+    postResults(published, Date.now()),
+    videoCounters(published, linked.filter(p => !released(p)).map(p => p.id)),
+  ]);
   const end = runEnd(v);
   const title = v.title ?? v.tip;
   const showRun = !v.script || v.status === 'generating' || v.status === 'failed';
@@ -120,8 +123,9 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
               : !scheduled ? <Empty>Postiz can't be reached right now.</Empty>
               : !linked.length ? <Empty>These posts are outside the 30-day window Postiz is queried for.</Empty>
               : linked.map(post => {
-                const [label, tone] = POST_STATE[post.state];
                 const counter = counters.get(post.id);
+                const live = released(post) || !!counter;
+                const [label, tone] = POST_STATE[live && post.state !== 'ERROR' ? 'PUBLISHED' : post.state];
                 const stats = metrics.get(post.id);
                 return (
                   <div key={post.id} className="rounded-xl border p-4">
@@ -131,7 +135,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                     </div>
                     {post.error && <p className="mt-3 text-destructive">{post.error}</p>}
                     <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-3 text-[13px] text-muted-foreground">
-                      {post.state === 'PUBLISHED' && ([
+                      {live && ([
                         ['view', counter ? counter.views : value(find(stats, VIEWS))],
                         ['like', counter ? counter.likes : value(find(stats, LIKES))],
                         ['comment', counter ? counter.comments : value(find(stats, COMMENTS))],
