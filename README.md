@@ -1,20 +1,38 @@
-# Glacier
+<p align="center">
+  <a href="https://dashboard.glaciersocials.com"><img src="docs/banner.webp" alt="Glacier: from topic to posted video"></a>
+</p>
 
-Glacier makes short educational videos and posts them to YouTube Shorts, Instagram Reels and Facebook Reels. It writes the script, records the voice, renders the animation, checks the result and schedules it. One dashboard runs every brand.
+<p align="center">
+  <strong>Makes short educational videos and posts them for you.</strong>
+  <strong><a href="https://dashboard.glaciersocials.com">Try the live demo</a></strong>
+</p>
 
-**[Try the live demo](https://dashboard.glaciersocials.com)**: real videos, sample numbers, no sign-in.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Abhishek-More/glacier?style=flat&colorA=222222&colorB=2455E6" alt="MIT license"></a>
+  <a href="https://www.typescriptlang.org"><img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat&colorA=222222&logo=typescript&logoColor=white" alt="TypeScript"></a>
+  <a href="https://nextjs.org"><img src="https://img.shields.io/badge/Next.js-555555?style=flat&colorA=222222&logo=nextdotjs&logoColor=white" alt="Next.js"></a>
+  <a href="https://www.remotion.dev"><img src="https://img.shields.io/badge/video-Remotion-0B84F3?style=flat&colorA=222222" alt="Remotion"></a>
+  <a href="deploy/compose.yaml"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat&colorA=222222&logo=docker&logoColor=white" alt="Docker"></a>
+</p>
 
-[![The Glacier dashboard: today's publishing schedule, active pipelines and 30-day views](docs/dashboard.png)](https://dashboard.glaciersocials.com)
+<p align="center">
+  <a href="#install">Install</a> · <a href="#what-it-does">What it does</a> · <a href="#go-live">Go live</a> · <a href="#make-it-your-own">Make it your own</a>
+</p>
 
-## Videos it made
+Glacier writes the script, records the voice, renders the animation, checks the result and schedules it on YouTube Shorts, Instagram Reels and Facebook Reels. One dashboard runs every brand.
 
-| Crux Lab | Crux Lab | Paddle IQ | Paddle IQ |
-|:---:|:---:|:---:|:---:|
-| [![A climber jumps for a hold and drifts away from the wall](docs/dyno-launch-direction.gif)](https://dashboard.glaciersocials.com/videos/b341be60-5a72-4b61-8080-897e52d1726f) | [![A climber hangs upside down from both feet](docs/bat-hang-mechanics.gif)](https://dashboard.glaciersocials.com/videos/6d09f6d4-053a-4999-864d-bdaf9a6556a3) | [![A pickleball player hits the ball around the net post](docs/around-the-post.gif)](https://dashboard.glaciersocials.com/videos/8f1a0668-0ef4-45cf-886d-b0809c066d98) | [![A pickleball player grabs his partner's shirt to stay out of the kitchen](docs/partner-kitchen-fault.gif)](https://dashboard.glaciersocials.com/videos/29e2d91e-11e0-4251-8816-17f5ec372059) |
+<table>
+  <tr>
+    <td><a href="https://dashboard.glaciersocials.com/videos/b341be60-5a72-4b61-8080-897e52d1726f"><img src="docs/dyno-launch-direction.gif" alt="A climber jumps for a hold and drifts away from the wall"></a></td>
+    <td><a href="https://dashboard.glaciersocials.com/videos/6d09f6d4-053a-4999-864d-bdaf9a6556a3"><img src="docs/bat-hang-mechanics.gif" alt="A climber hangs upside down from both feet"></a></td>
+    <td><a href="https://dashboard.glaciersocials.com/videos/8f1a0668-0ef4-45cf-886d-b0809c066d98"><img src="docs/around-the-post.gif" alt="A pickleball player hits the ball around the net post"></a></td>
+    <td><a href="https://dashboard.glaciersocials.com/videos/29e2d91e-11e0-4251-8816-17f5ec372059"><img src="docs/partner-kitchen-fault.gif" alt="A pickleball player lunges for a ball beside his partner"></a></td>
+  </tr>
+</table>
 
-Click one to watch it with sound. Some of the narration swears.
+<p align="center"><sub>Made by Glacier for Crux Lab and Paddle IQ. Click one to watch it with sound. Some of the narration swears.</sub></p>
 
-## Run your own
+## Install
 
 You need [Docker](https://docs.docker.com/get-docker/) and a machine with about 8 GB of memory.
 
@@ -22,11 +40,48 @@ You need [Docker](https://docs.docker.com/get-docker/) and a machine with about 
 git clone https://github.com/Abhishek-More/glacier && cd glacier && ./deploy/setup.sh
 ```
 
-The script asks a few questions, generates the passwords, then builds and starts everything. Leave the domain blank to try it on `http://localhost:3000`. You'll see the demo until Google sign-in is set up.
+The script asks a few questions, generates the passwords, then builds and starts everything. Leave the domain blank to try it on `http://localhost:3000`.
 
-To publish for real, you also need:
+> [!NOTE]
+> You'll see the demo until Google sign-in is set up. [Go live](#go-live) covers that and the other keys.
 
-| What | Used for |
+## What it does
+
+### 01 · Takes a video from topic to scheduled post
+
+Pick the times each brand posts. Before each one, Glacier takes a fresh topic and works through every step on its own. You can watch it happen, and a run that gets interrupted picks up where it stopped.
+
+![A video's page, with each step of its run and how long it took](docs/video.webp)
+
+### 02 · Draws videos in code
+
+Videos are animated with [Remotion](https://www.remotion.dev) and Three.js, not generated by a video model. Characters stay the same from one video to the next, and captions follow the voice word by word.
+
+### 03 · Checks its own work
+
+Scripts start from a library of sourced tips, so the model isn't inventing the facts. Every finished video is checked for silence, black frames, clipped visuals and unreadable text. One that fails is never posted.
+
+### 04 · Runs the whole calendar
+
+See what's going out today on every channel. Compose a post by hand, reschedule one, or require your approval before anything is published. Publishing runs through a self-hosted [Postiz](https://github.com/gitroomhq/postiz-app).
+
+![The overview: today's publishing schedule, active pipelines and 30-day views](docs/dashboard.png)
+
+### 05 · Answers comments
+
+Glacier can post the first comment and reply to viewers. Replies are prepared from each video's script ahead of time, so a viewer's words never steer what it writes. Anything it can't match waits for you, and suspicious comments are held back.
+
+![The comments inbox, with a viewer's question open and a reply box](docs/comments.webp)
+
+### 06 · Shows what's working and what it costs
+
+Compare views, followers and engagement by brand, channel and video. A separate page tracks what each provider charges.
+
+![Analytics: total views, daily views by brand and growth](docs/analytics.webp)
+
+## Go live
+
+| What you need | Used for |
 |---|---|
 | A domain, with `glacier.` and `postiz.` pointing at the machine and ports 80 and 443 open | HTTPS, which Meta needs to fetch your videos |
 | Google OAuth client | Signing in and YouTube |
@@ -34,33 +89,33 @@ To publish for real, you also need:
 | OpenAI API key | Scripts, quality checks and comment replies |
 | ElevenLabs API key | Voice |
 
-The script prints the redirect addresses to paste into Google and Meta. You can skip any key and add it to `deploy/.env` later. Then:
+The setup script prints the redirect addresses to paste into Google and Meta. You can skip any key and add it to `deploy/.env` later. Then:
 
 1. Sign in and connect your accounts in **Channels**.
 2. Pick channels and daily times in **Automation**. Turn on approval if you want to review posts before they go out.
 
-**Update or change a setting:** run `git pull`, edit `deploy/.env` if needed, then run `./deploy/setup.sh` again.
+### Update or stop
 
-**Stop:** run `docker compose down` in `deploy/`. Your data is kept. Back up `deploy/.env`, because the database and connected accounts depend on the secrets in it.
+- **Update or change a setting:** run `git pull`, edit `deploy/.env` if needed, then run `./deploy/setup.sh` again.
+- **Stop:** run `docker compose down` in `deploy/`. Your data is kept.
 
-**Write scripts from the dashboard, or automate Crux Lab:** these use Claude and Codex subscriptions instead of API keys. Sign the worker in once, from `deploy/`:
+> [!IMPORTANT]
+> Back up `deploy/.env`. The database and connected accounts depend on the secrets in it.
+
+### Write scripts from the dashboard, or automate Crux Lab
+
+These use Claude and Codex subscriptions instead of API keys. Sign the worker in once, from `deploy/`:
 
 ```sh
 docker compose exec worker claude auth login
 docker compose exec worker codex login --device-auth
 ```
 
-## How it works
+## Make it your own
 
-```mermaid
-flowchart LR
-  T[Topic] --> S[Script and shots] --> V[Voice] --> R[Render] --> Q[Quality check] --> P[Schedule] --> A[Comments and analytics]
-```
+A new install includes three example brands: Crux Lab (bouldering), Paddle IQ (pickleball) and Glow Theory (skin care), with about 25 topics. Use them to learn how it works, then make your own. Reposting near-identical videos can break YouTube's spam policy.
 
-- **Scripts** start from a library of sourced tips, so the model isn't inventing the facts.
-- **Videos** are animated in code with [Remotion](https://www.remotion.dev) and Three.js, not generated by a video model.
-- **Quality checks** look for silence, black frames, clipped visuals and unreadable text. A video that fails is never posted.
-- **Publishing** runs through a self-hosted [Postiz](https://github.com/gitroomhq/postiz-app).
+Topics are rows in the `tips` table. A new niche takes some code: a row in `niches`, its own visuals in `apps/generator/remotion` and its shots in `apps/generator/src/script.ts`. It runs on the Claude and Codex logins, because API-key automation only knows Paddle IQ and Glow Theory.
 
 | Folder | What's in it |
 |---|---|
@@ -70,12 +125,6 @@ flowchart LR
 | `apps/distributor` | Postiz client, comment replies, analytics and cost sync |
 | `packages` | Script writing, voice and quality checks |
 | `deploy` | Docker Compose setup |
-
-## Make it your own
-
-A new install includes three example brands: Crux Lab (bouldering), Paddle IQ (pickleball) and Glow Theory (skin care), with about 25 topics. Use them to learn how it works, then make your own. Reposting near-identical videos can break YouTube's spam policy.
-
-Topics are rows in the `tips` table. A new niche takes some code: a row in `niches`, its own visuals in `apps/generator/remotion` and its shots in `apps/generator/src/script.ts`. It runs on the Claude and Codex logins, because API-key automation only knows Paddle IQ and Glow Theory.
 
 ## License
 
