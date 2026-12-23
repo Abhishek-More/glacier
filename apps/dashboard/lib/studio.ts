@@ -57,10 +57,11 @@ async function sameOrigin() {
   return origin;
 }
 
-/** Call first in every server action and upload route. Throws unless this is a same-origin request from the admin. */
-export async function requireWrite(): Promise<void> {
-  await sameOrigin();
+/** Call first in every server action and upload route. Throws unless this is a same-origin request from the admin. Returns the origin. */
+export async function requireWrite() {
+  const origin = await sameOrigin();
   if (await isDemo()) throw new Error(DEMO_REFUSAL);
+  return origin;
 }
 
 let pool: postgres.Sql | undefined;

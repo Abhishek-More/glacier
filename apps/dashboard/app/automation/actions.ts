@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { holdQueued } from '../../lib/automation';
 import { currentLinks } from '../../lib/channel-mapping';
-import { platform } from '../../lib/format';
+import { platform, ZONE } from '../../lib/format';
 import { freshChannels, PostizError } from '../../lib/postiz';
 import { requireWrite, writeDb } from '../../lib/studio';
 
@@ -80,7 +80,7 @@ const Settings = z.object({
   times: z.string().max(400).transform((text, ctx) => {
     const list = text.split(/[\s,]+/).filter(Boolean);
     if (list.some(t => !TIME.test(t)) || list.length > 24) {
-      ctx.addIssue({ code: 'custom', message: 'Use up to 24 times in 24-hour UTC, like 15:00, 21:30.' });
+      ctx.addIssue({ code: 'custom', message: 'Use up to 24 daily times.' });
       return z.NEVER;
     }
     return [...new Set(list.map(t => t.padStart(5, '0')))].sort();
@@ -128,7 +128,7 @@ export async function saveAutomation(form: FormData) {
         if (!count) return { error: 'The channel changed. Reload before saving.' };
       }
       await tx`update niches set brand_name = ${s.brand_name}, status = ${s.status},
-        publish_times = ${`{${s.times.join(',')}}`}::time[], approval_required = ${approval},
+        publish_times = ${`{${s.times.join(',')}}`}::time[], time_zone = ${ZONE}, approval_required = ${approval},
         default_caption = ${s.default_caption}, hashtags = ${s.hashtags}
         where id = ${s.niche}`;
       return { hold: approval && !previous.approval_required };

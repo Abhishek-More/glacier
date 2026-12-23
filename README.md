@@ -88,6 +88,7 @@ Compare views, followers and engagement by brand, channel and video. A separate 
 | Meta app | Facebook and Instagram |
 | OpenAI API key | Scripts, quality checks and comment replies |
 | ElevenLabs API key | Voice |
+| Resend API key | Email alerts when a post fails or a channel disconnects |
 
 The setup script prints the redirect addresses to paste into Google and Meta. You can skip any key and add it to `deploy/.env` later. Then:
 

@@ -52,6 +52,17 @@ export async function videoCounters(posts: Post[], outsideWindow: string[] = [])
   return counters;
 }
 
+/** When each account's daily totals, and any video counter, were last collected. */
+export const nativeSyncs = () => read(async tx => {
+  const [accounts, [counters]] = await Promise.all([
+    tx<{ id: string; platform: string; synced: Date }[]>`
+      select integration_id as id, 'youtube' as platform, max(synced_at) as synced from youtube_daily group by 1
+      union all select integration_id, 'facebook', max(synced_at) from facebook_daily group by 1 order by platform desc, id`,
+    tx<{ checked: Date | null }[]>`select greatest((select max(checked_at) from youtube_videos), (select max(checked_at) from facebook_videos)) as checked`,
+  ]);
+  return { accounts: [...accounts], checked: counters.checked };
+});
+
 const pacific = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
 
 // Only these videos have their entire lifetime after the last reported Pacific day.

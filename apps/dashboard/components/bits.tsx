@@ -10,7 +10,7 @@ import { Progress } from './ui/progress';
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
 const TONES: Record<Tone, string> = {
   neutral: 'bg-muted text-muted-foreground',
-  accent: 'bg-primary/10 text-primary',
+  accent: 'bg-tint text-primary',
   success: 'bg-success/10 text-success',
   warning: 'bg-warning/10 text-warning',
   danger: 'bg-destructive/10 text-destructive',
@@ -104,7 +104,7 @@ export function ActiveRun({ video }: { video: Video }) {
         <span className="truncate">{video.niche} · <span className={tone === 'warning' ? 'text-warning' : undefined}>{stage}</span></span>
         <span className="font-medium text-primary">{video.progress == null ? 'Starting' : `${video.progress}%`}</span>
       </span>
-      {video.progress != null && <Progress value={video.progress} aria-label={stage} className="**:data-[slot=progress-track]:h-1.25 **:data-[slot=progress-track]:bg-primary/10" />}
+      {video.progress != null && <Progress value={video.progress} aria-label={stage} className="**:data-[slot=progress-track]:h-1.25 **:data-[slot=progress-track]:bg-tint" />}
     </Link>
   );
 }

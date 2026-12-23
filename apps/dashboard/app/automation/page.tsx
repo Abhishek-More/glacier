@@ -1,3 +1,4 @@
+import { Clock } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -44,6 +45,7 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
   const checkQueue = data.pipeline.size && (data.paused || data.brands.some(b => b.approval_required));
   const scheduled = checkQueue ? await settle(posts(today())) : null;
   const queued = new Set(scheduled?.data.filter(p => p.state === 'QUEUE').map(p => data.pipeline.get(p.id)).filter(Boolean));
+  const drifting = data.brands.filter(b => b.times.length && !b.local && (!scope || scope.id === b.id)).map(b => b.name);
   const header = <>
     <BrandFilter brands={data.brands.map(({ id, name }) => ({ id, name }))} selected={scope?.id ?? ''} />
     {access === 'disabled' && <span className="text-muted-foreground">Read-only</span>}
@@ -52,6 +54,11 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
     <Shell section="/automation" header={header}>
       <Refresh active={false} />
       <AutomationList rows={rows} brands={data.brands} scope={scope?.id} access={access} paused={data.paused} />
+      <p className="flex items-start gap-2 text-muted-foreground"><Clock size={16} className="mt-0.5 shrink-0" aria-hidden />
+        {drifting.length
+          ? `Times are New York time. ${new Intl.ListFormat('en').format(drifting)} will shift an hour when the clocks change. Open a channel and save it once to fix that.`
+          : 'New York time. Posts keep these times when the clocks change.'}
+      </p>
       {access !== 'disabled' && <p className="text-muted-foreground">
         First comments and replies are set per account in <Link href={scope ? `/comments?view=accounts&brand=${scope.id}` : '/comments?view=accounts'} className="font-medium text-primary">Comments</Link>.
       </p>}

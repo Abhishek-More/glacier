@@ -16,7 +16,7 @@ import { ProviderLogo } from './logo';
 type Search = PageProps<'/costs'>['searchParams'];
 
 // Chart stack, bottom to top.
-const COLORS: Record<string, string> = { elevenlabs: '#14235a', railway: 'var(--primary)', openai: '#9db6fa', r2: '#0f8b8d',
+const COLORS: Record<string, string> = { elevenlabs: 'light-dark(#14235a, #6272c9)', railway: 'light-dark(#2455e6, #2f62ff)', openai: '#9db6fa', r2: '#0f8b8d',
   vercel: '#8d96a5', neon: '#2fb98a', x: '#606772', domains: '#e0a33a' };
 const KINDS: Record<Row['kind'], string> = { actual: 'Billed', estimated: 'Estimated', included: 'Free tier', unavailable: 'No bill found' };
 // Wide screens share one column grid between the chart and every row. Narrow ones keep the chart, then name and amount.

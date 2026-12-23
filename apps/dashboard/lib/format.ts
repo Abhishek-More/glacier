@@ -30,5 +30,14 @@ export function platform(identifier: string) {
   return { key, ...(PLATFORMS[key] ?? { name: key, color: '#606772' }) };
 }
 
+/** Posting times are shown and saved in this zone. */
+export const ZONE = 'America/New_York';
+
+/** '19:30' as '7:30 PM'. */
+export function clockTime(time: string) {
+  const [h, m] = time.split(':').map(Number);
+  return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
 /** Today's UTC date, the cache key for the Postiz post window. */
 export const today = () => new Date().toISOString().slice(0, 10);

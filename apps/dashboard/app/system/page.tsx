@@ -1,60 +1,191 @@
-import { Kpis, Panel, Status, type Tone } from '../../components/bits';
+import { CalendarDays, ChartLine, Clapperboard, Database, MessageSquare, RadioTower, Wallet, type LucideIcon } from 'lucide-react';
+import { io } from 'next/cache';
+import Link from 'next/link';
+import { Suspense } from 'react';
 import { Refresh } from '../../components/client';
+import { PlatformIcon } from '../../components/platform-icon';
 import { Shell } from '../../components/shell';
-import { health, isOnline } from '../../lib/data';
-import { ago } from '../../lib/format';
-import { channels, settle } from '../../lib/postiz';
+import { buttonVariants } from '../../components/ui/button';
+import { accounts, commentControl } from '../../lib/comments';
+import { costs } from '../../lib/costs';
+import type { AlertSettings } from '../../lib/alerts';
+import { health, isOnline, read } from '../../lib/data';
+import { ago, platform, today } from '../../lib/format';
+import { nativeSyncs } from '../../lib/native-analytics';
+import { channels, POSTIZ_PUBLIC, posts, settle } from '../../lib/postiz';
+import { ADMIN, isDemo } from '../../lib/session';
+import { studioAccess } from '../../lib/studio';
+import { cn } from '../../lib/utils';
+import { Alerts } from './alerts';
+import { Checked, Reconnect } from './client';
 
-export default function Page() {
-  return <Shell title="System health" section="/system"><System /></Shell>;
+type Tone = 'success' | 'warning' | 'danger' | 'neutral';
+type Issue = { id: string; name: string; reason: string; platform?: string; action?: React.ReactNode };
+type Check = { now: string; last?: Date | number | null; status: string; tone: Tone; issues?: Issue[] };
+type Result<T extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<T>> | null;
+
+const HOUR = 3_600_000;
+const DOTS: Record<Tone, string> = { success: 'bg-success', warning: 'bg-warning', danger: 'bg-destructive', neutral: 'bg-muted-foreground' };
+const GRID = 'flex items-center gap-3 @4xl/main:grid @4xl/main:grid-cols-[minmax(0,1.6fr)_minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1.05fr)]';
+
+const working = (now: string, last?: Check['last']): Check => ({ now, last, status: 'Working', tone: 'success' });
+const unknown = (now: string): Check => ({ now, status: 'Unknown', tone: 'neutral' });
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+const attention = (issues: Issue[]) => `${issues.length} need${issues.length === 1 ? 's' : ''} attention`;
+const names = new Intl.ListFormat('en-GB');
+const latest = (dates: (Date | null | undefined)[]) => Math.max(0, ...dates.map(d => d ? +d : 0)) || null;
+const NO_DATABASE = "Unknown while the database can't be reached";
+
+export default function Page({ searchParams }: PageProps<'/system'>) {
+  return <Suspense fallback={<Shell section="/system">Loading…</Shell>}><System searchParams={searchParams} /></Suspense>;
 }
 
-async function System() {
-  const [db, connected] = await Promise.all([settle(health()), settle(channels())]);
-  const attention = connected?.data.filter(c => c.disabled || c.reconnectSuggested).length ?? 0;
-  const services: { name: string; detail: string; status: [string, Tone] }[] = [
-    {
-      name: 'Generator',
-      detail: !db ? 'Unknown while the database is unreachable'
-        : db.lastSeen ? `Last heartbeat ${ago(db.lastSeen)}` : 'No heartbeat yet. Start the pipeline worker.',
-      status: !db ? ['Unknown', 'neutral'] : isOnline(db.lastSeen) ? ['Online', 'success'] : ['Offline', 'danger'],
-    },
-    {
-      name: 'Postgres',
-      detail: db ? `Answered in ${db.latency} ms` : 'Queries are failing',
-      status: db ? ['Healthy', 'success'] : ['Unreachable', 'danger'],
-    },
-    {
-      name: 'Postiz API',
-      detail: connected ? `Last synced ${ago(connected.at)}` : 'Requests are failing',
-      status: connected ? ['Healthy', 'success'] : ['Unreachable', 'danger'],
-    },
-    {
-      name: 'Social channels',
-      detail: connected ? `${connected.data.length} connected in Postiz` : 'Unknown while Postiz is unreachable',
-      status: !connected ? ['Unknown', 'neutral'] : attention ? [`${attention} need attention`, 'warning'] : ['Healthy', 'success'],
-    },
+function Views({ view }: { view: 'services' | 'alerts' }) {
+  return <nav aria-label="System health" className="-mt-2 flex gap-6 border-b">
+    {([['services', 'Services', '/system'], ['alerts', 'Alerts', '/system?view=alerts']] as const).map(([key, label, href]) =>
+      <Link key={key} href={href} aria-current={view === key ? 'page' : undefined}
+        className="-mb-px border-b-2 border-transparent py-2.5 font-medium text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-primary">{label}</Link>)}
+  </nav>;
+}
+
+async function System({ searchParams }: Pick<PageProps<'/system'>, 'searchParams'>) {
+  await io();
+  if ((await searchParams).view === 'alerts') {
+    const [settings, demo] = await Promise.all([
+      settle(read(tx => tx<AlertSettings[]>`select * from alert_settings`.then(rows => rows[0] ?? null))), isDemo(),
+    ]);
+    // Signed-out visitors never see the real address.
+    return <Shell section="/system"><Views view="alerts" /><Alerts settings={settings} email={demo ? '' : ADMIN} /></Shell>;
+  }
+  const [db, connected, feed, replies, control, synced, bills, access] = await Promise.all([
+    settle(health()), settle(channels()), settle(posts(today())), settle(accounts()), settle(commentControl()),
+    settle(nativeSyncs()), settle(costs()), studioAccess(),
+  ]);
+  const services: [string, LucideIcon, string | null, Check][] = [
+    ['Generator', Clapperboard, '/pipelines', generator(db)],
+    ['Postiz', CalendarDays, '/publishing', postiz(connected, feed)],
+    ['Channels', RadioTower, '/channels', social(connected, access === 'open')],
+    ['Comments', MessageSquare, '/comments', comments(replies, control)],
+    ['Analytics', ChartLine, '/analytics', analytics(synced, connected)],
+    ['Costs', Wallet, '/costs', billing(bills)],
+    ['Database', Database, null, db ? working(`Answered in ${db.latency} ms`, Date.now())
+      : { now: 'Queries are failing', status: 'Unreachable', tone: 'danger' }],
   ];
-  return (
-    <>
-      <Refresh active={!!db?.running} />
-      {db && <Kpis items={[
-        { label: 'Running', value: String(db.running) },
-        { label: 'Stalled', value: String(db.stalled), tone: db.stalled ? 'warning' : undefined, note: 'No update for 10 minutes' },
-        { label: 'Failed', value: String(db.failed), tone: db.failed ? 'danger' : undefined, note: 'Last 24 hours' },
-        { label: 'Rendered', value: String(db.rendered), note: 'Last 24 hours' },
-      ]} />}
-      <Panel title="Services">
-        {services.map(service => (
-          <div key={service.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b px-5 py-3.5 last:border-b-0">
-            <div className="min-w-0">
-              <p className="font-[570]">{service.name}</p>
-              <p className="text-muted-foreground">{service.detail}</p>
+  return <Shell section="/system" header={<Checked at={Date.now()} />}>
+    <Refresh active={false} />
+    <Views view="services" />
+    <div>
+      <div aria-hidden className={cn(GRID, 'hidden border-b pb-2.5 font-medium text-muted-foreground')}>
+        <span>Service</span><span>Right now</span><span>Last update</span><span>Status</span>
+      </div>
+      <ul>
+        {services.map(([name, Icon, href, check]) => <li key={name} className="border-b">
+          <div className={cn(GRID, 'min-h-17.5 py-3')}>
+            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+              <span aria-hidden className="grid size-9.5 shrink-0 place-items-center rounded-lg border bg-card"><Icon className="size-4.5" /></span>
+              <div className="min-w-0">
+                <p className="text-[15px] font-semibold">{href ? <Link href={href} className="hover:text-primary">{name}</Link> : name}</p>
+                <p className="text-[13px] text-muted-foreground @4xl/main:hidden">{check.now}</p>
+              </div>
             </div>
-            <Status tone={service.status[1]}>{service.status[0]}</Status>
+            <p className="hidden pr-4 @4xl/main:block">{check.now}</p>
+            <p className="hidden text-muted-foreground @4xl/main:block">{check.last ? ago(check.last) : '–'}</p>
+            <p className={cn('flex shrink-0 items-center gap-2', check.tone === 'warning' && 'font-semibold text-warning', check.tone === 'danger' && 'font-semibold text-destructive')}>
+              <span aria-hidden className={cn('size-2 shrink-0 rounded-full', DOTS[check.tone])} />
+              <span className={cn(check.tone === 'success' && 'sr-only @4xl/main:not-sr-only')}>{check.status}</span>
+            </p>
           </div>
-        ))}
-      </Panel>
-    </>
-  );
+          {!!check.issues?.length && <ul className="pb-3.5">
+            {check.issues.map(issue => <li key={issue.id} className={cn(GRID, 'min-h-11.5 py-1.5')}>
+              <div className="min-w-0 flex-1 pl-13">
+                <p className="flex items-center gap-2.5 font-medium">
+                  {issue.platform && <PlatformIcon identifier={issue.platform} size={20} />}
+                  <span className="truncate">{issue.name}</span>
+                  {issue.platform && <span className="sr-only">on {platform(issue.platform).name}</span>}
+                </p>
+                <p className="text-[13px] text-muted-foreground @4xl/main:hidden">{issue.reason}</p>
+              </div>
+              <p className="hidden pr-4 @4xl/main:col-span-2 @4xl/main:block">{issue.reason}</p>
+              {issue.action && <div className="shrink-0">{issue.action}</div>}
+            </li>)}
+          </ul>}
+        </li>)}
+      </ul>
+    </div>
+  </Shell>;
+}
+
+function generator(db: Result<typeof health>): Check {
+  if (!db) return unknown(NO_DATABASE);
+  const last = db.lastSeen;
+  const problems = [db.stalled && `${db.stalled} stalled`, db.failed && `${db.failed} failed`].filter(p => !!p);
+  // Cloud runs send no heartbeat, so videos can still be made, and fail, while this worker is off.
+  if (!isOnline(last)) return { now: `The local video worker is not running${problems.length ? `. Videos: ${problems.join(', ')}` : ''}`, last, status: 'Offline', tone: 'danger' };
+  const now = `${plural(db.rendered, 'video')} rendered in the last 24 hours${db.running ? `, ${db.running} running now` : ''}`;
+  if (problems.length) return { now, last, status: problems.join(', '), tone: 'warning' };
+  return working(now, last);
+}
+
+function postiz(connected: Result<typeof channels>, feed: Result<typeof posts>): Check {
+  if (!connected) return { now: 'Nothing can be scheduled or posted from here', status: 'Unreachable', tone: 'danger' };
+  if (!feed) return { now: "Scheduled posts can't be loaded", last: connected.at, status: 'Partly working', tone: 'warning' };
+  const queued = feed.data.filter(p => p.state === 'QUEUE' && Date.parse(p.publishDate) > Date.now()).length;
+  return working(`${plural(queued, 'post')} scheduled in the next 30 days`, Math.min(connected.at, feed.at));
+}
+
+function social(connected: Result<typeof channels>, open: boolean): Check {
+  if (!connected) return unknown("Unknown while Postiz can't be reached");
+  const { data, at } = connected;
+  const issues = data.filter(c => c.disabled || c.reconnectSuggested).map((c): Issue => ({
+    id: c.id, name: c.name, platform: c.identifier,
+    reason: c.disabled ? 'Turned off in Postiz' : 'Postiz can no longer post to this account',
+    // Postiz has no API for turning a channel back on.
+    action: !open ? null : !c.disabled ? <Reconnect id={c.id} name={c.name} />
+      : POSTIZ_PUBLIC && <a href={new URL('/launches', POSTIZ_PUBLIC).href} target="_blank" rel="noreferrer"
+        aria-label={`Turn on ${c.name} in Postiz`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>Turn on</a>,
+  }));
+  if (issues.length) return { now: `Posts to ${issues.length} of ${plural(data.length, 'account')} will not go out`, last: at, status: attention(issues), tone: 'warning', issues };
+  return working(`${plural(data.length, 'account')} connected`, at);
+}
+
+function comments(all: Result<typeof accounts>, control: Result<typeof commentControl>): Check {
+  if (!all || !control) return unknown(NO_DATABASE);
+  const on = all.filter(a => a.mode !== 'off');
+  const last = latest(on.map(a => a.last_poll_at));
+  if (!on.length) return { now: 'Replies are turned off for every account', status: 'Off', tone: 'neutral' };
+  if (control.paused || control.comments) return { now: 'No comments are checked or answered', last, status: 'Paused', tone: 'neutral' };
+  const issues = on.filter(a => a.error).map((a): Issue => ({ id: a.channel_id, name: a.brand, platform: a.platform, reason: a.error! }));
+  if (issues.length) return { now: `Problems on ${issues.length} of ${plural(on.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
+  // The worker polls these every 4 hours, on a 15-minute sweep. Instagram comments arrive by callback instead.
+  const polled = on.filter(a => a.replies_enabled && a.platform !== 'instagram');
+  if (polled.length && Date.now() - (last ?? 0) > 5 * HOUR) return { now: 'New comments are not being checked', last, status: 'Behind', tone: 'warning' };
+  return working(`Checking ${plural(on.length, 'account')} for new comments`, last);
+}
+
+function analytics(synced: Result<typeof nativeSyncs>, connected: Result<typeof channels>): Check {
+  if (!synced) return unknown(NO_DATABASE);
+  if (!synced.accounts.length) return { now: 'No views collected yet', status: 'No data', tone: 'neutral' };
+  const last = latest([synced.checked, ...synced.accounts.map(a => a.synced)]);
+  // Channel totals refresh once a day.
+  const issues = synced.accounts.filter(a => Date.now() - +a.synced > 26 * HOUR).map((a): Issue => ({
+    id: a.id, platform: a.platform, name: connected?.data.find(c => c.id === a.id)?.name ?? platform(a.platform).name,
+    reason: `Views last updated ${ago(a.synced)}`,
+  }));
+  if (issues.length) return { now: `Views are out of date for ${issues.length} of ${plural(synced.accounts.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
+  return working(`Views from ${names.format(new Set(synced.accounts.map(a => platform(a.platform).name)))}`, last);
+}
+
+function billing(bills: Result<typeof costs>): Check {
+  if (!bills) return unknown(NO_DATABASE);
+  const { rows } = bills.period;
+  const reporting = rows.filter(r => r.synced);
+  const last = latest(reporting.map(r => r.synced));
+  const issues = rows.filter(r => r.failed || r.stale).map((r): Issue => ({
+    id: r.provider, name: r.label,
+    reason: `${r.failed ? 'Sync failed' : 'No new reading'}${r.synced ? `, last updated ${ago(r.synced)}` : ''}`,
+  }));
+  if (bills.receiptsFailed) issues.push({ id: 'receipts', name: 'Receipts', reason: 'Sync failed. Earlier receipts are kept.' });
+  if (issues.length) return { now: `${plural(issues.length, 'source')} not updating`, last, status: attention(issues), tone: 'warning', issues };
+  if (!reporting.length) return { now: 'No costs collected this month yet', status: 'No data', tone: 'neutral' };
+  return working(`Costs from ${names.format(reporting.map(r => r.label))}`, last);
 }

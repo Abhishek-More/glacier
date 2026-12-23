@@ -66,10 +66,13 @@ export async function slotOccupied(date, integrations) {
     Math.floor(Date.parse(p.publishDate) / 60_000) === Math.floor(+date / 60_000));
 }
 
-export async function publishedPosts(start, end) {
+export async function calendar(start, end) {
   const query = new URLSearchParams({ startDate: start.toISOString(), endDate: end.toISOString() });
-  const { posts } = await postiz(`posts?${query}`);
-  return posts.filter(p => p.state === 'PUBLISHED' && (p.releaseURL || p.releaseId));
+  return (await postiz(`posts?${query}`)).posts;
+}
+
+export async function publishedPosts(start, end) {
+  return (await calendar(start, end)).filter(p => p.state === 'PUBLISHED' && (p.releaseURL || p.releaseId));
 }
 
 // Postiz post entries for channels [{id, platform?}]; a given platform must match the live integration.
@@ -120,7 +123,9 @@ async function vetted(tx, id, date, check) {
       v.postiz_media_id, v.preview_url, v.distribution_lease, coalesce(v.distribution_lease_until > now(), false) as leased,
       v.scheduled_at, v.scheduled_at is null or v.scheduled_at = ${date} as slot_matches,
       ${date}::timestamptz > now() + interval '5 minutes' as future,
-      (${date}::timestamptz at time zone 'UTC')::time = any(n.publish_times) as publish_time,
+      -- The same rule as the pipeline's in_schedule, including the to_jsonb read.
+      ${date}::timestamptz in (select ((${date}::timestamptz at time zone z.zone)::date + p.t) at time zone z.zone
+        from unnest(n.publish_times) p(t), (select coalesce(to_jsonb(n)->>'time_zone', 'UTC') as zone) z) as publish_time,
       n.status as niche_status, t.status as tip_status, t.niche_id = n.id as tip_in_niche,
       n.approval_required, n.disclosure, n.default_caption, n.hashtags,
       n.cloud_pilot_start is not null and n.slug in ('beauty', 'pickleball')
@@ -281,7 +286,7 @@ export async function scheduleVideo(sql, id, file, title, caption, channels, dat
         return 'tip is not an approved tip of its pipeline niche';
       }
       if (!row.future) return `schedule ${date.toISOString()} is not at least 5 minutes ahead`;
-      if (!row.publish_time) return `schedule ${date.toISOString()} is not one of the niche publish_times (UTC)`;
+      if (!row.publish_time) return `schedule ${date.toISOString()} is not one of the niche publish_times`;
       if (!row.slot_matches) return `is already slotted for ${row.scheduled_at.toISOString()}, not ${date.toISOString()}`;
       const routes = row.routes.map(r => `${r.platform}:${r.id}`).sort().join(', ');
       if (routes !== wanted) return `channels (${wanted}) do not match the niche routing (${routes || 'none'})`;

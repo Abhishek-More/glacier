@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import postgres from 'postgres';
+import { alerts } from './alerts.mjs';
 import { metaEvents } from './providers.mjs';
 import { enqueue, worker } from './worker.mjs';
 
@@ -86,7 +87,21 @@ const server = createServer(async (req, res) => {
   }
 });
 
+// Email alerts need no connected accounts, so they run even while replies wait for theirs.
+let checking = false;
+async function check() {
+  if (checking) return;
+  checking = true;
+  try { await alerts(sql); } catch (err) { console.error('Alert check failed', err.message); }
+  checking = false;
+}
+
 server.listen(Number(process.env.PORT || 3000), '0.0.0.0', () => {
+  if (process.env.RESEND_API_KEY) {
+    void check();
+    // Each check spends two of Postiz's 30 hourly requests, shared with the dashboard and the sweeps below.
+    setInterval(() => void check(), 30 * 60_000);
+  }
   if (!reader) return console.info('Webhook verification ready. Waiting for POSTIZ_READER_URL.');
   void wake('sweep');
   setInterval(() => void wake('sweep'), 15 * 60_000);

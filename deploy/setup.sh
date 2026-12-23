@@ -32,6 +32,7 @@ if [ ! -f .env ]; then
   ask FACEBOOK_APP_SECRET 'Meta app secret'
   ask OPENAI_API_KEY 'OpenAI API key (scripts, checks and comment replies)'
   ask ELEVENLABS_API_KEY 'ElevenLabs API key (voice)'
+  ask RESEND_API_KEY 'Resend API key (email alerts)'
   if [ -n "$DOMAIN" ]; then
     dashboard="https://glacier.$DOMAIN" postiz="https://postiz.$DOMAIN" profile=https insecure=
   else
@@ -51,6 +52,9 @@ FACEBOOK_APP_ID='$FACEBOOK_APP_ID'
 FACEBOOK_APP_SECRET='$FACEBOOK_APP_SECRET'
 OPENAI_API_KEY='$OPENAI_API_KEY'
 ELEVENLABS_API_KEY='$ELEVENLABS_API_KEY'
+RESEND_API_KEY='$RESEND_API_KEY'
+# Sender on a domain verified in Resend. Blank only delivers to your own Resend account's address.
+ALERT_FROM=''
 
 # Generated. Keep these: the database and connected accounts depend on them.
 POSTIZ_ADMIN_PASSWORD='$(secret 12)'

@@ -40,8 +40,8 @@ export function ChannelPicker({ channels, posted, selected, onChange }: Props) {
           <PlatformIcon identifier={d.identifier} size={20} /><span className="max-w-[150px] truncate">{account(d)}</span><X className="text-muted-foreground" />
         </Button>;
       })}
-      {ids.size > 1 && <span className="shrink-0 rounded-lg bg-primary/10 px-2.5 py-1.5 text-sm font-medium text-primary sm:hidden">+{ids.size - 1}</span>}
-      {ids.size > 2 && <span className="hidden shrink-0 rounded-lg bg-primary/10 px-2.5 py-1.5 text-sm font-medium text-primary sm:block">+{ids.size - 2}</span>}
+      {ids.size > 1 && <span className="shrink-0 rounded-lg bg-tint px-2.5 py-1.5 text-sm font-medium text-primary sm:hidden">+{ids.size - 1}</span>}
+      {ids.size > 2 && <span className="hidden shrink-0 rounded-lg bg-tint px-2.5 py-1.5 text-sm font-medium text-primary sm:block">+{ids.size - 2}</span>}
       <PopoverTrigger aria-label={open ? 'Done choosing channels' : 'Edit channels'} render={<Button variant="link" className="ml-auto after:absolute after:inset-0" />}>
         <span className="hidden sm:inline">{open ? 'Done' : ids.size ? 'Edit channels' : 'Select'}</span><ChevronDown className={open ? 'rotate-180' : ''} />
       </PopoverTrigger>
@@ -91,7 +91,7 @@ function Options({ channels, posted, ids, onChange }: Omit<Props, 'selected'> & 
       const sent = posted.includes(d.id);
       const disabled = sent || d.disabled || (!checked && ids.size >= MAX_CHANNELS);
       const provider = platform(d.identifier).name;
-      return <label key={d.id} className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-muted sm:gap-3 sm:px-3', checked && 'bg-primary/5', disabled && 'cursor-not-allowed opacity-65')}>
+      return <label key={d.id} className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-muted sm:gap-3 sm:px-3', checked && 'bg-tint/50', disabled && 'cursor-not-allowed opacity-65')}>
         <PlatformIcon identifier={d.identifier} size={20} />
         <span className="sr-only shrink-0 font-medium sm:not-sr-only sm:w-28">{provider}</span>
         <span className="min-w-0 flex-1 truncate" title={`${d.name} · ${account(d)}`}>{account(d)}</span>

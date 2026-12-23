@@ -3,6 +3,7 @@
 import postgres from 'postgres';
 import { z } from 'zod';
 import { currentLinks } from '../../../lib/channel-mapping';
+import { ZONE } from '../../../lib/format';
 import { freshChannels, invalidatePostiz, postiz, PostizError } from '../../../lib/postiz';
 import { requireWrite, wakeStudio, writeDb } from '../../../lib/studio';
 import { MAX_CHANNELS, type PublishInput } from './types';
@@ -307,7 +308,7 @@ export async function publish(input: PublishInput): Promise<Result> {
     ok: true,
     message: (type === 'draft' ? `Saved ${postIds.length} draft${postIds.length === 1 ? '' : 's'} in Postiz.`
       : type === 'now' ? `Publishing to ${postIds.length} channel${postIds.length === 1 ? '' : 's'} now.`
-      : `Scheduled on ${postIds.length} channel${postIds.length === 1 ? '' : 's'} for ${at.toISOString().slice(0, 16).replace('T', ' ')} UTC.`)
+      : `Scheduled on ${postIds.length} channel${postIds.length === 1 ? '' : 's'} for ${at.toLocaleString('en-US', { timeZone: ZONE, dateStyle: 'medium', timeStyle: 'short' })} New York time.`)
       + skipped,
   };
 }

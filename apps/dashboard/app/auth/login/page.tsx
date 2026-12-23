@@ -15,7 +15,7 @@ const ERRORS: Record<string, string> = {
 /** shadcn login-03: where the demo banner's Sign in leads, sign-out lands and failed sign-ins return. */
 export default function Page({ searchParams }: PageProps<'/auth/login'>) {
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10">
+    <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10 dark:bg-background">
       <div className="flex w-full max-w-sm flex-col gap-6">
         <span className="self-center"><Logo /></span>
         <Card>

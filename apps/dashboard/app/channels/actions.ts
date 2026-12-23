@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { platform } from '../../lib/format';
-import { freshChannels, invalidatePostiz, postiz, PostizError, type Channel } from '../../lib/postiz';
+import { freshChannels, invalidatePostiz, postiz, POSTIZ_PUBLIC, PostizError, type Channel } from '../../lib/postiz';
 import { requireWrite, writeDb } from '../../lib/studio';
 
 const DB_ERROR = 'Could not update the channel. Check the dashboard database permissions and migrations.';
@@ -21,8 +21,6 @@ const text = (form: FormData, name: string) => {
   return typeof value === 'string' ? value : '';
 };
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
-// What the browser opens. POSTIZ_URL may be an address only the server can reach.
-const PUBLIC = process.env.POSTIZ_PUBLIC_URL || process.env.POSTIZ_URL;
 // A local Postiz may answer as localhost while its URL says 127.0.0.1; any other host must match exactly.
 const comparable = (url: URL) => (LOOPBACK.includes(url.hostname) ? `${url.protocol}//loopback:${url.port}` : url.origin);
 const failed = (error: unknown) =>
@@ -74,7 +72,7 @@ export async function connect(_: string, form: FormData) {
     return failed(error);
   }
   try {
-    if (comparable(new URL(url)) !== comparable(new URL(PUBLIC!))) throw new Error();
+    if (comparable(new URL(url)) !== comparable(new URL(POSTIZ_PUBLIC!))) throw new Error();
   } catch {
     return 'Postiz returned a connect link on another address. Check FRONTEND_URL on the Postiz service.';
   }

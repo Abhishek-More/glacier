@@ -79,15 +79,15 @@ export function Breakdowns({ report }: { report: Report }) {
     !all && <NativeSelect key="sort" aria-label="Sort channels" value={sort.key} onChange={e => sort.set([e.target.value as Key, 1])} className="@2xl:hidden">
       {Object.entries(SORTS).map(([k, label]) => <NativeSelectOption key={k} value={k}>{label}</NativeSelectOption>)}
     </NativeSelect>,
-    <span key="period" className="hidden items-center gap-1.5 text-[13px] text-muted-foreground @2xl:flex">
+    report.range.compare && <span key="period" className="hidden items-center gap-1.5 text-[13px] text-muted-foreground @2xl:flex">
       <Info size={15} />Growth vs. previous {report.days} days
     </span>,
   ];
   const panels = [
-    <Channels key="channels" rows={sort.sort(report.accounts)} total={report.total.views} days={report.days} sort={sort}
+    <Channels key="channels" rows={sort.sort(report.accounts)} total={report.total.views} report={report} sort={sort}
       all={all} setAll={setAll} />,
     <Brands key="brands" brands={report.brands} />,
-    <Posts key="posts" videos={report.videos} accounts={accounts} days={report.days} />,
+    <Posts key="posts" videos={report.videos} accounts={accounts} period={report.period} />,
   ];
 
   return (
@@ -102,7 +102,7 @@ export function Breakdowns({ report }: { report: Report }) {
               {t}
               {i === 0 && (
                 <span className={cn('rounded-[5px] px-[5px] text-xs leading-[19px] font-semibold tabular-nums',
-                  i === tab ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground')}>
+                  i === tab ? 'bg-tint text-primary' : 'bg-muted text-muted-foreground')}>
                   {report.accounts.length}
                 </span>
               )}
@@ -116,12 +116,12 @@ export function Breakdowns({ report }: { report: Report }) {
   );
 }
 
-function Channels({ rows, total, days, sort, all, setAll }: {
-  rows: Account[]; total: number | null; days: number; sort: Sort; all: boolean; setAll: (all: boolean) => void;
+function Channels({ rows, total, report, sort, all, setAll }: {
+  rows: Account[]; total: number | null; report: Report; sort: Sort; all: boolean; setAll: (all: boolean) => void;
 }) {
   const [page, setPage] = usePage(rows.length, `${sort.key}|${sort.dir}`);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
-  const empty = <Empty>No channel analytics for the last {days} days.</Empty>;
+  const empty = <Empty>No channel analytics {report.period}.</Empty>;
   const identity = (a: Account, sub?: ReactNode) => (
     <Identity name={a.name} identifier={a.identifier} sub={sub} className="flex-1" />
   );
@@ -164,7 +164,7 @@ function Channels({ rows, total, days, sort, all, setAll }: {
           </Table>
         ) : empty}
         <Note>
-          <p>Momentum: daily views over 14 days · Change: previous {days} days</p>
+          <p>Momentum: daily views over 14 days{report.range.compare && ` · Change: previous ${report.days} days`}</p>
           <Pager page={page} total={rows.length} noun="channels" onPage={setPage} />
         </Note>
       </div>
@@ -267,13 +267,13 @@ function Brands({ brands }: { brands: Brand[] }) {
   </Table>;
 }
 
-function Posts({ videos, accounts, days }: { videos: VideoRow[]; accounts: Map<string, Account>; days: number }) {
+function Posts({ videos, accounts, period }: { videos: VideoRow[]; accounts: Map<string, Account>; period: string }) {
   const [page, setPage] = usePage(videos.length);
   const shown = videos.slice(page * PAGE, (page + 1) * PAGE);
   const sub = (v: VideoRow) => `${accounts.get(v.channelId)?.name ?? 'Unknown channel'} · ${day(v.date)}`;
   return (
     <>
-      {!videos.length ? <Empty>No posts published in the last {days} days.</Empty> : (
+      {!videos.length ? <Empty>No posts published {period}.</Empty> : (
         <>
           <div className="hidden @2xl:block">
             <Table>
@@ -334,7 +334,7 @@ function Posts({ videos, accounts, days }: { videos: VideoRow[]; accounts: Map<s
         </>
       )}
       <Note>
-        <p>Posts published in the last {days} days, newest first.</p>
+        <p>Posts published {period}, newest first.</p>
         <Pager page={page} total={videos.length} noun="posts" onPage={setPage} />
       </Note>
     </>

@@ -26,7 +26,7 @@ The operator checks the daily agenda, follows active pipelines, reviews videos a
 
 - A scheduled post is not confirmation of publication. A video shows Published when at least one linked channel confirms a release. Keep individual channel states available.
 - Distinguish a draft awaiting approval, a queued post, a failed post and an unconfirmed submission. An unconfirmed write may already have succeeded. Check before retrying.
-- Recurring automation slots use UTC. Publishing controls use local time. Make the time zone clear when scheduling.
+- Automation and suggested posting times use New York time and keep it when the clocks change. Publishing controls use the browser's time zone. Make the time zone clear when scheduling.
 - Platform analytics arrive at different times. Missing counts are not zero. Distinguish lifetime post totals from activity during a reporting period.
 
 ## Brand Commitments

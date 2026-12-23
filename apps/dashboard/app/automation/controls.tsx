@@ -14,7 +14,7 @@ import { RadioGroup, RadioGroupPill } from '../../components/ui/radio-group';
 import { Switch } from '../../components/ui/switch';
 import { Textarea } from '../../components/ui/textarea';
 import type { Brand } from '../../lib/automation';
-import { platform } from '../../lib/format';
+import { clockTime, platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { holdAgain, saveAutomation, setPaused, type Result } from './actions';
 
@@ -69,7 +69,7 @@ export function AutomationList({ rows, brands, scope, access, paused }: {
     {feedback && <p role="status" className={feedback.ok ? 'sr-only' : 'text-destructive'}>{feedback.text}</p>}
     <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 lg:mt-1">
       <div aria-hidden className={cn(columns, 'hidden h-[42px] bg-sidebar text-[13px] font-[520] text-muted-foreground md:grid')}>
-        <span>Channel</span><span>Brand</span><span>Publishing mode</span><span>Daily schedule (UTC)</span>
+        <span>Channel</span><span>Brand</span><span>Publishing mode</span><span>Daily schedule</span>
       </div>
       {!visible.length && <p className="px-5 py-12 text-center text-muted-foreground">
         {scope ? 'No matching channels for this brand.' : 'No channels available.'} <Link href="/channels" className="font-medium text-primary">Manage channels</Link>
@@ -83,15 +83,15 @@ export function AutomationList({ rows, brands, scope, access, paused }: {
         const times = enabled && brand.times.length ? brand.times : null;
         return <li key={account.id} className="border-t first:max-md:border-0">
           <button disabled={access === 'disabled' || !brand} aria-haspopup="dialog" onClick={() => select({ account, brand })}
-            className={cn(columns, 'min-h-[73px] w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)_16px] gap-y-2 py-3 text-left tracking-[-0.01em] focus-visible:-outline-offset-2 enabled:cursor-pointer enabled:hover:bg-primary/5',
-              selected?.account?.id === account.id && 'bg-primary/5')}>
+            className={cn(columns, 'min-h-[73px] w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)_16px] gap-y-2 py-3 text-left tracking-[-0.01em] focus-visible:-outline-offset-2 enabled:cursor-pointer enabled:hover:bg-tint/50',
+              selected?.account?.id === account.id && 'bg-tint/50')}>
             <Identity account={account} />
             <span className="truncate pr-3 font-[480] max-md:col-start-1 max-md:row-start-2 max-md:pl-[34px] max-md:text-[13px]">{brand?.name || 'No matching brand'}</span>
             <span className={cn('flex items-center gap-2 font-[480] max-md:justify-end max-md:text-[13px]', !enabled && 'text-muted-foreground', account.issue && 'text-warning')}>
               <span className={cn('size-[7px] shrink-0 rounded-full', account.issue ? 'bg-warning' : !times || stopped ? 'bg-muted-foreground/60' : brand?.approval_required ? 'bg-primary' : 'bg-success')} />{mode}
             </span>
             <span className="flex flex-wrap gap-x-3 tabular-nums max-md:col-start-2 max-md:row-start-2 max-md:justify-end max-md:gap-x-1.5 max-md:text-xs">
-              {times ? <>{times.map(time => <span key={time}>{time}</span>)}<span className="md:sr-only">UTC</span></> : <span className="text-muted-foreground">Not scheduled</span>}
+              {times ? times.map(time => <span key={time}>{clockTime(time)}</span>) : <span className="text-muted-foreground">Not scheduled</span>}
             </span>
             {access !== 'disabled' && brand && <ChevronRight aria-hidden size={17} className="justify-self-end text-muted-foreground max-md:col-start-3 max-md:row-span-2 max-md:row-start-1" />}
           </button>
@@ -207,14 +207,14 @@ function SharedSettings({ brand, account, enabled, pending }: { brand: Brand; ac
       // Don't move Add time or Remove between pointer-down and click.
       if (!event.currentTarget.contains(event.relatedTarget) && !times.includes('')) setEditing(null);
     }}>
-      <legend className="mb-2 font-[540]">Daily schedule (UTC)</legend>
+      <legend className="mb-2 font-[540]">Daily schedule <span className="font-normal text-muted-foreground">New York time</span></legend>
       <input type="hidden" name="times" value={times.join(',')} />
       <div className="flex flex-wrap items-center gap-2">
         {times.map((time, i) => <div key={i} className="flex items-center gap-0.5 rounded-lg border tabular-nums">
-          {editing === i ? <Input aria-label="Publish time (UTC)" type="time" required autoFocus className="w-auto border-0"
+          {editing === i ? <Input aria-label="Publish time, New York time" type="time" required autoFocus className="w-auto border-0"
             value={time} onChange={e => setTimes(times.map((v, j) => i === j ? e.target.value : v))} />
-            : <Button variant="ghost" disabled={times.includes('')} aria-label={`Edit ${time} UTC`} onClick={() => setEditing(i)}>{time}</Button>}
-          <Button variant="ghost" size="icon-sm" aria-label={`Remove ${time || 'new time'}`} className="text-muted-foreground hover:text-destructive"
+            : <Button variant="ghost" disabled={times.includes('')} aria-label={`Edit ${clockTime(time)}`} onClick={() => setEditing(i)}>{clockTime(time)}</Button>}
+          <Button variant="ghost" size="icon-sm" aria-label={`Remove ${time ? clockTime(time) : 'new time'}`} className="text-muted-foreground hover:text-destructive"
             onClick={() => {
               const next = times.filter((_, j) => j !== i);
               setTimes(next);

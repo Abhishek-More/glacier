@@ -146,7 +146,7 @@ export function AccountSettings({ account, name, defaults, modes, children }: {
     <div className={setting}>
       <div><h2 className="text-2xl font-semibold tracking-tight">{name}</h2>
         <p className="mt-1 text-muted-foreground">{account.brand !== name && `${account.brand} · `}{platform(account.platform).name} · {account.account_id}</p></div>
-      <span className="rounded-md bg-primary/10 px-2 py-1 text-[13px] font-medium text-primary">Currently {account.mode === 'shadow' ? 'in preview' : modes[account.mode].toLowerCase()}</span>
+      <span className="rounded-md bg-tint px-2 py-1 text-[13px] font-medium text-primary">Currently {account.mode === 'shadow' ? 'in preview' : modes[account.mode].toLowerCase()}</span>
     </div>
     <fieldset disabled={pending}>
       <div className={setting}>

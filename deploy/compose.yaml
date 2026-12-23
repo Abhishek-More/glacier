@@ -51,7 +51,7 @@ services:
       - renders:/glacier/apps/generator/out
       - logins:/home/node
 
-  # First comments and replies. Without an OpenAI key it only answers Meta's webhook check.
+  # First comments, replies and email alerts. Without an OpenAI key it skips comments.
   comments:
     <<: *service
     command: sh -c '[ -n "$$OPENAI_API_KEY" ] || unset POSTIZ_READER_URL; exec node comments/server.mjs'
@@ -63,6 +63,8 @@ services:
       META_VERIFY_TOKEN: ${META_VERIFY_TOKEN}
       FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      ALERT_FROM: ${ALERT_FROM:-}
 
   # YouTube and Facebook analytics, then provider costs, every hour.
   sync:

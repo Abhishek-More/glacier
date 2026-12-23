@@ -33,8 +33,10 @@ function groupVideos<K>(items: Item[] | null, bucket: (item: Item) => K) {
   return result;
 }
 
-export function Calendar({ day, first, end, now, items, calendar, open }: {
+export function Calendar({ day, first, end, now, items, calendar, open, view }: {
   day: string | null; first: string; end: string; now: number; items: Item[] | null; calendar: Item[] | null; open: boolean;
+  /** The tab open at first: 'calendar' or a post state. */
+  view: string;
 }) {
   const timeZone = useZone();
   const local = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -55,7 +57,7 @@ export function Calendar({ day, first, end, now, items, calendar, open }: {
       render={<Link href={`/publishing?day=${date}`} prefetch={false} scroll={false} />}><Icon /></Button>;
   };
 
-  return <Tabs defaultValue="calendar" className="-mt-3 min-w-0 gap-0 xl:px-4">
+  return <Tabs defaultValue={view} className="-mt-3 min-w-0 gap-0 xl:px-4">
     <div className="overflow-x-auto border-b pb-1">
       <TabsList variant="line" aria-label="Publishing views" className="gap-2 p-0 group-data-horizontal/tabs:h-11 @min-[350px]/main:gap-4 @xl/main:gap-7">
         <TabsTrigger value="calendar" className={trigger}>Calendar</TabsTrigger>
@@ -87,7 +89,7 @@ export function Calendar({ day, first, end, now, items, calendar, open }: {
             return <Link key={date} href={`/publishing?day=${date}`} prefetch={false} scroll={false}
               aria-current={active ? 'date' : undefined} aria-label={`${name}, ${dateLabel.format(Date.parse(date))}, ${count}${failed ? ', includes failed posts' : ''}`}
               className={cn('relative flex h-17 flex-col items-center justify-center rounded-lg border @min-[720px]/main:h-21 @min-[720px]/main:items-start @min-[720px]/main:gap-2 @min-[720px]/main:rounded-xl @min-[720px]/main:px-3 @5xl/main:px-4',
-                active ? 'border-primary bg-primary/5 text-primary' : 'border-transparent hover:bg-muted @min-[720px]/main:border-border')}>
+                active ? 'border-primary bg-tint/50 text-primary' : 'border-transparent hover:bg-muted @min-[720px]/main:border-border')}>
               <span className="flex flex-col-reverse items-center @min-[720px]/main:flex-row @min-[720px]/main:gap-2">
                 <span className="text-[17px] leading-6 font-semibold tracking-tight @xl/main:text-[22px]">{Number(date.slice(-2))}</span>
                 <span className={cn('text-xs font-medium @xl/main:text-sm', !active && 'text-muted-foreground')}>{name.slice(0, 3)}<span className="hidden @min-[1050px]/main:inline">{name.slice(3)}</span></span>

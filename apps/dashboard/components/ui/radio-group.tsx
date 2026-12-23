@@ -30,7 +30,7 @@ function RadioGroupPill({ className, ...props }: RadioPrimitive.Root.Props) {
     <RadioPrimitive.Root
       data-slot="radio-group-pill"
       className={cn(
-        "group/pill flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none transition-colors not-data-checked:hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-checked:bg-background data-checked:font-semibold data-checked:text-primary data-checked:shadow-sm data-checked:ring-1 data-checked:ring-border [&_svg]:size-4 [&_svg]:shrink-0",
+        "group/pill flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none transition-colors not-data-checked:hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-checked:bg-background dark:data-checked:bg-input data-checked:font-semibold data-checked:text-primary data-checked:shadow-sm data-checked:ring-1 data-checked:ring-border [&_svg]:size-4 [&_svg]:shrink-0",
         className
       )}
       {...props}

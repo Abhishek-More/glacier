@@ -103,7 +103,7 @@ export function Drafts({ drafts }: { drafts: Draft[] }) {
           return (
             <li key={d.id} className="border-b last:border-b-0">
               <Button variant="ghost" aria-pressed={d.id === current.id} onClick={() => setSelected(d.id)}
-                className="h-auto w-full flex-col items-stretch gap-1.5 rounded-none px-5 py-3 text-left font-normal whitespace-normal aria-pressed:bg-primary/5">
+                className="h-auto w-full flex-col items-stretch gap-1.5 rounded-none px-5 py-3 text-left font-normal whitespace-normal aria-pressed:bg-tint/50">
                 <span className="flex items-center justify-between gap-2">
                   <Status tone={tone}>{text}</Status>
                   <span className="text-xs text-muted-foreground">{ago(d.created_at)}</span>

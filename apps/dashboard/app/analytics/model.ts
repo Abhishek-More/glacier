@@ -1,3 +1,5 @@
+import type { Range } from './range';
+
 export type Measure = 'views' | 'engagement' | 'followers' | 'likes' | 'comments';
 export type Values = Record<Measure, number | null>;
 export type Summary = Values & {
@@ -19,8 +21,13 @@ export type VideoRow = {
   checked: string | null;
 };
 export type Report = {
+  range: Range;
+  /** The range as it reads in a sentence: "in the last 30 days". */
+  period: string;
+  /** Data the platforms or Glacier don't have for this range. */
+  gaps: string[];
   days: number; accounts: Account[]; brands: Brand[]; videos: VideoRow[];
-  total: Summary; previous: Values; coverage: string | null;
+  total: Summary; previous: Values;
 };
 
 export function percentChange(value: number | null, prior: number | null) {

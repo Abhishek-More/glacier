@@ -166,7 +166,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                 const seconds = ((next ? Date.parse(next.at) : end) - Date.parse(stage.at)) / 1000;
                 return (
                   <li key={stage.name + stage.at} className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 gap-y-2 pb-5 last:pb-0 not-last:before:absolute not-last:before:top-6 not-last:before:bottom-0 not-last:before:left-3 not-last:before:w-px not-last:before:bg-border">
-                    <span aria-hidden className={cn('relative grid size-6 place-items-center rounded-full ring-4 ring-background', failed ? 'bg-destructive/10 text-destructive' : current ? 'bg-primary/10' : 'bg-success/10 text-success')}>
+                    <span aria-hidden className={cn('relative grid size-6 place-items-center rounded-full ring-4 ring-background', failed ? 'bg-destructive/10 text-destructive' : current ? 'bg-tint' : 'bg-success/10 text-success')}>
                       {failed ? <X size={14} /> : current ? <span className="size-2 animate-pulse rounded-full bg-primary" /> : <Check size={14} />}
                     </span>
                     <div>
@@ -205,7 +205,7 @@ function ScriptOverview({ script }: { script: Script }) {
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 rounded-xl bg-primary/5 px-3.5 py-3 @max-3xl/main:[&_p]:text-base @3xl/main:px-5 @3xl/main:py-4.5">
+      <div className="flex items-center justify-between gap-3 rounded-xl bg-tint/50 px-3.5 py-3 @max-3xl/main:[&_p]:text-base @3xl/main:px-5 @3xl/main:py-4.5">
         {hook}
         <Dialog>
           <DialogTrigger render={<Button variant="outline" size="lg" className="border-primary/20 text-primary" />}>
@@ -224,7 +224,7 @@ function ScriptOverview({ script }: { script: Script }) {
               </DialogClose>
             </div>
             <div className="space-y-6 overflow-y-auto overscroll-contain p-4.5 [overflow-wrap:anywhere] sm:px-7 sm:py-6" tabIndex={0} role="region" aria-label="Script content">
-              <div className="rounded-xl bg-primary/5 px-5 py-4">{hook}</div>
+              <div className="rounded-xl bg-tint/50 px-5 py-4">{hook}</div>
               <section>
                 <h3 className="font-semibold">Narration</h3>
                 <ol className="divide-y">

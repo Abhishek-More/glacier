@@ -58,6 +58,14 @@ export const commentControl = () => read(async tx => {
   return { paused: row?.paused ?? false, comments: row?.comments_paused ?? false };
 });
 
+/** Comments held for a person, for the Overview. */
+export const waitingComments = (brand?: string) => read(async tx => {
+  const [row] = await tx<{ count: number; oldest: Date | null }[]>`select count(*)::int as count, min(c.occurred_at) as oldest
+    from comments c join channels ch on ch.id = c.channel_id
+    where c.state = 'review' ${brand ? tx`and ch.niche_id = ${brand}` : tx``}`;
+  return row;
+});
+
 export const brands = () => read(tx => tx<{ id: string; name: string }[]>`
   select id, coalesce(nullif(n.brand_name, ''), n.name) as name from niches n order by 2`.then(rows => [...rows]));
 

@@ -7,11 +7,13 @@ import { Access } from '../../../components/access';
 import { Panel, Unavailable } from '../../../components/bits';
 import { Shell } from '../../../components/shell';
 import { Logo } from '../../../components/nav';
+import { localTimes } from '../../../lib/automation';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read, videoDisplayStatus } from '../../../lib/data';
-import { platform } from '../../../lib/format';
-import { channels, recentReleases, settle } from '../../../lib/postiz';
+import { platform, today } from '../../../lib/format';
+import { channels, posts, released, settle } from '../../../lib/postiz';
 import { isDemo, studioNeedsLogin } from '../../../lib/session';
+import { openSlots } from '../../../lib/slots';
 import { studioAccess } from '../../../lib/studio';
 import { Composer } from './composer';
 import { publishableRenders, type Brand, type Destination, type Product, type Render } from './types';
@@ -38,9 +40,9 @@ function UnavailableComposer({ children }: { children?: React.ReactNode }) {
 
 const composerData = (wanted: string | null, released: string[]) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
-    tx<(Brand & { channels: { id: string; platform: string }[] })[]>`
+    tx<(Brand & { active: boolean; times: string[]; channels: { id: string; platform: string; automated: boolean }[] })[]>`
       select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
-        ${savedChannels(tx)} as channels from niches n order by 2`,
+        n.status = 'active' as active, ${localTimes(tx)} as times, ${savedChannels(tx)} as channels from niches n order by 2`,
     tx<Product[]>`select p.id, p.niche_id as "brandId", p.name, p.category, coalesce(nullif(btrim(p.affiliate_url), ''), p.url) as link,
         nullif(btrim(p.affiliate_url), '') is not null as affiliate,
         coalesce(array_agg(tp.tip_id) filter (where tp.tip_id is not null), '{}') as "tipIds"
@@ -65,9 +67,9 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   const initialDate = z.iso.date().safeParse(day).data ?? '';
   const wanted = typeof video === 'string' && UUID.test(video) ? video : null;
   // ponytail: cached channel list (Postiz allows 30 requests/h); publish() rechecks channels live before posting.
-  const [released, live] = await Promise.all([recentReleases(), settle(channels())]);
+  const [feed, live] = await Promise.all([settle(posts(today())), settle(channels())]);
   if (!live) return <UnavailableComposer><Panel title="Channels"><Unavailable /></Panel></UnavailableComposer>;
-  const data = await composerData(wanted, released.map(p => p.id));
+  const data = await composerData(wanted, feed?.data.filter(released).map(p => p.id) ?? []);
 
   const links = channelLinks(live.data, data.brands);
   const destinations: Destination[] = live.data.filter(c => SUPPORTED[platform(c.identifier).key]).map(c => ({
@@ -82,5 +84,11 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
     </Panel>
   </UnavailableComposer>;
 
-  return <Composer {...data} destinations={destinations} preselect={wanted} initialDate={initialDate} logo={<Logo />} lockable={studioNeedsLogin() && !await isDemo()} />;
+  const now = Date.now();
+  // Without the calendar there is no telling which times are free.
+  const slots = !feed ? {} : Object.fromEntries(data.brands.map(b => [b.id, openSlots({
+    times: b.times, automated: b.active && b.channels.some(c => c.automated), now,
+    taken: feed.data.filter(p => links.get(p.integration.id)?.brandId === b.id).map(p => Date.parse(p.publishDate)),
+  })]));
+  return <Composer {...data} slots={slots} destinations={destinations} preselect={wanted} initialDate={initialDate} logo={<Logo />} lockable={studioNeedsLogin() && !await isDemo()} />;
 }

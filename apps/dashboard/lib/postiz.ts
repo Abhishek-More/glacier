@@ -89,6 +89,9 @@ export async function postiz<T>(path: string, init: RequestInit = {}): Promise<T
   return (text ? body : undefined) as T;
 }
 
+/** What the browser opens. POSTIZ_URL may be an address only the server can reach. */
+export const POSTIZ_PUBLIC = process.env.POSTIZ_PUBLIC_URL || process.env.POSTIZ_URL;
+
 const CHANNELS = 'postiz-channels';
 const POSTS = 'postiz-posts';
 
@@ -143,6 +146,17 @@ async function cachedPosts(day: string) {
 /** Posts from 30 days before to 30 days after the given UTC day (YYYY-MM-DD). */
 export async function posts(day: string) {
   return await isDemo() ? syncedNow(demoPosts(...around(day))) : cachedPosts(day);
+}
+
+async function cachedHistory(from: string, to: string) {
+  'use cache: remote';
+  cacheLife('days');
+  return freshPosts(new Date(from), new Date(to));
+}
+
+/** Posts from UTC day `from` up to, not including, `to`. For days older than posts() covers, which rarely change. */
+export async function postHistory(from: string, to: string) {
+  return await isDemo() ? demoPosts(new Date(from), new Date(to)) : cachedHistory(from, to);
 }
 
 // A platform release can survive a later Postiz error. A past scheduled time alone proves nothing.

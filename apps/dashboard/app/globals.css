@@ -2,10 +2,11 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 
-/* Light only; keeps the components' dark: variants from following the OS. */
+/* The class is set by the inline script in layout.tsx and components/theme.tsx. */
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   --radius: 0.625rem;
   --background: #ffffff;
   --foreground: #17191d;
@@ -14,7 +15,10 @@
   --popover: #ffffff;
   --popover-foreground: #17191d;
   --primary: #2455e6;
+  /* Filled controls. Dark mode needs a lighter blue for text than for buttons with white labels. */
+  --primary-fill: #2455e6;
   --primary-foreground: #ffffff;
+  --tint: #2455e61a;
   --secondary: #f3f4f7;
   --secondary-foreground: #17191d;
   --muted: #f3f4f7;
@@ -35,6 +39,47 @@
   --sidebar-accent-foreground: #2455e6;
   --sidebar-border: #e3e6eb;
   --sidebar-ring: #2455e6;
+  --chart-1: #5853dd;
+  --chart-2: #e56194;
+  --chart-3: #08988d;
+  --chart-4: #d68216;
+  --chart-5: #287ac2;
+  --chart-6: #a552ad;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #111318;
+  --foreground: #eef0f4;
+  --card: #15181e;
+  --card-foreground: #eef0f4;
+  --popover: #1f232b;
+  --popover-foreground: #eef0f4;
+  --primary: #8aa6ff;
+  --tint: #8aa6ff26;
+  --secondary: #262b34;
+  --secondary-foreground: #eef0f4;
+  --muted: #22262f;
+  --muted-foreground: #a0a8b5;
+  --accent: #2b303a;
+  --accent-foreground: #eef0f4;
+  --destructive: #ff8c85;
+  --success: #4cc79a;
+  --warning: #edb155;
+  --border: #2a2f38;
+  --input: #3a414d;
+  --ring: #6c8fff;
+  --sidebar: #15181e;
+  --sidebar-foreground: #cbd0d9;
+  --sidebar-primary: #8aa6ff;
+  --sidebar-accent: #1d2946;
+  --sidebar-accent-foreground: #8aa6ff;
+  --sidebar-border: #2a2f38;
+  --sidebar-ring: #6c8fff;
+  --chart-1: #7672f0;
+  --chart-3: #1aa99c;
+  --chart-5: #4a9be0;
+  --chart-6: #c077c8;
 }
 
 @theme inline {
@@ -48,6 +93,8 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --background-color-primary: var(--primary-fill);
+  --color-tint: var(--tint);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);

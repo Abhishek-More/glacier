@@ -1,6 +1,8 @@
 import 'server-only';
+import type postgres from 'postgres';
 import { savedChannels } from './channel-mapping';
 import { read } from './data';
+import { ZONE } from './format';
 import { freshPosts, invalidatePostiz, postiz, PostizError, type Post } from './postiz';
 import { writeDb } from './studio';
 
@@ -13,8 +15,10 @@ export type Brand = {
   niche: string;
   brand_name: string;
   status: 'active' | 'paused';
-  /** UTC 'HH:MM' slots; empty opts the brand out of automation. */
+  /** 'HH:MM' slots in ZONE; empty opts the brand out of automation. */
   times: string[];
+  /** False for a schedule saved in UTC, which moves an hour in ZONE when the clocks change. Saving fixes it. */
+  local: boolean;
   default_caption: string;
   hashtags: string;
   approval_required: boolean;
@@ -25,11 +29,17 @@ export type Hold = { held: number; failed: string[]; busy: number; unknown: numb
 
 const HOLD = 'hold';
 
+// Read through to_jsonb so pages keep working until migration 025 reaches the database.
+const zone = (tx: postgres.TransactionSql) => tx`coalesce(to_jsonb(n)->>'time_zone', 'UTC')`;
+/** A niche's (alias n) daily times as today's 'HH:MM' in ZONE. */
+export const localTimes = (tx: postgres.TransactionSql) => tx`array(select to_char(((now() at time zone ${zone(tx)})::date + t)
+  at time zone ${zone(tx)} at time zone ${ZONE}, 'HH24:MI') from unnest(n.publish_times) t order by 1)`;
+
 // Automated posts are the ones the pipeline recorded on videos with a niche slot; manual posts never appear here.
 export const automation = () => read(async tx => {
   const [brands, [control], posts, holds] = await Promise.all([
     tx<Brand[]>`select n.id, n.xmin::text as version, coalesce(nullif(n.brand_name, ''), n.name) as name, n.name as niche, n.brand_name, n.status,
-        array(select to_char(t, 'HH24:MI') from unnest(n.publish_times) t order by t) as times,
+        ${localTimes(tx)} as times, ${zone(tx)} = ${ZONE} as local,
         n.default_caption, n.hashtags, n.approval_required,
         ${savedChannels(tx)} as channels
       from niches n order by 3`,

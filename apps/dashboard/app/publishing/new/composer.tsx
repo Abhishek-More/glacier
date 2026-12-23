@@ -9,26 +9,29 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText, InputGroupTextarea } from '@/components/ui/input-group';
+import { InputGroup, InputGroupAddon, InputGroupText, InputGroupTextarea } from '@/components/ui/input-group';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
-import { platform } from '../../../lib/format';
+import { platform, ZONE } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
 import { lockStudio } from '../../pipelines/new/actions';
 import { publish, type Result } from './actions';
 import { account, ChannelPicker } from './channel-picker';
-import type { Brand, Destination, Product, PublishInput, Render, Visibility } from './types';
+import { Hashtags, splitTags, tagList } from './hashtags';
+import { MAX_CHANNELS, type Brand, type Destination, type Product, type PublishInput, type Render, type Visibility } from './types';
 import { Library, Media, type Source } from './video';
 
 type Props = {
   brands: Brand[]; destinations: Destination[]; products: Product[]; renders: Render[];
+  /** Free posting times by brand id, soonest first. */
+  slots: Record<string, string[]>;
   preselect: string | null; initialDate: string; logo: React.ReactNode; lockable: boolean;
 };
 type Fields = { title: string; body: string; hashtags: string; visibility: Visibility };
 type Mode = PublishInput['type'];
-type Post = { channel: Destination; key: string; fields: Fields; caption: string; text: string };
+type Post = { channel: Destination; key: string; fields: Fields; caption: string; hashtags: string; text: string };
 const NONE = 'none';
 const SHARED = 'shared';
 const VISIBILITY: Record<Visibility, string> = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
@@ -36,7 +39,8 @@ const MODES = [
   ['schedule', 'Schedule', CalendarDays], ['now', 'Publish now', Send], ['draft', 'Save as draft', Bookmark],
 ] as const;
 const hint = 'text-sm font-normal text-muted-foreground';
-const normalizeTags = (raw: string) => raw.split(/[\s,]+/).filter(Boolean).map(t => t.startsWith('#') ? t : `#${t}`).join(' ');
+const slotDay = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' });
+const slotTime = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' });
 
 export function Composer(props: Props) {
   const [round, setRound] = useState(0);
@@ -48,20 +52,25 @@ export function Composer(props: Props) {
   }} />;
 }
 
-function Form({ brands, destinations, products, renders, preselect, initialDate, logo, lockable, restart }: Props & { restart: () => void }) {
+function Form({ brands, destinations, products, renders, slots, preselect, initialDate, logo, lockable, restart }: Props & { restart: () => void }) {
   const initial = preselect ? renders.find(r => r.id === preselect) : renders.find(r => r.ready && !r.unsettled) ?? renders[0];
   const [source, setSource] = useState<Source | null>(initial ? { kind: 'video', id: initial.id } : null);
   const [uploading, setUploading] = useState(false);
   const [brandKey, setBrandKey] = useState(initial?.brandId ?? '');
-  const [selected, setSelected] = useState<string[]>([]);
+  // Unmatched channels belong to nobody, so "No brand" starts empty. Accounts that would fail are left out too.
+  const defaults = (brandId: string) => destinations.filter(d => d.brandId === brandId && !d.disabled && !d.reconnect).slice(0, MAX_CHANNELS).map(d => d.id);
+  const [selected, setSelected] = useState(() => defaults(initial?.brandId ?? ''));
   const [productIds, setProductIds] = useState<string[]>([]);
   const [edits, setEdits] = useState<Record<string, Partial<Fields>>>({});
   const [tab, setTab] = useState(SHARED);
+  const [shown, setShown] = useState('');
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState<Mode>('schedule');
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState('');
   const [utc, setUtc] = useState(false);
+  // undefined: the first free time. null: a date and time picked by hand.
+  const [slot, setSlot] = useState<string | null | undefined>(initialDate ? null : undefined);
   const [timingError, setTimingError] = useState('');
   const [result, setResult] = useState<Result | null>(null);
   const [sending, startSending] = useTransition();
@@ -79,34 +88,41 @@ function Form({ brands, destinations, products, renders, preselect, initialDate,
     : render && !render.ready ? 'Upload the preview to continue.' : '';
   const brand = brands.find(b => b.id === brandKey);
   const channels = destinations.filter(d => (d.brandId ?? NONE) === brandKey);
-  const chosen = channels.filter(d => selected.includes(d.id) && !d.disabled && !render?.postedTo.includes(d.id));
+  // After a successful send the page refreshes with these channels in postedTo; the receipt still lists them.
+  const chosen = channels.filter(d => selected.includes(d.id) && (result?.ok || (!d.disabled && !render?.postedTo.includes(d.id))));
   const linked = products.filter(p => p.brandId === brandKey && productIds.includes(p.id));
   const links = [linked.some(p => p.affiliate) && brand?.disclosure.trim(), ...linked.map(p => `${p.name}: ${p.link}`)].filter(Boolean).join('\n');
+  // Captions often end in hashtags the brand adds too. Keep one set, in the hashtag field.
+  const copy = [render?.caption ?? '', brand?.defaultCaption ?? ''].map(splitTags);
   const shared: Fields = {
     title: render?.title ?? '',
-    body: [render?.caption.trim(), brand?.defaultCaption.trim()].filter(Boolean).join('\n\n'),
-    hashtags: brand?.hashtags.trim() ?? '', visibility: 'public', ...edits[SHARED],
+    body: copy.map(c => c.body).filter(Boolean).join('\n\n'),
+    hashtags: tagList([...copy.map(c => c.tags), brand?.hashtags ?? ''].join(' ')).join(' '), visibility: 'public', ...edits[SHARED],
   };
   const posts: Post[] = chosen.map(channel => {
     const key = platform(channel.identifier).key;
     // Instagram has no video title. Only a custom opening line belongs in its caption.
     const fields = { ...shared, title: key === 'instagram' ? '' : shared.title, ...edits[key] };
     const caption = [key === 'instagram' && fields.title.trim(), fields.body.trim(), links].filter(Boolean).join('\n\n');
-    return { channel, key, fields, caption, text: [caption, normalizeTags(fields.hashtags)].filter(Boolean).join('\n\n') };
+    const hashtags = tagList(fields.hashtags, caption).join(' ');
+    return { channel, key, fields, caption, hashtags, text: [caption, hashtags].filter(Boolean).join('\n\n') };
   });
   const platforms = [...new Map(posts.map(p => [p.key, p])).values()];
   const problems: string[] = [];
   if (!brandKey) problems.push('Choose a brand.');
   else if (!posts.length) problems.push('Choose at least one channel.');
-  for (const { key, fields, caption, text } of platforms) {
+  for (const { key, fields, caption, hashtags, text } of platforms) {
     const name = platform(key).name;
     if (key === 'youtube' && !fields.title.trim()) problems.push('Add a YouTube title.');
     if (fields.title.trim().length > 100) problems.push(`Shorten the ${name} title to 100 characters.`);
-    if (normalizeTags(fields.hashtags).length > 1000) problems.push(`Shorten ${name} hashtags to 1,000 characters.`);
+    if (hashtags.length > 1000) problems.push(`Shorten ${name} hashtags to 1,000 characters.`);
     if (caption.length > 5000) problems.push(`Shorten the ${name} caption and links to 5,000 characters.`);
     else if (text.length > limit(key)) problems.push(`Shorten ${name} text by ${text.length - limit(key)} characters.`);
   }
-  const scheduled = mode !== 'now' && date && time ? new Date(`${date}T${time}${utc ? 'Z' : ''}`) : null;
+  // The page can stay open for hours, so times that are now too close are dropped here.
+  const free = step === 2 ? (slots[brandKey] ?? []).filter(at => Date.parse(at) > Date.now() + 5 * 60_000).slice(0, 3) : [];
+  const picked = mode !== 'schedule' ? null : slot === undefined ? free[0] ?? null : slot;
+  const scheduled = picked ? new Date(picked) : mode !== 'now' && date && time ? new Date(`${date}T${time}${utc ? 'Z' : ''}`) : null;
   const zone = step === 2 ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
   const n = posts.length;
   const plural = n === 1 ? '' : 's';
@@ -122,7 +138,8 @@ function Form({ brands, destinations, products, renders, preselect, initialDate,
   }
   function changeBrand(id: string) {
     setBrandKey(id);
-    setSelected([]);
+    setSelected(defaults(id));
+    setSlot(initialDate ? null : undefined);
     setProductIds([]);
     setTab(SHARED);
     setEdits({});
@@ -139,15 +156,15 @@ function Form({ brands, destinations, products, renders, preselect, initialDate,
         if (!scheduled) return setTimingError('Choose both a date and a time.');
         const lead = scheduled.getTime() - Date.now();
         if (!Number.isFinite(lead) || lead < 300_000 || lead > 365 * 86_400_000) return setTimingError('Pick a time between 5 minutes and 365 days from now.');
-        if (!utc && scheduled.getHours() !== Number(time.slice(0, 2))) return setTimingError('That time does not exist in your time zone. Choose another time.');
+        if (!picked && !utc && scheduled.getHours() !== Number(time.slice(0, 2))) return setTimingError('That time does not exist in your time zone. Choose another time.');
       }
       // A retry must repeat the same request, even if the first response was lost.
       submitted.current = {
         requestId: crypto.randomUUID(), type: mode, date: (scheduled ?? new Date()).toISOString(),
         source: source.kind === 'video' ? { videoId: source.id } : { uploadId: source.id },
         brandId: brandKey === NONE ? null : brandKey,
-        destinations: posts.map(({ channel, key, fields, caption }) => ({
-          id: channel.id, title: fields.title.trim(), caption, hashtags: normalizeTags(fields.hashtags),
+        destinations: posts.map(({ channel, key, fields, caption, hashtags }) => ({
+          id: channel.id, title: fields.title.trim(), caption, hashtags,
           visibility: key === 'youtube' ? fields.visibility : 'public',
         })),
       };
@@ -170,6 +187,7 @@ function Form({ brands, destinations, products, renders, preselect, initialDate,
   const active = platforms.find(p => p.key === tab);
   const current = active?.key ?? SHARED;
   const fields = active?.fields ?? shared;
+  const preview = active ?? platforms.find(p => p.key === shown) ?? platforms[0];
   const issue = step === 0 ? videoProblem : videoProblem || problems.join(' ');
   return <div className="min-h-dvh text-[15px] leading-[21px] tracking-[-0.01em]">
     <header className="flex h-16 items-center justify-between gap-3 border-b bg-background px-4 lg:sticky lg:top-0 lg:z-40 lg:h-[76px] lg:px-[42px]">
@@ -187,7 +205,14 @@ function Form({ brands, destinations, products, renders, preselect, initialDate,
       </div>
     </header>
     <main className="grid lg:grid-cols-[min(38.33%,552px)_minmax(0,1fr)]">
-      <Media key={source?.id} source={source} render={render} />
+      <Media key={source?.id} source={source} render={render} preview={step === 1 && preview ? {
+        key: preview.key, keys: platforms.map(p => p.key), name: account(preview.channel), title: preview.fields.title.trim(), text: preview.text,
+        onChange: key => {
+          setShown(key);
+          // While one platform's text is open, the editor follows the preview.
+          if (active) setTab(key);
+        },
+      } : undefined} />
       <div className="mx-auto flex min-w-0 w-full max-w-[744px] flex-col px-5 sm:px-8 lg:min-h-[calc(100dvh-76px)]">
         <div className={cn('flex flex-1 flex-col gap-[22px] py-6 lg:pt-[46px]', done && 'gap-8 lg:pt-[110px]')}>
           {done && <span className="grid size-[54px] place-items-center rounded-full bg-success/10 text-success"><Check size={30} /></span>}
@@ -229,7 +254,22 @@ function Form({ brands, destinations, products, renders, preselect, initialDate,
               </RadioGroup>
               {mode === 'now' ? <p className={hint}>Posts go out as soon as Postiz processes them.</p> : <>
                 {mode === 'draft' && <p className={hint}>Planned time is optional. Drafts won’t publish until you approve them.</p>}
-                <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-[1fr_0.8fr_1.2fr]">
+                {mode === 'schedule' && free.length > 0 && <div>
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <h2 id="open-slots" className="font-[570]">Next open slots</h2><span className={hint}>New York time</span>
+                  </div>
+                  <RadioGroup aria-labelledby="open-slots" className="grid-cols-2 gap-2.5 sm:grid-cols-4" disabled={locked}
+                    value={picked ?? 'custom'} onValueChange={next => { setSlot(next === 'custom' ? null : String(next)); setTimingError(''); }}>
+                    {[...free, 'custom'].map(at => <RadioGroupPill key={at} value={at}
+                      className="min-h-16 flex-col items-start justify-center gap-0.5 rounded-[10px] border bg-card px-3.5 data-checked:border-primary data-checked:bg-tint dark:data-checked:bg-tint data-checked:shadow-none data-checked:ring-primary">
+                      {at === 'custom' ? <span className="flex items-center gap-1.5 self-center"><CalendarDays />Pick a time</span> : <>
+                        <span className="text-[13px] font-medium">{slotDay.format(new Date(at))}</span>
+                        <span className="text-base font-semibold text-foreground group-data-checked/pill:text-primary">{slotTime.format(new Date(at))}</span>
+                      </>}
+                    </RadioGroupPill>)}
+                  </RadioGroup>
+                </div>}
+                {!picked && <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-[1fr_0.8fr_1.2fr]">
                   <Field className="min-w-0"><FieldLabel htmlFor="post-date">Date</FieldLabel><Input id="post-date" type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
                   <Field className="min-w-0"><FieldLabel htmlFor="post-time">Time</FieldLabel><Input id="post-time" type="time" value={time} onChange={e => setTime(e.target.value)} /></Field>
                   <Field className="col-span-2 min-w-0 sm:col-span-1"><FieldLabel htmlFor="post-zone">Time zone</FieldLabel>
@@ -237,7 +277,7 @@ function Form({ brands, destinations, products, renders, preselect, initialDate,
                       <NativeSelectOption value="local">{zone.replaceAll('_', ' ')}</NativeSelectOption>{zone !== 'UTC' && <NativeSelectOption value="utc">UTC</NativeSelectOption>}
                     </NativeSelect>
                   </Field>
-                </div>
+                </div>}
               </>}
             </fieldset>
             <div className="flex items-center justify-between gap-2 border-t pt-5">
@@ -249,7 +289,7 @@ function Form({ brands, destinations, products, renders, preselect, initialDate,
             <p role="status" className="-mt-6 text-base text-muted-foreground">{result.message}</p>
             <div className="flex flex-wrap items-center justify-between gap-3 border-y py-5">
               <div className="min-w-0"><h2 className="truncate text-lg font-semibold">{title}</h2><p className={hint}>{brand?.name ?? 'No brand'}</p></div>
-              {scheduled && <time className="font-medium" dateTime={scheduled.toISOString()}>{scheduled.toLocaleString('en-US', { timeZone: utc ? 'UTC' : zone, dateStyle: 'medium', timeStyle: 'short' })} · {utc ? 'UTC' : zone}</time>}
+              {scheduled && <time className="font-medium" dateTime={scheduled.toISOString()}>{scheduled.toLocaleString('en-US', { timeZone: picked ? ZONE : utc ? 'UTC' : zone, dateStyle: 'medium', timeStyle: 'short' })} · {picked ? 'New York time' : utc ? 'UTC' : zone}</time>}
             </div>
           </>}
           {step === 2 && <ul className="-mt-5 divide-y">
@@ -320,7 +360,7 @@ function Editor({ fields, active, platforms, customized, onChange, reset }: {
       <InputGroup>
         <InputGroupTextarea id="caption" rows={4} placeholder="Write a caption…" value={fields.body} onChange={e => onChange({ body: e.target.value })} />
         <InputGroupAddon align="block-end" className="border-t">
-          <InputGroupInput aria-label="Hashtags" className="h-7 px-0" placeholder="Add hashtags" value={fields.hashtags} onChange={e => onChange({ hashtags: e.target.value })} />
+          <Hashtags key={key ?? SHARED} value={fields.hashtags} onChange={hashtags => onChange({ hashtags })} />
           {count && <InputGroupText className={cn('font-normal tabular-nums', count.text.length > limit(count.key) && 'text-destructive')}>{count.text.length.toLocaleString()} / {limit(count.key).toLocaleString()}</InputGroupText>}
         </InputGroupAddon>
       </InputGroup>

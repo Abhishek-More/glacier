@@ -39,7 +39,7 @@ const href = (query: Query, change: Partial<Query>) => {
   const params = new URLSearchParams(Object.entries({ ...query, ...change }).filter((e): e is [string, string] => !!e[1] && !(e[0] === 'view' && e[1] === 'inbox')));
   return params.size ? `/comments?${params}` : '/comments';
 };
-const row = 'flex min-w-0 border-b border-l-[3px] border-l-transparent pr-5 pl-[17px] hover:bg-muted/60 @3xl/main:aria-current:border-l-primary @3xl/main:aria-current:bg-[#EAF0FF]';
+const row = 'flex min-w-0 border-b border-l-[3px] border-l-transparent pr-5 pl-[17px] hover:bg-muted/60 @3xl/main:aria-current:border-l-primary @3xl/main:aria-current:bg-tint';
 const link = 'inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline';
 
 async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchParams'>) {
@@ -65,7 +65,7 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
       <nav aria-label="Comments" className="flex rounded-lg bg-muted p-[3px]">
         {Object.entries(VIEWS).map(([key, label]) => <Link key={key} href={href({ view: key as Query['view'] }, { brand: query.brand })}
           aria-current={query.view === key ? 'page' : undefined}
-          className="rounded-md px-2 py-1.5 font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-primary aria-[current=page]:shadow-sm @3xl/main:px-4">{label}</Link>)}
+          className="rounded-md px-2 py-1.5 font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background dark:aria-[current=page]:bg-input aria-[current=page]:text-primary aria-[current=page]:shadow-sm @3xl/main:px-4">{label}</Link>)}
       </nav>
       <div className="relative ml-auto min-w-0 max-w-44 [&_select]:h-9 [&_select]:truncate [&_select]:pl-8 [&>div]:max-w-full">
         <Layers size={16} className="pointer-events-none absolute top-2.5 left-2.5" />
@@ -126,7 +126,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
           </PopoverTrigger>
           <PopoverContent align="end" className="max-h-(--available-height) gap-1 overflow-y-auto">
             {Object.entries(LABELS).map(([key, label]) => <Link key={key} href={filter({ state: key })} aria-current={!state && queue === key ? 'true' : undefined}
-              className="flex h-10 items-center gap-2 rounded-md px-2 font-medium hover:bg-muted aria-current:bg-[#EAF0FF] aria-current:text-primary">
+              className="flex h-10 items-center gap-2 rounded-md px-2 font-medium hover:bg-muted aria-current:bg-tint aria-current:text-primary">
               {label}{key !== 'all' && <span className={cn('text-[13px] tabular-nums', key === 'issues' && count(QUEUES.issues) && 'text-destructive')}>{compact(count(QUEUES[key as keyof typeof QUEUES]))}</span>}
               {!state && queue === key && <Check className="ml-auto" size={16} />}
             </Link>)}
@@ -201,8 +201,8 @@ async function Detail({ comment: c }: { comment: Comment }) {
         {c.state !== 'review' && c.state !== 'unknown' && <Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status>}</p>
       <p className="w-fit max-w-[min(85%,28rem)] rounded-[18px] rounded-tl-sm bg-muted px-4 py-3 text-base leading-6 whitespace-pre-wrap @3xl/main:px-[18px] @3xl/main:py-[14px]">{c.external_id ? c.body || 'Waiting for comment text' : 'First comment on this post'}</p>
     </div>
-    {c.response && <div className="mb-5 flex flex-col items-end gap-2 text-[#224078]"><p className="font-medium">{c.state === 'shadow' ? 'Preview only · never sent' : c.state === 'review' ? 'Previous reply' : `Reply from ${c.brand}`}</p>
-      <p className="max-w-[min(88%,28rem)] rounded-[18px] rounded-br-sm bg-[#EAF0FF] px-4 py-3 text-base leading-6 whitespace-pre-wrap">{c.response}</p></div>}
+    {c.response && <div className="mb-5 flex flex-col items-end gap-2 text-[#224078] dark:text-primary"><p className="font-medium">{c.state === 'shadow' ? 'Preview only · never sent' : c.state === 'review' ? 'Previous reply' : `Reply from ${c.brand}`}</p>
+      <p className="max-w-[min(88%,28rem)] rounded-[18px] rounded-br-sm bg-tint px-4 py-3 text-base leading-6 whitespace-pre-wrap">{c.response}</p></div>}
     {c.error && c.state !== 'unknown' && <p className="mb-4 text-destructive">{c.error}</p>}
     {c.state === 'unknown' && <div className="space-y-3 pb-4">
       <div className="space-y-2 rounded-xl bg-warning/10 p-4 text-warning"><h3 className="flex items-center gap-2 text-base font-semibold"><CircleAlert size={18} />Delivery unconfirmed</h3>

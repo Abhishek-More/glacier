@@ -46,7 +46,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   await io();
   const now = today();
   const first = monthStart(now, -6), end = monthStart(now, 14);
-  const { day: asked, post } = await searchParams;
+  const { day: asked, post, view } = await searchParams;
   const date = z.iso.date().safeParse(asked).data;
   const day = date && date >= first && date < end ? date : null;
   const access = await studioAccess();
@@ -122,7 +122,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
       {open && <Reconcile ops={ops} deliveries={delivered} posts={recent?.data ?? []} claimed={new Set([...videos.keys(), ...deliveries.keys()])}
         names={new Map((connected?.data ?? []).map(c => [c.id, c.name]))} />}
       <Calendar day={day} first={first} end={end} now={Date.now()} items={items}
-        calendar={distant ? other?.data.map(item) ?? null : items} open={open} />
+        calendar={distant ? other?.data.map(item) ?? null : items} open={open} view={view === 'failed' ? 'ERROR' : 'calendar'} />
     </Shell>
   );
 }

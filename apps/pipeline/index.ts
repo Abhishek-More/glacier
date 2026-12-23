@@ -91,10 +91,13 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
   const heartbeat = () => cloud ? undefined : sql`
     insert into generator_health (singleton, last_seen) values (true, now())
     on conflict (singleton) do update set last_seen = excluded.last_seen`;
-  // UTC publish slots of every niche from today through `days` days ahead; works across midnight.
+  // publish_times are local to the niche. ponytail: read through to_jsonb because this checkout can run before migration 025
+  // reaches the database; use n.time_zone once it has.
+  const zone = sql`coalesce(to_jsonb(n)->>'time_zone', 'UTC')`;
+  // Publish slots of every niche from its local today through `days` days ahead; works across midnight and clock changes.
   const slots = (days: number) => sql`
     niches n cross join unnest(n.publish_times) as p(t) cross join generate_series(0, ${days}::int) as d(day)
-    cross join lateral (select (((now() at time zone 'utc')::date + d.day) + p.t) at time zone 'utc' as at) s`;
+    cross join lateral (select (((now() at time zone ${zone})::date + d.day) + p.t) at time zone ${zone} as at) s`;
 
   async function assertLock() {
     const [{ held }] = await lock<{ held: boolean }[]>`
@@ -126,7 +129,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
         n.id as niche_id, n.slug as niche_slug, n.voice, n.status as niche_status,
         n.cloud_pilot_start is not null as cloud, n.slug in ('beauty', 'pickleball') and
           (v.scheduled_at at time zone 'utc')::date between n.cloud_pilot_start and n.cloud_pilot_start + ${CLOUD_PILOT_DAYS - 1}::int as pilot_slot,
-        (v.scheduled_at at time zone 'utc')::time = any(n.publish_times) as in_schedule,
+        -- Compared as instants: a time skipped by a clock change still matches the slot it moved to.
+        v.scheduled_at in (select ((v.scheduled_at at time zone ${zone})::date + p.t) at time zone ${zone} from unnest(n.publish_times) p(t)) as in_schedule,
         v.scheduled_at > now() + ${LEAD}::int * interval '1 second' as ahead
       from videos v join tips t on t.id = v.tip_id join niches n on n.id = coalesce(v.pipeline_niche_id, t.niche_id)
       left join script_requests r on r.video_id = v.id

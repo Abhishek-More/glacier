@@ -1,9 +1,9 @@
 import { channelLinks, savedChannels } from '../../lib/channel-mapping';
 import { postVideos, read } from '../../lib/data';
-import { ago, platform, today } from '../../lib/format';
+import { ago, platform } from '../../lib/format';
 import { postResults, sampleSettled } from '../../lib/insights';
 import {
-  channelAnalytics, channels, COMMENTS, excerpt, find, LIKES, posts, settle, total, value, VIEWS,
+  channelAnalytics, channels, COMMENTS, excerpt, find, LIKES, postHistory, posts, settle, total, value, VIEWS,
   type Metric, type Post,
 } from '../../lib/postiz';
 import {
@@ -11,9 +11,10 @@ import {
   type FacebookDay, type VideoCounter, type YouTubeDay,
 } from '../../lib/native-analytics';
 import { combine, engagement, momentum, summarize, type Account, type Brand, type Report, type Values, type VideoRow } from './model';
+import { length, shift, span, type Range } from './range';
 
 const DAY = 86_400_000;
-const COLORS = ['#5853DD', '#E56194', '#08988D', '#D68216', '#287AC2', '#A552AD'];
+const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)'];
 const byViews = (a: Values, b: Values) => (b.views ?? -1) - (a.views ?? -1);
 // Postiz 2.30 reports page_daily_follows and Instagram follower_count as daily gains.
 // Never count lifetime followers, subscribers lost, or audience breakdowns as new follows.
@@ -43,7 +44,8 @@ function videoRow(post: Post, metrics: Metric[] | null | undefined, counter?: Vi
   };
 }
 
-export function periods(metrics: Metric[] | null, dates: string[], instagram: boolean) {
+/** `totals`: whether Instagram's period totals cover the same days as `dates`. They always end today. */
+export function periods(metrics: Metric[] | null, dates: string[], instagram: boolean, totals = true) {
   const days = dates.length / 2;
   const daily = dates.map(date => ({ date, ...empty() }));
   const index = new Map(daily.map(row => [row.date, row]));
@@ -53,7 +55,7 @@ export function periods(metrics: Metric[] | null, dates: string[], instagram: bo
     if (!metric || metric.aggregation === 'latest') continue;
     // Instagram returns period totals stamped with the end date, not a one-day spike.
     if (metric.notDaily || (instagram && key !== 'followers' && metric.data?.length === 1)) {
-      if (instagram) aggregates[key] = amount(metric);
+      if (instagram && totals) aggregates[key] = amount(metric);
       continue;
     }
     for (const point of metric.data ?? []) {
@@ -88,14 +90,17 @@ export function reportedPeriods(history: (YouTubeDay | FacebookDay)[], dates: st
   return { daily, current, prior };
 }
 
-export async function loadReport(): Promise<Report | null> {
-  const days = 30;
-  const day = today();
+/** A report for `range`, against the same number of days before it. `day` is today in UTC. */
+export async function loadReport(range: Range, day: string): Promise<Report | null> {
+  const days = length(range);
   const now = Date.now();
-  const since = Date.parse(day) - (days - 1) * DAY;
-  const dates = Array.from({ length: 2 * days }, (_, i) => new Date(since + (i - days) * DAY).toISOString().slice(0, 10));
-  const [connected, scheduled, saved] = await Promise.all([
-    settle(channels()), settle(posts(day)),
+  const since = Date.parse(range.from);
+  const until = Math.min(now, Date.parse(range.to) + DAY - 1);
+  const dates = Array.from({ length: 2 * days }, (_, i) => shift(range.from, i - days));
+  // posts() starts 30 days back.
+  const recent = shift(day, -30);
+  const [connected, scheduled, older, saved] = await Promise.all([
+    settle(channels()), settle(posts(day)), range.from < recent ? settle(postHistory(range.from, recent)) : [],
     settle(read(tx => tx<Route[]>`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name,
       ${savedChannels(tx)} as channels from niches n`)),
   ]);
@@ -104,12 +109,17 @@ export async function loadReport(): Promise<Report | null> {
   const ids = new Set(live.map(c => c.id));
   const links = channelLinks(live, saved ?? []);
   const names = new Map(saved?.map(b => [b.id, b.name]));
-  const published = (scheduled?.data ?? []).filter(p => p.state === 'PUBLISHED' && ids.has(p.integration.id)
-    && Date.parse(p.publishDate) >= since && Date.parse(p.publishDate) <= now)
+  // Keyed by id: a post at midnight on the boundary comes back from both reads.
+  const published = [...new Map([...scheduled?.data ?? [], ...older ?? []].map(p => [p.id, p])).values()].filter(p => p.state === 'PUBLISHED' && ids.has(p.integration.id)
+    && Date.parse(p.publishDate) >= since && Date.parse(p.publishDate) <= until)
     .sort((a, b) => Date.parse(b.publishDate) - Date.parse(a.publishDate));
+  // Instagram reports at most 30 days, always ending today.
+  const instagramTotals = range.to === day && days <= 30;
+  // Days of history that reach the start of the previous period. Postiz accepts up to 90.
+  const reach = Math.min(90, (Date.parse(day) - Date.parse(dates[0])) / DAY + 1);
   const [native, pages, counters, metrics, results, generated] = await Promise.all([
     youtubeHistory(live), facebookHistory(live), videoCounters(published),
-    Promise.all(live.map(c => youtube(c) || facebook(c) ? null : settle(channelAnalytics(c.id, platform(c.identifier).key === 'instagram' ? days : 60)))),
+    Promise.all(live.map(c => youtube(c) || facebook(c) ? null : settle(channelAnalytics(c.id, platform(c.identifier).key !== 'instagram' ? reach : instagramTotals ? days : 30)))),
     postResults([...published.slice(0, 10), ...sampleSettled(published, now)], now),
     published.length ? settle(postVideos(published.map(p => p.id))) : null,
   ]);
@@ -117,14 +127,13 @@ export async function loadReport(): Promise<Report | null> {
   const byChannel = Map.groupBy(videos, v => v.channelId);
   const pending = new Set(unreportedPosts(published, native, counters).map(p => p.id));
   const previousById = new Map<string, Values>();
-  const postBased = new Set<string>();
   const accounts = live.map((c, i): Account => {
     const { id, name, identifier, profile } = c;
     const network = platform(identifier);
     const rows = byChannel.get(id) ?? [];
     const history = native.get(id) ?? pages.get(id) ?? [];
     const { current, prior, daily } = youtube(c) || facebook(c)
-      ? reportedPeriods(history, dates) : periods(metrics[i], dates, network.key === 'instagram');
+      ? reportedPeriods(history, dates) : periods(metrics[i], dates, network.key === 'instagram', instagramTotals);
     const recent = rows.filter(v => pending.has(v.id));
     const pendingViews = total(recent.map(v => v.views));
     if (recent.length) {
@@ -137,7 +146,6 @@ export async function loadReport(): Promise<Report | null> {
       prior.engagement = null;
     }
     if (!youtube(c) && !facebook(c) && rows.length && current.views == null && rows.every(v => v.views != null)) {
-      postBased.add(network.name);
       for (const key of ['views', 'likes', 'comments'] as const) {
         if (rows.every(v => v[key] != null)) current[key] = total(rows.map(v => v[key]));
         prior[key] = null;
@@ -145,10 +153,11 @@ export async function loadReport(): Promise<Report | null> {
       prior.engagement = null;
     }
     current.engagement = engagement(current);
-    previousById.set(id, prior);
-    const stats = summarize([{ ...current, posts: scheduled ? rows.length : null }], prior);
+    const before = range.compare ? prior : empty();
+    previousById.set(id, before);
+    const stats = summarize([{ ...current, posts: scheduled && older ? rows.length : null }], before);
     const link = links.get(id);
-    const trend = history.slice(-14);
+    const trend = history.filter(row => row.date <= range.to).slice(-14);
     const complete = trend.length === 14 && Date.parse(trend[13].date) - Date.parse(trend[0].date) === 13 * DAY;
     const direction = youtube(c) || facebook(c) ? (complete && !recent.length ? momentum(trend) : null) : momentum(daily);
     return { id, name, identifier, profile: profile ?? '', brand: link ? names.get(link.brandId) ?? null : null,
@@ -176,22 +185,22 @@ export async function loadReport(): Promise<Report | null> {
       ...summarize(group, previousFor(group)),
     });
   }
-  const notes = [];
-  const latest = [...native.values()].map(rows => rows.at(-1)!.date).sort();
-  if (latest.length) {
-    const through = latest[0] === latest.at(-1) ? latest[0] : `${latest[0]} to ${latest.at(-1)} by channel`;
-    const extra = total(accounts.map(a => a.pendingViews));
-    notes.push(`YouTube daily data through ${through} (PT). ${extra == null
-      ? 'Recent days are pending.'
-      : `Totals include ${extra.toLocaleString('en-US')} views from newer posts, not yet in the chart.`}`);
+
+  // The default range always has these gaps while a channel is new, so only other ranges mention them.
+  const gaps: string[] = [];
+  if (range.key !== '30') {
+    for (const [name, group] of Map.groupBy(live.filter(c => youtube(c) || facebook(c)), c => platform(c.identifier).name)) {
+      const first = group.flatMap(c => (native.get(c.id) ?? pages.get(c.id) ?? [])[0]?.date ?? []).sort()[0];
+      if (first && first > range.from) gaps.push(`${name} views start ${span({ from: first, to: first })}.`);
+    }
+    const instagram = accounts.filter(a => platform(a.identifier).key === 'instagram');
+    if (instagram.some(a => a.daily.slice(days).some(d => d.views == null)) && !instagramTotals) {
+      gaps.push('Instagram only reports channel views for the last 30 days.');
+    }
+    if (!older) gaps.push('Older posts couldn’t be loaded from Postiz.');
   }
-  if (live.some(c => youtube(c) && !native.has(c.id))) notes.push('Waiting for YouTube Analytics on one or more channels.');
-  if (pages.size) notes.push('Facebook views include all Page media. See Posts for lifetime video views and comments.');
-  if (live.some(c => facebook(c) && !pages.has(c.id))) notes.push('Waiting for Facebook Page Insights on one or more channels.');
-  if (!scheduled) notes.push('Post history is unavailable.');
-  if (postBased.size) notes.push(`${[...postBased].join(', ')} views come from published posts and aren't in the daily chart.`);
-  if (accounts.some(a => a.views == null)) notes.push('Some channels have no view data.');
-  if (!saved) notes.push('Brand assignments are unavailable.');
-  return { days, accounts, brands: brands.sort(byViews), videos,
-    total: summarize(accounts, previous), previous, coverage: notes.join(' ') || null };
+  return {
+    range, days, gaps, period: range.to === day && range.key !== 'custom' && range.key !== 'month' ? `in the last ${days} days` : `from ${span(range)}`,
+    accounts, brands: brands.sort(byViews), videos, total: summarize(accounts, previous), previous,
+  };
 }
