@@ -105,7 +105,7 @@ export function CommentActions({ selected, open, back, label, advance, pager, ch
           {(state === 'review' || state === 'quarantined') && <Button type="submit" name="move" value="ignore" variant="ghost" className="px-1.5" disabled={pending}><Archive />Ignore</Button>}
           {pager}
         </div>
-        <div key={id} className="flex-1 overflow-y-auto px-5 @3xl/main:px-8">{children}</div>
+        <div key={id} className="flex-1 overflow-y-auto overscroll-y-none px-5 @3xl/main:px-8">{children}</div>
       </form>
       {toast}
       {state === 'review' && <Composer key={id} selected={selected} pending={pending} />}

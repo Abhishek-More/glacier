@@ -223,7 +223,7 @@ function ScriptOverview({ script }: { script: Script }) {
                 <X aria-hidden />
               </DialogClose>
             </div>
-            <div className="space-y-6 overflow-y-auto overscroll-contain p-4.5 [overflow-wrap:anywhere] sm:px-7 sm:py-6" tabIndex={0} role="region" aria-label="Script content">
+            <div className="space-y-6 overflow-y-auto overscroll-y-none p-4.5 [overflow-wrap:anywhere] sm:px-7 sm:py-6" tabIndex={0} role="region" aria-label="Script content">
               <div className="rounded-xl bg-tint/50 px-5 py-4">{hook}</div>
               <section>
                 <h3 className="font-semibold">Narration</h3>

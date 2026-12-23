@@ -130,6 +130,8 @@
 @layer base {
   * { @apply border-border outline-ring/50; }
   html { @apply font-sans; }
+  /* No bounce at the top or bottom. Vertical only, so swiping sideways still goes back. */
+  html, body { overscroll-behavior-y: none; }
   body {
     @apply bg-background text-foreground antialiased;
     font-size: 14px;

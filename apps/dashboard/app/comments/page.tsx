@@ -140,7 +140,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
           </PopoverContent>
         </Popover>
       </div>
-      <div key={filter({})} className="flex-1 overflow-y-auto">
+      <div key={filter({})} className="flex-1 overflow-y-auto overscroll-y-none">
         {shown.map(c => <Link key={c.id} id={`comment-${c.id}`} href={select(c.id)} scroll={false} aria-current={current === c ? 'true' : undefined}
           className={cn(row, 'min-h-[115px] flex-col gap-[3px] py-[15px] @3xl/main:min-h-[120px] @3xl/main:pt-[18px]')}>
           <span className="flex items-center gap-2.5 font-semibold"><PlatformIcon identifier={c.platform} size={20} /><span className="truncate">{c.brand}</span>
@@ -215,7 +215,7 @@ async function Accounts({ query, accounts, paused }: { query: Query; accounts: C
   const view = query.override === 'default' && current ? await bankFor({ brand: current.brand_id }) : editing;
   const videos = current && !query.override ? await replyVideos(current.brand_id) : [];
   return <>
-    <section className={cn('min-w-0 overflow-y-auto @3xl/main:border-r', open && '@max-3xl/main:hidden')}>
+    <section className={cn('min-w-0 overflow-y-auto overscroll-y-none @3xl/main:border-r', open && '@max-3xl/main:hidden')}>
       <div className="border-b px-5 pt-6 pb-4">
         <div className="flex items-center justify-between"><h2 className="text-[23px] font-semibold tracking-tight">Accounts</h2>
           <Jump label="Filter by mode" value={query.mode ?? ''} options={[
@@ -237,7 +237,7 @@ async function Accounts({ query, accounts, paused }: { query: Query; accounts: C
       </Link>)}
       {!shown.length && <Empty>{query.mode ? 'No accounts in this mode.' : 'No accounts registered yet.'}</Empty>}
     </section>
-    <section key={query.override ?? current?.channel_id} data-detail-open={open || undefined} className={cn('min-w-0 overflow-y-auto px-5 pb-6 wrap-anywhere @3xl/main:px-8', !open && '@max-3xl/main:hidden')}>
+    <section key={query.override ?? current?.channel_id} data-detail-open={open || undefined} className={cn('min-w-0 overflow-y-auto overscroll-y-none px-5 pb-6 wrap-anywhere @3xl/main:px-8', !open && '@max-3xl/main:hidden')}>
       <Link href={query.override && current ? select(current.channel_id) : back} className={cn('flex h-14 items-center gap-2 border-b font-medium', !query.override && '@3xl/main:hidden')}>
         <ArrowLeft size={18} />{query.override && current ? current.name : 'Accounts'}
       </Link>
