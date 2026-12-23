@@ -3,7 +3,7 @@
 import { Archive, ArrowLeft, ArrowRight, Check, Clock, Globe, Pause, Play, Reply, Send, Undo2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { LocalTime, Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
@@ -30,6 +30,21 @@ export function PauseComments({ paused }: { paused: boolean }) {
       {paused ? <Play /> : <Pause />}{paused ? 'Resume sending' : 'Pause sending'}
     </Button>
   </form>;
+}
+
+/** Loads the next page once the end of the scrolling list is near. Still a link, for keyboards and retries. */
+export function LoadMore({ href }: { href: string }) {
+  const router = useRouter();
+  const ref = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const link = ref.current!;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) router.replace(href, { scroll: false });
+    }, { root: link.parentElement, rootMargin: '600px' });
+    observer.observe(link);
+    return () => observer.disconnect();
+  }, [router, href]);
+  return <Link ref={ref} href={href} replace scroll={false} prefetch={false} className="flex h-14 items-center justify-center text-[13px] text-muted-foreground hover:text-foreground">Load more</Link>;
 }
 
 type Selection = { id: string; state: State; account: string; platform: string; channel: string; live: boolean; restore: string };
@@ -60,6 +75,12 @@ export function CommentActions({ selected, open, back, label, advance, pager, ch
     const timer = setTimeout(() => setNotice(null), 8000);
     return () => clearTimeout(timer);
   }, [notice, pending]);
+
+  // Stepping through comments can move past the visible part of the list.
+  const selectedId = open ? selected?.id : undefined;
+  useEffect(() => {
+    if (selectedId) document.getElementById(`comment-${selectedId}`)?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId]);
 
   const toast = notice && <form action={run} role={notice.error ? 'alert' : 'status'}
     className="z-10 mx-auto flex w-fit max-w-[94%] shrink-0 items-center gap-3 rounded-lg bg-foreground px-4 py-2 text-background shadow-lg">

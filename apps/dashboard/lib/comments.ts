@@ -78,13 +78,15 @@ export const accounts = () => read(tx => tx<Account[]>`
   from comment_settings s join channels ch on ch.id = s.channel_id join niches n on n.id = ch.niche_id
   order by 6, ch.platform`.then(rows => [...rows]));
 
-export const PAGE_SIZE = 6;
+export const PAGE_SIZE = 20;
 export const QUEUES = {
   review: ['review'], issues: ['unknown', 'failed', 'quarantined'], queued: ['ready', 'sending', 'pending'], all: STATES,
 } satisfies Record<string, readonly State[]>;
 type Filter = { states: readonly State[]; brand?: string; channel?: string; q?: string; page: number };
 
-/** Viewer comments only: a null external_id is the first comment we post ourselves. */
+/** Viewer comments only: a null external_id is the first comment we post ourselves.
+ *  Returns every page up to `page`, plus one more row so the last one knows what follows it. */
+// ponytail: each scroll reloads the rows above it too; switch to a cursor if inboxes reach thousands (rows are deleted after 30 days).
 export const inbox = (filter: Filter) => read(async tx => {
   const like = filter.q && `%${filter.q.replace(/[\\%_]/g, '\\$&')}%`;
   const scope = () => tx`from comments c join channels ch on ch.id = c.channel_id
@@ -106,7 +108,7 @@ export const inbox = (filter: Filter) => read(async tx => {
       c.state, c.response, c.manual, c.error, n.status = 'active' and s.mode = 'live'
         and s.replies_enabled and c.occurred_at > s.replies_since as eligible
     ${scope()} and c.state in ${tx([...filter.states])}
-    order by c.occurred_at desc, c.id desc limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}`;
+    order by c.occurred_at desc, c.id desc limit ${page * PAGE_SIZE + 1}`;
   return { rows, page, total, count };
 });
 

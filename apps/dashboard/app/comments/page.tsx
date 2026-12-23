@@ -18,7 +18,7 @@ import { channels, posts, settle } from '../../lib/postiz';
 import { isDemo } from '../../lib/session';
 import { studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
-import { AccountSettings, CommentActions, PauseComments } from './controls';
+import { AccountSettings, CommentActions, LoadMore, PauseComments } from './controls';
 import { BankEditor } from './bank-editor';
 
 export default function Page({ searchParams }: PageProps<'/comments'>) {
@@ -51,7 +51,7 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
   const query: Query = {
     view: raw.view === 'accounts' ? 'accounts' : 'inbox',
     brand: isId(raw.brand) ? raw.brand : undefined, channel: isId(raw.channel) ? raw.channel : undefined,
-    edit: raw.edit === 'default' || raw.edit === 'last' || isId(raw.edit) ? raw.edit : undefined,
+    edit: isId(raw.edit) ? raw.edit : undefined,
     override: raw.override === 'default' || isId(raw.override) ? raw.override : undefined,
     q: one('q')?.slice(0, 100), state: one('state'), page: one('page'), mode: one('mode'),
   };
@@ -86,11 +86,11 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
   </div>;
 }
 
-function Pager({ label, previous, next, children }: { label: string; previous?: string; next?: string; children: React.ReactNode }) {
-  return <nav aria-label={label} className="ml-auto flex items-center gap-1 text-[13px] tabular-nums">
+function Pager({ previous, next, children }: { previous?: string; next?: string; children: React.ReactNode }) {
+  return <nav aria-label="comment" className="ml-auto flex items-center gap-1 text-[13px] tabular-nums">
     <span className="mr-1 text-muted-foreground @3xl/main:mr-3">{children}</span>
     {([['Previous', previous, ChevronLeft], ['Next', next, ChevronRight]] as const).map(([action, url, Icon]) =>
-      <Button key={action} variant="ghost" size="icon" aria-label={`${action} ${label}`} disabled={!url} nativeButton={false}
+      <Button key={action} variant="ghost" size="icon" aria-label={`${action} comment`} disabled={!url} nativeButton={false}
         render={url ? <Link href={url} scroll={false} /> : <span />}><Icon /></Button>)}
   </nav>;
 }
@@ -99,17 +99,14 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
   const state = STATES.find(s => s === query.state && s !== 'review');
   const queue = query.state && Object.hasOwn(QUEUES, query.state) ? query.state as keyof typeof QUEUES : 'all';
   const { rows, count, total, page } = await inbox({ ...query, page: Math.floor(Number(query.page)) || 1, states: state ? [state] : QUEUES[queue] });
-  const index = query.edit === 'last' ? rows.length - 1 : Math.max(0, rows.findIndex(c => c.id === query.edit));
+  const shown = rows.slice(0, page * PAGE_SIZE);
+  const index = Math.max(0, rows.findIndex(c => c.id === query.edit));
   const current = rows[index];
   const open = !!current && !!query.edit;
-  const offset = (page - 1) * PAGE_SIZE;
-  const position = offset + index + 1;
   const filter = (change: Partial<Query>) => href(query, { page: undefined, edit: undefined, ...change });
   const select = (edit?: string, number = page) => href(query, { edit, page: String(number) });
-  const previous = position > 1 ? index ? select(rows[index - 1].id) : select('last', page - 1) : undefined;
-  const next = position < total ? rows[index + 1] ? select(rows[index + 1].id) : select('default', page + 1) : undefined;
-  // Removing a review pulls the first item of the following page onto this page.
-  const advance = queue === 'all' ? next ?? previous : next && !rows[index + 1] ? select('last') : next ?? previous;
+  const previous = index ? select(rows[index - 1].id) : undefined;
+  const next = rows[index + 1] && select(rows[index + 1].id, index + 1 < shown.length ? page : page + 1);
   return <>
     <section aria-label="Inbox" className={cn('flex min-w-0 flex-col @3xl/main:border-r', open && '@max-3xl/main:hidden')}>
       {current?.state !== 'review' && <Refresh active={false} />}
@@ -143,8 +140,8 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
           </PopoverContent>
         </Popover>
       </div>
-      <div key={select()} className="flex-1 overflow-y-auto">
-        {rows.map(c => <Link key={c.id} href={select(c.id)} scroll={false} aria-current={current === c ? 'true' : undefined}
+      <div key={filter({})} className="flex-1 overflow-y-auto">
+        {shown.map(c => <Link key={c.id} id={`comment-${c.id}`} href={select(c.id)} scroll={false} aria-current={current === c ? 'true' : undefined}
           className={cn(row, 'min-h-[115px] flex-col gap-[3px] py-[15px] @3xl/main:min-h-[120px] @3xl/main:pt-[18px]')}>
           <span className="flex items-center gap-2.5 font-semibold"><PlatformIcon identifier={c.platform} size={20} /><span className="truncate">{c.brand}</span>
             <span className="ml-auto shrink-0 text-[13px] font-normal text-muted-foreground">{ago(c.occurred_at).replace(/ ago$/, '')}</span></span>
@@ -152,19 +149,15 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
           <span className="line-clamp-2 leading-[19px] wrap-anywhere text-muted-foreground">{c.body || 'Waiting for comment text'}</span>
           {queue !== 'review' && <span><Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status></span>}
         </Link>)}
+        {rows.length > shown.length && <LoadMore href={select(query.edit, page + 1)} />}
         {!current && <Empty>No comments in this view.</Empty>}
       </div>
-      {!!total && <div className="flex h-13 shrink-0 items-center border-t px-5 [&_nav]:w-full [&_nav>span:first-child]:mr-auto">
-        <Pager label="page" previous={page > 1 ? select(undefined, page - 1) : undefined} next={offset + rows.length < total ? select(undefined, page + 1) : undefined}>
-          {offset + 1}–{offset + rows.length} of {total}
-        </Pager>
-      </div>}
     </section>
     <CommentActions open={open} selected={current && {
       id: current.id, state: current.state, platform: current.platform, channel: current.channel_id, live: !!current.eligible && !paused,
       account: accounts.find(a => a.channel_id === current.channel_id)?.name ?? current.brand, restore: select(current.id),
-    }} back={select()} label={state ? STATUS[state][0] : LABELS[queue]} advance={advance ?? select()}
-      pager={<Pager label="comment" previous={previous} next={next}>{position} of {total}</Pager>}>
+    }} back={select()} label={state ? STATUS[state][0] : LABELS[queue]} advance={next ?? previous ?? select()}
+      pager={<Pager previous={previous} next={next}>{index + 1} of {total}</Pager>}>
       {current && <Detail comment={current} />}
     </CommentActions>
   </>;
