@@ -1,4 +1,4 @@
-import { Activity, CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Server, Wallet, Workflow } from 'lucide-react';
+import { Activity, CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Settings, Wallet, Workflow } from 'lucide-react';
 
 export const NAV = {
   Workspace: [
@@ -17,7 +17,7 @@ export const NAV = {
     { href: '/costs', label: 'Costs', icon: Wallet },
   ],
 } as const;
-export const SECONDARY = [{ href: '/system', label: 'System health', icon: Server }] as const;
+export const SECONDARY = [{ href: '/settings', label: 'Settings', icon: Settings }] as const;
 export const SECTIONS = [...Object.values(NAV).flat(), ...SECONDARY];
 export type Section = (typeof SECTIONS)[number]['href'];
 

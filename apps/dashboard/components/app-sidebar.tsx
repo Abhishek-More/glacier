@@ -13,7 +13,6 @@ import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar,
 } from './ui/sidebar';
 import { Logo, NAV, SECONDARY } from './nav';
-import { ThemeToggle } from './theme';
 
 /** dashboard-01 inset sidebar; the active item follows the URL so it survives client navigation. */
 export function AppSidebar() {
@@ -82,7 +81,7 @@ export function SidebarNav({ path }: { path?: string }) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter><ThemeToggle /><NavUser /></SidebarFooter>
+      <SidebarFooter><NavUser /></SidebarFooter>
     </Sidebar>
   );
 }

@@ -63,7 +63,7 @@ export function Empty({ children }: { children: React.ReactNode }) {
 }
 
 export function Unavailable() {
-  return <Empty>Postiz can't be reached right now. See <Link href="/system" className="text-primary">System health</Link>.</Empty>;
+  return <Empty>Postiz can't be reached right now. See <Link href="/settings?view=health" className="text-primary">System health</Link>.</Empty>;
 }
 
 export const isStalled = (v: Video) => v.status === 'generating' && Date.now() - v.updated_at.getTime() > (v.stage === 'Queued' ? 20 : 10) * 60_000;

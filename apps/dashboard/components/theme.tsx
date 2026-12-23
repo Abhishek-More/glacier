@@ -38,12 +38,10 @@ export function ThemeSync() {
 
 export function ThemeToggle() {
   const theme = useSyncExternalStore(subscribe, saved, () => 'system');
-  return <RadioGroup variant="pills" aria-label="Theme" value={theme} onValueChange={next => {
+  return <RadioGroup variant="pills" aria-label="Theme" className="sm:w-80" value={theme} onValueChange={next => {
     localStorage.setItem('theme', String(next));
     dispatchEvent(new Event(CHANGED));
   }}>
-    {OPTIONS.map(([value, label, Icon]) => <RadioGroupPill key={value} value={value} aria-label={label} title={label} className="min-h-7 px-2">
-      <Icon aria-hidden />
-    </RadioGroupPill>)}
+    {OPTIONS.map(([value, label, Icon]) => <RadioGroupPill key={value} value={value}><Icon aria-hidden />{label}</RadioGroupPill>)}
   </RadioGroup>;
 }

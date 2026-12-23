@@ -9,6 +9,9 @@ export default {
   partialPrefetching: true,
   devIndicators: false,
   poweredByHeader: false,
+  async redirects() {
+    return [{ source: '/system', destination: '/settings', permanent: false }]; // Linked from alert emails already sent.
+  },
   async headers() {
     return [{ source: '/:path*', headers: [
       { key: 'X-Frame-Options', value: 'DENY' },

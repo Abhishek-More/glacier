@@ -24,6 +24,6 @@ export async function changeAlerts(_: Result, form: FormData): Promise<Result> {
     console.error(error);
     return { ok: false, text: 'Could not save. Check the dashboard database permissions and migrations.' };
   }
-  revalidatePath('/system');
+  revalidatePath('/settings');
   return { ok: true, text: test ? 'Saved. The test email goes out with the next check, within 30 minutes.' : 'Alerts saved.' };
 }

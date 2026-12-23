@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Shell } from '../../components/shell';
+import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
 import { accounts, commentControl } from '../../lib/comments';
 import { costs } from '../../lib/costs';
@@ -36,27 +37,39 @@ const names = new Intl.ListFormat('en-GB');
 const latest = (dates: (Date | null | undefined)[]) => Math.max(0, ...dates.map(d => d ? +d : 0)) || null;
 const NO_DATABASE = "Unknown while the database can't be reached";
 
-export default function Page({ searchParams }: PageProps<'/system'>) {
-  return <Suspense fallback={<Shell section="/system">Loading…</Shell>}><System searchParams={searchParams} /></Suspense>;
+export default function Page({ searchParams }: PageProps<'/settings'>) {
+  return <Suspense fallback={<Shell section="/settings">Loading…</Shell>}><Settings searchParams={searchParams} /></Suspense>;
 }
 
-function Views({ view }: { view: 'services' | 'alerts' }) {
-  return <nav aria-label="System health" className="-mt-2 flex gap-6 border-b">
-    {([['services', 'Services', '/system'], ['alerts', 'Alerts', '/system?view=alerts']] as const).map(([key, label, href]) =>
+function Views({ view }: { view: 'general' | 'health' }) {
+  return <nav aria-label="Settings" className="-mt-2 flex gap-6 border-b">
+    {([['general', 'General', '/settings'], ['health', 'System health', '/settings?view=health']] as const).map(([key, label, href]) =>
       <Link key={key} href={href} aria-current={view === key ? 'page' : undefined}
         className="-mb-px border-b-2 border-transparent py-2.5 font-medium text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-primary">{label}</Link>)}
   </nav>;
 }
 
-async function System({ searchParams }: Pick<PageProps<'/system'>, 'searchParams'>) {
+async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchParams'>) {
   await io();
-  if ((await searchParams).view === 'alerts') {
-    const [settings, demo] = await Promise.all([
-      settle(read(tx => tx<AlertSettings[]>`select * from alert_settings`.then(rows => rows[0] ?? null))), isDemo(),
-    ]);
-    // Signed-out visitors never see the real address.
-    return <Shell section="/system"><Views view="alerts" /><Alerts settings={settings} email={demo ? '' : ADMIN} /></Shell>;
-  }
+  if ((await searchParams).view === 'health') return <Health />;
+  const [alerts, demo] = await Promise.all([
+    settle(read(tx => tx<AlertSettings[]>`select * from alert_settings`.then(rows => rows[0] ?? null))), isDemo(),
+  ]);
+  return <Shell section="/settings">
+    <Views view="general" />
+    <section className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-2xl border bg-card px-5 py-4 @xl/main:px-6">
+      <div>
+        <h2 className="text-lg font-semibold tracking-tight">Appearance</h2>
+        <p className="text-muted-foreground">Saved in this browser.</p>
+      </div>
+      <ThemeToggle />
+    </section>
+    {/* Signed-out visitors never see the real address. */}
+    <Alerts settings={alerts} email={demo ? '' : ADMIN} />
+  </Shell>;
+}
+
+async function Health() {
   const [db, connected, feed, replies, control, synced, bills, access] = await Promise.all([
     settle(health()), settle(channels()), settle(posts(today())), settle(accounts()), settle(commentControl()),
     settle(nativeSyncs()), settle(costs()), studioAccess(),
@@ -71,9 +84,9 @@ async function System({ searchParams }: Pick<PageProps<'/system'>, 'searchParams
     ['Database', Database, null, db ? working(`Answered in ${db.latency} ms`, Date.now())
       : { now: 'Queries are failing', status: 'Unreachable', tone: 'danger' }],
   ];
-  return <Shell section="/system" header={<Checked at={Date.now()} />}>
+  return <Shell section="/settings" header={<Checked at={Date.now()} />}>
     <Refresh active={false} />
-    <Views view="services" />
+    <Views view="health" />
     <div>
       <div aria-hidden className={cn(GRID, 'hidden border-b pb-2.5 font-medium text-muted-foreground')}>
         <span>Service</span><span>Right now</span><span>Last update</span><span>Status</span>

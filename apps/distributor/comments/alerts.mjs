@@ -19,7 +19,7 @@ function render({ subject, items, action, url }) {
       <h1 style="font-size:20px;margin:0 0 16px">${escape(subject)}</h1>
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0">${rows}</table>
       <p style="margin:20px 0"><a href="${escape(url)}" style="display:inline-block;background:#2455e6;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:8px">${escape(action)}</a></p>
-      <p style="color:#606772;font-size:13px">You can change these emails in Glacier under System health.</p></div>`,
+      <p style="color:#606772;font-size:13px">You can change these emails in Glacier under Settings.</p></div>`,
     text: [subject, ...items.map(i => `${i.title}\n${i.detail}`), `${action}: ${url}`].join('\n\n'),
   };
 }
@@ -63,7 +63,7 @@ export async function alerts(sql, { now = new Date(), deliver = send } = {}) {
     async test() {
       if (!settings.test_requested_at) return;
       await deliver(settings.email, {
-        subject: 'Glacier alerts are working', action: 'Open Glacier', url: link('/system?view=alerts'),
+        subject: 'Glacier alerts are working', action: 'Open Glacier', url: link('/settings'),
         items: [{ title: 'This is a test', detail: 'You’ll hear from Glacier here when something needs you.' }],
       }, `test:${+settings.test_requested_at}`);
       await sql`update alert_settings set test_requested_at = null where test_requested_at = ${settings.test_requested_at}`;
