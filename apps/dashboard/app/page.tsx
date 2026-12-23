@@ -102,11 +102,11 @@ async function Overview({ searchParams }: Pick<PageProps<'/'>, 'searchParams'>) 
       <aside className="flex min-w-0 flex-col gap-5">
         <section>
           <div className="flex h-14 items-center justify-between">
-            <h3 className="text-[19px] font-semibold tracking-tight">Active pipelines</h3>
-            <Link className={action} href="/pipelines">All runs <ArrowRight size={16} /></Link>
+            <h3 className="text-[19px] font-semibold tracking-tight">Videos in progress</h3>
+            <Link className={action} href="/videos">All videos <ArrowRight size={16} /></Link>
           </div>
           {db.active.length ? db.active.map(v => <ActiveRun key={v.id} video={v} />)
-            : <p className="border-t py-4 text-muted-foreground">No active runs. {db.lastSeen && `Last heartbeat ${ago(db.lastSeen)}.`}</p>}
+            : <p className="border-t py-4 text-muted-foreground">Nothing in progress. {db.lastSeen && `Last heartbeat ${ago(db.lastSeen)}.`}</p>}
         </section>
         <Suspense fallback={<Empty>Loading performance…</Empty>}>
           <Performance day={utc} now={now} accounts={connected} posts={scheduled} matches={matches} />

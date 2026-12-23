@@ -1,8 +1,9 @@
-import { Eye, Heart, MessageCircle, Search } from 'lucide-react';
+import { Eye, Heart, MessageCircle, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { Empty, VideoStatus } from '../../components/bits';
 import { Jump, Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
+import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { library, UUID, type Video } from '../../lib/data';
@@ -12,7 +13,9 @@ import { videoCounters } from '../../lib/native-analytics';
 import { COMMENTS, find, LIKES, recentReleases, value, VIEWS } from '../../lib/postiz';
 
 export default function Page({ searchParams }: PageProps<'/videos'>) {
-  return <Shell title="Video library" section="/videos"><Library searchParams={searchParams} /></Shell>;
+  return <Shell title="Video library" section="/videos" header={
+    <Button nativeButton={false} render={<Link href="/videos/new" />}><Plus aria-hidden />New video</Button>
+  }><Library searchParams={searchParams} /></Shell>;
 }
 
 const LIMIT = 120;

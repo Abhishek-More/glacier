@@ -78,9 +78,6 @@ export const overview = (requested: string | undefined) => read(async tx => {
   return { brands, brand, active, lastSeen: beat?.last_seen ?? null };
 });
 
-export const recentVideos = (limit: number, released: string[]) =>
-  read(tx => tx<Video[]>`${videos(tx, videoDisplayStatus(tx, released))} order by v.created_at desc limit ${limit}`.then(rows => [...rows]));
-
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type LibraryFilter = { q?: string; status?: Video['status']; brand?: string; days?: number; oldest?: boolean };

@@ -7,12 +7,12 @@ import { studioAccess, studioData } from '../../../lib/studio';
 import { Drafts, RequestForm } from './studio';
 
 export default function Page() {
-  return <Shell title="New pipeline" section="/pipelines"><Studio /></Shell>;
+  return <Shell title="New video" section="/videos"><Studio /></Shell>;
 }
 
 const back = (
-  <Link href="/pipelines" className="-mt-3 flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-primary">
-    <ArrowLeft size={15} aria-hidden /> Pipelines
+  <Link href="/videos" className="-mt-3 flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-primary">
+    <ArrowLeft size={15} aria-hidden /> All videos
   </Link>
 );
 

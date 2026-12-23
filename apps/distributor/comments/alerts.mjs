@@ -135,7 +135,7 @@ export async function alerts(sql, { now = new Date(), deliver = send } = {}) {
         from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id where v.status = 'failed' and v.updated_at > ${since}`;
       await alert(failed.map(v => ({ key: `video:${v.id}:${+v.updated_at}`, id: v.id, title: v.title, detail: `${v.brand}. ${plain(v.error ?? '') || 'No reason was recorded.'}` })), {
         subject: items => items.length === 1 ? 'A video failed to finish' : `${items.length} videos failed to finish`,
-        action: 'Open the video', path: items => items.length === 1 ? `/videos/${items[0].id}` : '/pipelines',
+        action: 'Open the video', path: items => items.length === 1 ? `/videos/${items[0].id}` : '/videos?status=failed',
       });
     },
     async comments() {

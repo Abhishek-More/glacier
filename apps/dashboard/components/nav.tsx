@@ -1,9 +1,8 @@
-import { Activity, CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Settings, Wallet, Workflow } from 'lucide-react';
+import { CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Settings, Wallet, Workflow } from 'lucide-react';
 
 export const NAV = {
   Workspace: [
     { href: '/', label: 'Overview', icon: LayoutGrid },
-    { href: '/pipelines', label: 'Pipelines', icon: Activity },
     { href: '/videos', label: 'Videos', icon: Clapperboard },
   ],
   Social: [

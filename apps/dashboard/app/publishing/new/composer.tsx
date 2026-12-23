@@ -16,7 +16,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
 import { platform, ZONE } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
-import { lockStudio } from '../../pipelines/new/actions';
+import { lockStudio } from '../../videos/new/actions';
 import { publish, type Result } from './actions';
 import { account, ChannelPicker } from './channel-picker';
 import { Hashtags, splitTags, tagList } from './hashtags';

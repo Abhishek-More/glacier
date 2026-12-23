@@ -4,7 +4,7 @@ import { platform } from '../lib/format';
 import { cn } from '../lib/utils';
 import { Avatar } from './client';
 import { Badge } from './ui/badge';
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './ui/card';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Progress } from './ui/progress';
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
@@ -42,22 +42,6 @@ export function Panel({ title, action, children, className }: {
   );
 }
 
-export function Kpis({ items }: { items: { label: string; value: string; note?: string; tone?: Tone }[] }) {
-  return (
-    <div className="grid grid-cols-1 gap-4 *:data-[slot=card]:bg-linear-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs @xl/main:grid-cols-2 @5xl/main:grid-cols-4">
-      {items.map(item => (
-        <Card key={item.label} className="@container/card">
-          <CardHeader>
-            <CardDescription>{item.label}</CardDescription>
-            <CardTitle className={cn('text-2xl font-semibold tabular-nums @[250px]/card:text-3xl', item.tone && TONES[item.tone].split(' ')[1])}>{item.value}</CardTitle>
-          </CardHeader>
-          {item.note && <CardFooter className="text-sm text-muted-foreground"><span className="line-clamp-1">{item.note}</span></CardFooter>}
-        </Card>
-      ))}
-    </div>
-  );
-}
-
 export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="px-5 py-10 text-center text-muted-foreground">{children}</p>;
 }
@@ -66,7 +50,7 @@ export function Unavailable() {
   return <Empty>Postiz can't be reached right now. See <Link href="/settings?view=health" className="text-primary">System health</Link>.</Empty>;
 }
 
-export const isStalled = (v: Video) => v.status === 'generating' && Date.now() - v.updated_at.getTime() > (v.stage === 'Queued' ? 20 : 10) * 60_000;
+const isStalled = (v: Video) => v.status === 'generating' && Date.now() - v.updated_at.getTime() > (v.stage === 'Queued' ? 20 : 10) * 60_000;
 
 export function videoStatus(video: Video): [string, Tone] {
   if (isStalled(video)) return ['Stalled', 'warning'];

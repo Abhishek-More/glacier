@@ -75,7 +75,7 @@ async function Health() {
     settle(nativeSyncs()), settle(costs()), studioAccess(),
   ]);
   const services: [string, LucideIcon, string | null, Check][] = [
-    ['Generator', Clapperboard, '/pipelines', generator(db)],
+    ['Generator', Clapperboard, '/videos', generator(db)],
     ['Postiz', CalendarDays, '/publishing', postiz(connected, feed)],
     ['Channels', RadioTower, '/channels', social(connected, access === 'open')],
     ['Comments', MessageSquare, '/comments', comments(replies, control)],

@@ -10,7 +10,11 @@ export default {
   devIndicators: false,
   poweredByHeader: false,
   async redirects() {
-    return [{ source: '/system', destination: '/settings', permanent: false }]; // Linked from alert emails already sent.
+    // Pages that moved. Old alert emails and bookmarks still point to them.
+    return [
+      { source: '/system', destination: '/settings', permanent: false },
+      { source: '/pipelines/:path*', destination: '/videos/:path*', permanent: false },
+    ];
   },
   async headers() {
     return [{ source: '/:path*', headers: [

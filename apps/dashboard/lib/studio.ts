@@ -15,7 +15,7 @@ export type Draft = {
   video_id: string | null; video_status: string | null; video_stage: string | null; video_error: string | null; eligible: boolean;
 };
 
-export const STUDIO = '/pipelines/new';
+export const STUDIO = '/videos/new';
 const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = process.env;
 const OAUTH = 'glacier-oauth';
 // Display only (sidebar footer), readable by the browser; access is decided by SESSION alone.
