@@ -47,7 +47,7 @@ export function LoadMore({ href }: { href: string }) {
   return <Link ref={ref} href={href} replace scroll={false} prefetch={false} className="flex h-14 items-center justify-center text-[13px] text-muted-foreground hover:text-foreground">Load more</Link>;
 }
 
-type Selection = { id: string; state: State; account: string; platform: string; channel: string; live: boolean; restore: string };
+type Selection = { id: string; state: State; draft: string; account: string; platform: string; channel: string; live: boolean; restore: string };
 type Notice = { text: string; error?: boolean; undo?: { id: string; version: string; restore: string } };
 
 export function CommentActions({ selected, open, back, label, advance, pager, children }: {
@@ -124,10 +124,12 @@ export function CommentActions({ selected, open, back, label, advance, pager, ch
   </>;
 }
 
-function Composer({ selected: { account, platform, channel, live }, pending }: { selected: Selection; pending: boolean }) {
-  const [text, setText] = useState('');
+function Composer({ selected: { draft, account, platform, channel, live }, pending }: { selected: Selection; pending: boolean }) {
+  // Until the operator types, the box follows the saved draft: a suggestion can arrive while it is open.
+  const [typed, setTyped] = useState<string | null>(null);
+  const text = typed ?? draft;
   return <div className="shrink-0 space-y-3 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] @3xl/main:px-8 @3xl/main:pb-6">
-    {!text && <Refresh active={false} />}
+    {!typed && <Refresh active={false} />}
     {!live && <p className="text-muted-foreground">Replies need a live account, an active brand and sending turned on. <Link className="text-primary" href={`/comments?view=accounts&edit=${channel}`}>Check account</Link></p>}
     <div className="flex items-center gap-2.5 text-muted-foreground">
       <Reply size={18} /><span className="shrink-0">Reply as</span>
@@ -135,11 +137,11 @@ function Composer({ selected: { account, platform, channel, live }, pending }: {
       <span className="ml-auto flex items-center gap-1.5 text-[13px]"><Globe size={15} />Public</span>
     </div>
     <div className="rounded-[20px] border border-input p-2.5 shadow-xs focus-within:border-primary/60 focus-within:ring-3 focus-within:ring-primary/10">
-      <textarea form="moderate" name="text" value={text} onChange={e => setText(e.target.value)} maxLength={500}
+      <textarea form="moderate" name="text" value={text} onChange={e => setTyped(e.target.value)} maxLength={500}
         aria-label="Reply" placeholder="Write a public reply…" rows={3} disabled={!live || pending}
         className="block max-h-[24dvh] w-full resize-none px-1 pt-1 text-base leading-6 outline-none placeholder:text-muted-foreground @3xl/main:field-sizing-content @3xl/main:min-h-12 @3xl/main:px-2" />
       <div className="mt-2 flex items-center justify-between pl-2">
-        <span className="text-[13px] text-muted-foreground tabular-nums">{text.length} / 500</span>
+        <span className="text-[13px] text-muted-foreground tabular-nums">{typed === null && draft && 'Draft · '}{text.length} / 500</span>
         <Button form="moderate" type="submit" name="move" value="reply" className="h-10 rounded-full px-4" disabled={!live || !text.trim() || pending}><Send />Queue &amp; next</Button>
       </div>
     </div>

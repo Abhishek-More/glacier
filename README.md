@@ -69,7 +69,7 @@ See what's going out today on every channel. Compose a post by hand, reschedule 
 
 ### 05 · Answers comments
 
-Glacier can post the first comment and reply to viewers. Replies are prepared from each video's script ahead of time, so a viewer's words never steer what it writes. Anything it can't match waits for you, and suspicious comments are held back.
+Glacier can post the first comment and reply to viewers. Automatic replies are prepared from each video's script ahead of time, so a viewer's words never steer what gets posted on its own. Anything it can't match waits for you with a suggested reply to edit or send, and suspicious comments are held back.
 
 ![The comments inbox, with a viewer's question open and a reply box](docs/comments.webp)
 

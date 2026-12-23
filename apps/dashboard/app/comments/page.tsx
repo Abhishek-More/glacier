@@ -154,7 +154,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
       </div>
     </section>
     <CommentActions open={open} selected={current && {
-      id: current.id, state: current.state, platform: current.platform, channel: current.channel_id, live: !!current.eligible && !paused,
+      id: current.id, state: current.state, draft: current.response ?? '', platform: current.platform, channel: current.channel_id, live: !!current.eligible && !paused,
       account: accounts.find(a => a.channel_id === current.channel_id)?.name ?? current.brand, restore: select(current.id),
     }} back={select()} label={state ? STATUS[state][0] : LABELS[queue]} advance={next ?? previous ?? select()}
       pager={<Pager previous={previous} next={next}>{index + 1} of {total}</Pager>}>
@@ -194,7 +194,7 @@ async function Detail({ comment: c }: { comment: Comment }) {
         {c.state !== 'review' && c.state !== 'unknown' && <Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status>}</p>
       <p className="w-fit max-w-[min(85%,28rem)] rounded-[18px] rounded-tl-sm bg-muted px-4 py-3 text-base leading-6 whitespace-pre-wrap @3xl/main:px-[18px] @3xl/main:py-[14px]">{c.body || 'Waiting for comment text'}</p>
     </div>
-    {c.response && <div className="mb-5 flex flex-col items-end gap-2 text-[#224078] dark:text-primary"><p className="font-medium">{c.state === 'shadow' ? 'Preview only · never sent' : c.state === 'review' ? 'Previous reply' : `Reply from ${c.brand}`}</p>
+    {c.response && c.state !== 'review' && <div className="mb-5 flex flex-col items-end gap-2 text-[#224078] dark:text-primary"><p className="font-medium">{c.state === 'shadow' ? 'Preview only · never sent' : `Reply from ${c.brand}`}</p>
       <p className="max-w-[min(88%,28rem)] rounded-[18px] rounded-br-sm bg-tint px-4 py-3 text-base leading-6 whitespace-pre-wrap">{c.response}</p></div>}
     {c.error && c.state !== 'unknown' && <p className="mb-4 text-destructive">{c.error}</p>}
     {c.state === 'unknown' && <div className="space-y-3 pb-4">

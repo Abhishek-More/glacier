@@ -1,7 +1,7 @@
 import { renewYouTube } from '../google.mjs';
 import { integrations, publishedPosts } from '../postiz.mjs';
 import { provider } from './providers.mjs';
-import { draftBank } from './ai.mjs';
+import { draftBank, suggestReply } from './ai.mjs';
 import { dispatch } from './dispatch.mjs';
 
 const HOUR = 3_600_000;
@@ -100,6 +100,28 @@ async function generate(sql) {
   }
 }
 
+// Fills the inbox's reply box. Never sends: only a person moves a comment out of review.
+async function suggest(sql, declined) {
+  const waiting = await sql`select c.id, c.body, ch.platform, coalesce(nullif(n.brand_name, ''), n.name) as brand,
+      coalesce(v.narration, v.script) as script
+    from comments c join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
+    where c.state = 'review' and c.external_id is not null and c.response is null and c.body <> ''
+      and c.id <> all(${[...declined]}::uuid[]) order by c.created_at desc limit 20`;
+  for (const c of waiting) {
+    try {
+      const reply = await suggestReply({ comment: c.body, brand: c.brand, platform: c.platform, script: c.script });
+      if (!reply) {
+        declined.add(c.id);
+        continue;
+      }
+      // Skip if someone answered it, or the viewer edited it, while this was being written.
+      await sql`update comments set response = ${reply} where id = ${c.id} and state = 'review' and response is null and body = ${c.body}`;
+    } catch (error) {
+      console.error('Could not suggest a reply for comment', c.id, error.message);
+    }
+  }
+}
+
 const connectionError = 'Check the Postiz connection, comment permissions and account mapping.';
 
 // Never reuse an authorization across runs or substitute another account after a reconnect.
@@ -154,6 +176,7 @@ export function worker(sql, reader) {
   let connected = [], releases = new Map();
   const checked = new Set();
   const fullPasses = new Map(); // ponytail: in memory, so a restart rereads 30 days of comments once.
+  const declined = new Set(); // Comments the model left blank, so sweeps don't ask again.
   return async function run(reason) {
     const sweep = reason === 'sweep';
     if (sweep) {
@@ -243,6 +266,7 @@ export function worker(sql, reader) {
         await sql`update comment_settings set error = 'Native sync failed. Check account access and quota.' where channel_id = ${channel.channel_id}`;
       }
     }
+    await suggest(sql, declined);
     if (sweep) await generate(sql);
   };
 }
