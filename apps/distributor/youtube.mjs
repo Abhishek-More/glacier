@@ -1,4 +1,5 @@
 import postgres from 'postgres';
+import { renewYouTube } from './google.mjs';
 import { counters, saveVideos, videoUpdates } from './video-counters.mjs';
 import { syncFacebook } from './facebook.mjs';
 
@@ -36,18 +37,7 @@ async function report({ channel_id, token }, startDate, endDate, dimensions, met
 
 async function access(account) {
   if (!/^UC[\w-]{22}$/.test(account.channel_id)) throw new Error('Invalid YouTube channel');
-  if (account.token) return account.token;
-  const { YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET } = process.env;
-  if (!account.renewal || !YOUTUBE_CLIENT_ID || !YOUTUBE_CLIENT_SECRET) throw new Error('Check Postiz grant');
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
-    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: account.renewal,
-      client_id: YOUTUBE_CLIENT_ID, client_secret: YOUTUBE_CLIENT_SECRET }),
-  });
-  if (!response.ok) throw new Error(`YouTube OAuth HTTP ${response.status}`);
-  const { access_token } = await response.json();
-  if (!access_token) throw new Error('No YouTube access token');
-  return access_token;
+  return account.token || renewYouTube(account.renewal);
 }
 
 async function history(account) {

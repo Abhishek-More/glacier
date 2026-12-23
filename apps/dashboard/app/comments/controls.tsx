@@ -128,7 +128,7 @@ function Composer({ selected: { account, platform, channel, live }, pending }: {
   const [text, setText] = useState('');
   return <div className="shrink-0 space-y-3 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] @3xl/main:px-8 @3xl/main:pb-6">
     {!text && <Refresh active={false} />}
-    {!live && <p className="text-muted-foreground">Replies require a live account, an active brand and sending enabled before this comment arrived. <Link className="text-primary" href={`/comments?view=accounts&edit=${channel}`}>Check account</Link></p>}
+    {!live && <p className="text-muted-foreground">Replies need a live account, an active brand and sending turned on. <Link className="text-primary" href={`/comments?view=accounts&edit=${channel}`}>Check account</Link></p>}
     <div className="flex items-center gap-2.5 text-muted-foreground">
       <Reply size={18} /><span className="shrink-0">Reply as</span>
       <PlatformIcon identifier={platform} size={20} /><span className="truncate font-semibold text-foreground">{account}</span>
@@ -180,7 +180,7 @@ export function AccountSettings({ account, name, defaults, modes, children }: {
         <span className="mt-1 block text-sm font-normal text-muted-foreground">Post the approved opener on each new post.</span></span>
         <Switch name="first" checked={first} onCheckedChange={setFirst} /></Label>
       <Label className={setting}><span className="min-w-0 flex-1 text-base font-[570]">Automatic replies
-        <span className="mt-1 block text-sm font-normal text-muted-foreground">Use approved replies for new comments.</span></span>
+        <span className="mt-1 block text-sm font-normal text-muted-foreground">Use approved replies for new comments. When off, comments wait for you in the inbox.</span></span>
         <Switch name="replies" checked={replies} onCheckedChange={setReplies} /></Label>
       <Label className={setting}><span className="min-w-0 flex-1 text-base font-[570]">Daily limit
         <span className="mt-1 block text-sm font-normal text-muted-foreground">{account.sent} used in the last 24 hours</span></span>

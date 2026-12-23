@@ -29,7 +29,7 @@ postiz -v org="$org" -v key="$POSTIZ_API_KEY" <<'SQL'
 update "Organization" set "apiKey" = :'key' where id = :'org' and "apiKey" is distinct from :'key';
 SQL
 
-# Restricted roles: comments and analytics see only current access tokens, never Postiz itself.
+# Restricted roles: comments and analytics see only account tokens, never Postiz itself.
 postiz -v org="$org" -v integrations='*' -f railway/postiz-comments.sql
 postiz -v org="$org" -f railway/postiz-youtube.sql
 postiz -v password="$READER_PASSWORD" <<'SQL'

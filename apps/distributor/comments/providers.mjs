@@ -5,6 +5,7 @@ import { createHmac } from 'node:crypto';
 const GRAPH = 'https://graph.facebook.com/v27.0';
 const YOUTUBE = 'https://youtube.googleapis.com/youtube/v3';
 const TIMEOUT = 20_000;
+const MONTH = 30 * 86_400_000;
 const META_ID = /^\d{1,32}(_\d{1,32})?$/;
 const VIDEO_ID = /^[\w-]{11}$/;
 const THREAD_ID = /^[\w-]{1,100}$/; // top-level only: reply ids contain a dot
@@ -87,20 +88,24 @@ async function youtube({ accountId, token }) {
   }
 
   return {
+    // Public posts from the last 30 days, newest first.
     async recent() {
       const posts = [];
+      const cutoff = iso(Date.now() - MONTH);
       const params = { part: 'contentDetails,status', playlistId: uploads, maxResults: '50' };
+      let done = false;
       do {
         const page = await api('YouTube recent', 'GET', 'playlistItems', params);
         for (const item of page.items ?? []) {
           const id = item.contentDetails?.videoId;
           const publishedAt = iso(item.contentDetails?.videoPublishedAt);
           if (item.status?.privacyStatus !== 'public' || !VIDEO_ID.test(id ?? '') || !publishedAt) continue;
-          posts.push({ id, publishedAt });
+          if (publishedAt < cutoff) done = true;
+          else posts.push({ id, publishedAt });
         }
         params.pageToken = page.nextPageToken;
-      } while (posts.length < 5 && params.pageToken);
-      return posts.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 5);
+      } while (!done && params.pageToken);
+      return posts.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
     },
 
     async *threads(since, postIds) {
@@ -166,21 +171,37 @@ async function meta(platform, { accountId, token }) {
     throw error;
   });
 
-  const posts = (data, extra) => (data ?? [])
-    .map(post => ({ post, id: String(post.id ?? ''), publishedAt: iso(post.created_time ?? post.timestamp) }))
-    .filter(({ id, publishedAt }) => META_ID.test(id) && publishedAt)
-    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
-    .slice(0, 5)
-    .map(({ post, id, publishedAt }) => ({ id, publishedAt, ...extra(post, id) }));
+  // Follow only cursors, never Graph's token-bearing next URL.
+  async function* items(label, path, params) {
+    for (;;) {
+      const page = await graph(label, 'GET', path, params);
+      yield* page.data ?? [];
+      if (!page.paging?.next) return;
+      const after = page.paging.cursors?.after;
+      if (!after || after === params.after) throw new Error(`${platform} ${label} pagination stalled`);
+      params = { ...params, after };
+    }
+  }
+
+  // Posts from the last 30 days, newest first.
+  async function posts(path, fields, extra) {
+    const cutoff = iso(Date.now() - MONTH);
+    const found = [];
+    for await (const post of items('recent', path, { fields, limit: '50' })) {
+      const id = String(post.id ?? ''), publishedAt = iso(post.created_time ?? post.timestamp);
+      if (!META_ID.test(id) || !publishedAt) continue;
+      if (publishedAt < cutoff) break;
+      found.push({ id, publishedAt, ...extra(post, id) });
+    }
+    return found.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  }
 
   if (platform === 'facebook') {
     const me = await graph('identity', 'GET', 'me', { fields: 'id' });
     if (me.id !== accountId) throw new Error('facebook token belongs to a different Page');
     return {
-      async recent() {
-        const { data } = await graph('recent', 'GET', `${accountId}/published_posts`,
-          { fields: 'id,created_time,permalink_url,attachments{target{id}}', limit: '5' });
-        return posts(data, (post, id) => {
+      recent() {
+        return posts(`${accountId}/published_posts`, 'id,created_time,permalink_url,attachments{target{id}}', (post, id) => {
           const url = post.permalink_url || `https://www.facebook.com/${id}`;
           // A video post has its own post id plus the video id Postiz stores; webhooks may use either.
           const target = String(post.attachments?.data?.[0]?.target?.id ?? '');
@@ -189,22 +210,15 @@ async function meta(platform, { accountId, token }) {
       },
 
       // Postiz can read Page comments without the separate pages_manage_metadata
-      // grant needed to subscribe the Page. Follow only cursors, never Graph's token-bearing next URL.
+      // grant needed to subscribe the Page.
       async *threads(since, postIds) {
         for (const postId of postIds) {
           const params = { fields: 'id,created_time,from{id},parent{id},is_hidden', filter: 'toplevel',
             since: String(Math.floor(+since / 1000)), limit: '100' };
-          for (;;) {
-            const page = await graph('threads', 'GET', `${postId}/comments`, params);
-            for (const item of page.data) {
-              const publishedAt = iso(item.created_time);
-              if (!publishedAt || new Date(publishedAt) < since || !META_ID.test(item.id) || item.parent || item.is_hidden) continue;
-              yield { id: item.id, postId, authorId: item.from?.id, publishedAt };
-            }
-            if (!page.paging?.next) break;
-            const cursor = page.paging.cursors?.after;
-            if (!cursor || cursor === params.after) throw new Error('Facebook comment pagination stalled');
-            params.after = cursor;
+          for await (const item of items('threads', `${postId}/comments`, params)) {
+            const publishedAt = iso(item.created_time);
+            if (!publishedAt || new Date(publishedAt) < since || !META_ID.test(item.id) || item.parent || item.is_hidden) continue;
+            yield { id: item.id, postId, authorId: item.from?.id, publishedAt };
           }
         }
       },
@@ -231,10 +245,7 @@ async function meta(platform, { accountId, token }) {
   const account = me.instagram_business_account;
   if (account?.id !== accountId) throw new Error('instagram token Page is not linked to this Instagram account');
   return {
-    async recent() {
-      const { data } = await graph('recent', 'GET', `${accountId}/media`, { fields: 'id,timestamp,permalink', limit: '5' });
-      return posts(data, post => ({ url: post.permalink || '' }));
-    },
+    recent: () => posts(`${accountId}/media`, 'id,timestamp,permalink', post => ({ url: post.permalink || '' })),
 
     async comment(postId, commentId) {
       if (!META_ID.test(postId ?? '') || !META_ID.test(commentId ?? '')) return null;
@@ -256,7 +267,7 @@ async function meta(platform, { accountId, token }) {
   };
 }
 
-// Postiz owns OAuth refresh. Use the current access token only for this batch.
+// Use the access token only for this batch.
 // Verify native identity before returning. Instagram relies on signed webhooks only.
 export async function provider(platform, config) {
   if (typeof config?.accountId !== 'string' || !config.accountId) throw new Error(`Missing ${platform} accountId`);

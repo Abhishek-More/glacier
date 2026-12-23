@@ -105,8 +105,7 @@ export const inbox = (filter: Filter) => read(async tx => {
     select c.id, c.channel_id, ch.platform, ch.postiz_integration_id as integration, n.id as brand_id,
       coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id, c.video_id,
       coalesce(v.script->>'title', v.narration->>'title') as title, v.preview_url, c.external_id, c.body, c.occurred_at,
-      c.state, c.response, c.manual, c.error, n.status = 'active' and s.mode = 'live'
-        and s.replies_enabled and c.occurred_at > s.replies_since as eligible
+      c.state, c.response, c.manual, c.error, n.status = 'active' and s.mode = 'live' as eligible
     ${scope()} and c.state in ${tx([...filter.states])}
     order by c.occurred_at desc, c.id desc limit ${page * PAGE_SIZE + 1}`;
   return { rows, page, total, count };

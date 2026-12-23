@@ -52,7 +52,7 @@ const Settings = z.object({
 /**
  * Saves one account's comment automation under a row lock. Going live needs explicit authorization of this exact native
  * account. Turning automation on, or shadow to live, moves the activation cutoff so nothing earlier (shadow included) is
- * ever answered; enabling a feature moves its own cutoff, and enabling replies restarts polling from it.
+ * ever answered automatically; enabling a feature moves its own cutoff. Comments load whenever the mode isn't off.
  */
 export async function saveSettings(_: Result, form: FormData): Promise<Result> {
   return guarded(async () => {
@@ -79,7 +79,6 @@ export async function saveSettings(_: Result, form: FormData): Promise<Result> {
           enabled_at = case when ${activate} or (enabled_at is null and ${s.mode !== 'off'}) then now() else enabled_at end,
           first_since = case when not ${first} then null when ${firstOn} then now() else coalesce(first_since, now()) end,
           replies_since = case when not ${replies} then null when ${repliesOn} then now() else coalesce(replies_since, now()) end,
-          last_poll_at = case when ${replies && repliesOn} then null else last_poll_at end,
           updated_at = now()
         where channel_id = ${s.channel}`;
       return { ok: true, text: s.mode === 'live' && row.mode !== 'live' ? 'Live. New comments from now on can get approved replies.' : 'Settings saved.' };
@@ -194,17 +193,15 @@ export async function moderate(form: FormData): Promise<Result> {
     if (text.length > 500) return { ok: false, text: 'Keep replies to 500 characters.' };
     return sql.begin(async tx => {
       // Settings and pause are read under lock: a manual reply is only queued while this account is live and nothing is paused.
-      const [row] = await tx<{ mode: Mode; paused: boolean; eligible: boolean }[]>`
-        select s.mode, p.paused or p.comments_paused or n.status <> 'active' as paused,
-          case when c.external_id is null then s.first_enabled and c.occurred_at > s.first_since
-            else s.replies_enabled and c.occurred_at > s.replies_since end as eligible
+      const [row] = await tx<{ mode: Mode; paused: boolean; active: boolean }[]>`
+        select s.mode, p.paused or p.comments_paused as paused, n.status = 'active' as active
         from comments c join comment_settings s on s.channel_id = c.channel_id
         join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id cross join publication_control p
         where c.id = ${id} and c.state = 'review' for update of c, s for share of p, n`;
       if (!row) return stale;
       if (row.mode !== 'live') return { ok: false, text: 'This account isn’t live. Turn on live replies in Accounts first.' };
       if (row.paused) return { ok: false, text: 'Comment sending is paused. Resume it before replying.' };
-      if (!row.eligible) return { ok: false, text: 'This comment predates activation or its automation is disabled.' };
+      if (!row.active) return { ok: false, text: 'This brand is paused. Turn it on in Automation before replying.' };
       const [queued] = await tx<{ version: string }[]>`update comments set state = 'ready', manual = true, response = ${text},
         error = null, updated_at = now() where id = ${id} returning xmin::text as version`;
       return { ok: true, text: move.done, version: queued.version };

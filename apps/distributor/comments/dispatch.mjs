@@ -21,16 +21,21 @@ async function finish(sql, job, state, error = null, replyId = null) {
     where id = ${job.id} and state = ${job.state}`;
 }
 
+const since = (job, start) => !!start && job.occurred_at > start;
+
 function eligible(s, job) {
-  if (!s || s.mode === 'off' || !s.enabled_at || job.occurred_at <= s.enabled_at ||
-      +job.occurred_at < Date.now() - 30 * 86_400_000) return false;
-  if (!job.external_id) return s.first_enabled && s.first_since && job.occurred_at > s.first_since;
-  return s.replies_enabled && !!s.replies_since && job.occurred_at > s.replies_since &&
-    job.author_id && job.author_id !== s.account_id;
+  if (!s || s.mode === 'off' || +job.occurred_at < Date.now() - 30 * 86_400_000) return false;
+  if (job.external_id) return !!job.author_id && job.author_id !== s.account_id;
+  return s.first_enabled && since(job, s.enabled_at) && since(job, s.first_since);
 }
 
-async function decide(sql, channel, job) {
+// Every viewer comment reaches the inbox. Only these may be answered without a person.
+const automatic = (s, job) => s.status === 'active' && s.replies_enabled &&
+  since(job, s.enabled_at) && since(job, s.replies_since);
+
+async function decide(sql, channel, job, post) {
   if (job.manual) return { intent: null, text: job.response };
+  if (job.external_id && !(post.newest && automatic(channel, job))) return { state: 'review' };
   if (job.author_id) {
     const [frequent] = await sql`select 1 from comments where channel_id = ${channel.channel_id}
       and author_id = ${job.author_id} and state in ('replied','unknown','shadow')
@@ -62,6 +67,7 @@ async function send(sql, channel, api, job) {
       join niches n on n.id = c.niche_id where s.channel_id = ${channel.channel_id}
       and c.niche_id = ${channel.niche_id} and s.account_id = ${channel.account_id} for update of s for share of c, n`;
     if (!eligible(s, job) || s.mode !== 'live') return finish(tx, job, 'ignored', 'Channel settings changed.');
+    if (job.external_id && !job.manual && !automatic(s, job)) return finish(tx, job, 'review');
     if (!control || control.paused || control.comments_paused || s.status !== 'active' || s.limited_until > new Date()) {
       return finish(tx, job, job.manual ? 'ready' : 'pending');
     }
@@ -95,7 +101,8 @@ async function send(sql, channel, api, job) {
 
 export async function dispatch(sql, channel, api, job, recent) {
   const post = recent.get(job.post_id);
-  if (!post) return finish(sql, job, 'ignored', 'Outside the five most recent posts.');
+  if (!post) return finish(sql, job, 'ignored', 'The post is more than 30 days old or was removed.');
+  if (!job.external_id && !post.newest) return finish(sql, job, 'ignored', 'Outside the five most recent posts.');
   if (job.external_id) {
     const current = await api.comment(job.post_id, job.external_id);
     if (!current || current.id !== job.external_id || current.postId !== job.post_id ||
@@ -116,13 +123,15 @@ export async function dispatch(sql, channel, api, job, recent) {
     if (changed) return finish(sql, job, 'review', 'Viewer edited the comment. Review again.');
   }
   if (!eligible(channel, job)) return finish(sql, job, 'ignored');
-  const choice = await decide(sql, channel, job);
+  const choice = await decide(sql, channel, job, post);
   if (choice.state) return finish(sql, job, choice.state, choice.error);
   if (!choice.text?.trim()) return finish(sql, job, 'review', 'No approved response.');
   if (channel.mode === 'live') {
-    // A long classification or queue can outlive the five-post window.
+    // A long classification or queue can outlive the post's window: 30 days for a person, the newest five otherwise.
     const latest = await api.recent();
-    if (!latest.slice(0, 5).some(p => p.id === job.post_id)) return finish(sql, job, 'ignored', 'Post aged out.');
+    if (!latest.slice(0, job.manual ? undefined : 5).some(p => p.id === job.post_id)) {
+      return finish(sql, job, job.external_id ? 'review' : 'ignored', 'Post aged out.');
+    }
     if (job.external_id && !job.manual) {
       const fresh = await api.comment(job.post_id, job.external_id);
       if (!fresh || fresh.authorId !== job.author_id || fresh.text !== job.body) {
