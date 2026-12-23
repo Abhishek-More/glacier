@@ -45,7 +45,7 @@ function videoRow(post: Post, metrics: Metric[] | null | undefined, counter?: Vi
 }
 
 /** `totals`: whether Instagram's period totals cover the same days as `dates`. They always end today. */
-export function periods(metrics: Metric[] | null, dates: string[], instagram: boolean, totals = true) {
+function periods(metrics: Metric[] | null, dates: string[], instagram: boolean, totals = true) {
   const days = dates.length / 2;
   const daily = dates.map(date => ({ date, ...empty() }));
   const index = new Map(daily.map(row => [row.date, row]));
@@ -74,7 +74,7 @@ export function periods(metrics: Metric[] | null, dates: string[], instagram: bo
   return { daily, current, prior };
 }
 
-export function reportedPeriods(history: (YouTubeDay | FacebookDay)[], dates: string[]) {
+function reportedPeriods(history: (YouTubeDay | FacebookDay)[], dates: string[]) {
   const days = dates.length / 2;
   const byDate = new Map(history.map(row => [row.date, row]));
   const daily = dates.map(date => {

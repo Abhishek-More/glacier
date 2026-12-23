@@ -139,3 +139,32 @@
   }
   button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
 }
+
+/* Chat. The message box sits mid-page, then glides down as the row below it closes. */
+.chat-rows {
+  grid-template: minmax(0, 1fr) auto minmax(0, 1fr) / minmax(0, 1fr);
+  /* Balances the header, so the box is centered on the page. */
+  padding-bottom: var(--header-height);
+  transition: grid-template-rows 320ms cubic-bezier(0.2, 0.8, 0.2, 1), padding-bottom 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.chat-rows[data-started] {
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 0fr);
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+@keyframes chat-fade { from { opacity: 0; } }
+@keyframes chat-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes chat-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.fade { animation: chat-fade 200ms ease-out; }
+.rise { animation: chat-rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.live .word { animation: chat-fade 160ms ease-out; }
+.shimmer {
+  color: transparent;
+  background: linear-gradient(90deg, var(--muted-foreground) 42%, color-mix(in srgb, var(--muted-foreground) 30%, var(--background)) 50%, var(--muted-foreground) 58%) 0 0 / 300% 100%;
+  background-clip: text;
+  animation: chat-shimmer 1.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-rows { transition: none; }
+  .rise { animation-name: chat-fade; }
+  .shimmer { animation: none; color: var(--muted-foreground); background: none; }
+}

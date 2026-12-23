@@ -16,6 +16,8 @@ Glacier helps the operator keep each brand publishing on schedule. They should b
 
 ## Positioning
 
+The operator can ask for any of this in plain words on Overview, which is a chat that looks things up across every page. It can't change anything yet, and links to the page that can.
+
 Glacier links the production run and video to its individual channel posts, comments, performance and costs. A video can succeed on one channel while another channel is still queued or needs intervention.
 
 ## Operating Context
@@ -35,7 +37,7 @@ Glacier is the dashboard. The brands and channel accounts it manages are separat
 
 ## Evidence on Hand
 
-`components/nav.tsx` contains the Glacier mark and navigation. `app/page.tsx` contains the daily overview. `app/publishing/`, `app/videos/` and `app/analytics/` show the operator's workflows and reporting terminology.
+`components/nav.tsx` contains the Glacier mark and navigation. `app/chat.tsx` contains the Overview chat and `lib/assistant-tools.ts` what it can look up. `app/publishing/`, `app/videos/` and `app/analytics/` show the operator's workflows and reporting terminology.
 
 ## Product Principles
 

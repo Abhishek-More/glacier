@@ -1,6 +1,5 @@
 import 'server-only';
 import postgres from 'postgres';
-import { savedChannels, type Brand } from './channel-mapping';
 import { isDemo } from './session';
 
 export type Stage = { name: string; at: string };
@@ -64,19 +63,6 @@ const videos = (tx: Tx, status = tx`v.status`) => tx`
 
 const HEARTBEAT_MS = 20 * 60_000;
 export const isOnline = (lastSeen: Date | null) => !!lastSeen && Date.now() - lastSeen.getTime() < HEARTBEAT_MS;
-
-export const overview = (requested: string | undefined) => read(async tx => {
-  const brands = await tx<Brand[]>`
-    select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, ${savedChannels(tx)} as channels
-    from niches n order by name`;
-  const brand = brands.find(b => b.id === requested);
-  const scope = brand ? tx`and n.id = ${brand.id}` : tx``;
-  const [active, [beat]] = await Promise.all([
-    tx<Video[]>`${videos(tx)} where v.status = 'generating' ${scope} order by v.created_at desc`,
-    tx<{ last_seen: Date }[]>`select last_seen from generator_health`,
-  ]);
-  return { brands, brand, active, lastSeen: beat?.last_seen ?? null };
-});
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

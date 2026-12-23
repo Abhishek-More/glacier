@@ -1,0 +1,91 @@
+import { after } from 'next/server';
+import { z } from 'zod';
+import { answer, nameChat } from '../../lib/assistant';
+import { MAX_MESSAGE, type Event, type Message } from '../../lib/chat';
+import { isDemo } from '../../lib/session';
+import { requireWrite, writeDb } from '../../lib/studio';
+
+// GET lists chats, or reads ?id. POST sends a message and streams the reply as JSON lines. PATCH stops a reply.
+export const maxDuration = 300;
+
+const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
+const Send = z.object({ id: z.uuid(), text: z.string().trim().min(1).max(MAX_MESSAGE), keep: z.number().int().min(0) });
+const Stop = z.object({ id: z.uuid(), reply: z.object({
+  role: z.literal('assistant'), steps: z.array(z.string()), parts: z.array(z.looseObject({ type: z.enum(['text', 'posts', 'videos', 'comments']) })),
+}).nullable() });
+
+export async function GET(request: Request) {
+  if (await isDemo()) return fail(401, 'Sign in to see your chats.');
+  const id = new URL(request.url).searchParams.get('id');
+  const sql = writeDb();
+  if (id === null) {
+    return Response.json(await sql`select id, title, updated_at from chats order by updated_at desc limit 200`, { headers: { 'Cache-Control': 'no-store' } });
+  }
+  if (!z.uuid().safeParse(id).success) return fail(404, 'This chat no longer exists.');
+  const [chat] = await sql`select title, messages, run is not null and run_at > now() - make_interval(secs => ${maxDuration}) as running from chats where id = ${id}`;
+  return chat ? Response.json(chat, { headers: { 'Cache-Control': 'no-store' } }) : fail(404, 'This chat no longer exists.');
+}
+
+export async function POST(request: Request) {
+  try { await requireWrite(); } catch (error) { return fail(403, (error as Error).message); }
+  const parsed = Send.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return fail(400, `Write a message of up to ${MAX_MESSAGE} characters.`);
+  const { id, text, keep } = parsed.data;
+  const sql = writeDb();
+  const run = crypto.randomUUID();
+  const message: Message = { role: 'user', text };
+  // `keep` drops the messages an edit or a retry replaces.
+  const [chat] = await sql<{ messages: Message[] }[]>`
+    insert into chats (id, title, messages, run, run_at) values (${id}, ${text.slice(0, 60)}, ${sql.json([message] as never)}, ${run}, now())
+    on conflict (id) do update set run = excluded.run, run_at = now(), updated_at = now(),
+      messages = coalesce((select jsonb_agg(m order by n) from jsonb_array_elements(chats.messages) with ordinality e(m, n) where n <= ${keep}), '[]') || excluded.messages
+    returning messages`;
+
+  const encoder = new TextEncoder();
+  const stopped = new AbortController();
+  const reader: { to: ReadableStreamDefaultController<Uint8Array> | null } = { to: null };
+  const send = (event: Event) => reader.to?.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { reader.to = controller; },
+    // The reader left. The reply still finishes and is saved, so it's there when they come back.
+    cancel() { reader.to = null; },
+  });
+
+  async function work() {
+    // Stopping, or sending again from another tab, takes the run away from this request.
+    const watch = setInterval(async () => {
+      const [row] = await sql`select 1 from chats where id = ${id} and run = ${run}`.catch(() => [1]);
+      if (!row) stopped.abort();
+    }, 2000);
+    const naming = chat.messages.length > 1 ? null : nameChat(text).then(async title => {
+      await sql`update chats set title = ${title} where id = ${id}`;
+      send({ title });
+    }).catch(console.error);
+    try {
+      const reply = await answer(chat.messages, AbortSignal.any([stopped.signal, AbortSignal.timeout((maxDuration - 20) * 1000)]), send);
+      await sql`update chats set messages = messages || ${sql.json([reply] as never)}, run = null, updated_at = now() where id = ${id} and run = ${run}`;
+      send({ done: true });
+      await naming;
+    } catch (error) {
+      console.error(error);
+      send({ error: "The reply couldn't be saved. Try again." });
+    } finally {
+      clearInterval(watch);
+      reader.to?.close();
+      reader.to = null;
+    }
+  }
+  after(work());
+  return new Response(body, { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' } });
+}
+
+export async function PATCH(request: Request) {
+  try { await requireWrite(); } catch (error) { return fail(403, (error as Error).message); }
+  const parsed = Stop.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return fail(400, 'Reload the page and try again.');
+  const { id, reply } = parsed.data;
+  const sql = writeDb();
+  const { count } = await sql`update chats set run = null, updated_at = now(),
+    messages = messages || ${sql.json([{ ...(reply ?? { role: 'assistant', steps: [], parts: [] }), stopped: true }] as never)} where id = ${id} and run is not null`;
+  return Response.json({ stopped: count > 0 });
+}

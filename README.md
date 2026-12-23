@@ -63,9 +63,9 @@ Scripts start from a library of sourced tips, so the model isn't inventing the f
 
 ### 04 · Runs the whole calendar
 
-See what's going out today on every channel. Compose a post by hand, reschedule one, or require your approval before anything is published. Publishing runs through a self-hosted [Postiz](https://github.com/gitroomhq/postiz-app).
+Ask what's going out tomorrow, which channel is growing or what you spent this month, and Glacier looks it up. Compose a post by hand, reschedule one, or require your approval before anything is published. Publishing runs through a self-hosted [Postiz](https://github.com/gitroomhq/postiz-app).
 
-![The overview: today's publishing schedule, active pipelines and 30-day views](docs/dashboard.png)
+![The Overview chat, answering what goes out tomorrow and which accounts did best](docs/dashboard.png)
 
 ### 05 · Answers comments
 
@@ -86,7 +86,7 @@ Compare views, followers and engagement by brand, channel and video. A separate 
 | A domain, with `glacier.` and `postiz.` pointing at the machine and ports 80 and 443 open | HTTPS, which Meta needs to fetch your videos |
 | Google OAuth client | Signing in and YouTube |
 | Meta app | Facebook and Instagram |
-| OpenAI API key | Scripts, quality checks and comment replies |
+| OpenAI API key | Scripts, quality checks, comment replies and the Overview chat |
 | ElevenLabs API key | Voice |
 | Resend API key | Email alerts when a post fails or a channel disconnects |
 

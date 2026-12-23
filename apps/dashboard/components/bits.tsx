@@ -5,7 +5,6 @@ import { cn } from '../lib/utils';
 import { Avatar } from './client';
 import { Badge } from './ui/badge';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from './ui/card';
-import { Progress } from './ui/progress';
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
 const TONES: Record<Tone, string> = {
@@ -78,20 +77,6 @@ export function runEnd(video: Video) {
 }
 
 export const elapsed = (video: Video) => (runEnd(video) - video.created_at.getTime()) / 1000;
-
-export function ActiveRun({ video }: { video: Video }) {
-  const [stage, tone] = videoStatus(video);
-  return (
-    <Link href={`/videos/${video.id}`} className="group flex flex-col gap-2 border-t py-4">
-      <span className="truncate text-[15px] font-[560] group-hover:text-primary">{video.title ?? video.tip}</span>
-      <span className="flex justify-between gap-2 text-muted-foreground">
-        <span className="truncate">{video.niche} · <span className={tone === 'warning' ? 'text-warning' : undefined}>{stage}</span></span>
-        <span className="font-medium text-primary">{video.progress == null ? 'Starting' : `${video.progress}%`}</span>
-      </span>
-      {video.progress != null && <Progress value={video.progress} aria-label={stage} className="**:data-[slot=progress-track]:h-1.25 **:data-[slot=progress-track]:bg-tint" />}
-    </Link>
-  );
-}
 
 export function ChannelCell({ name, picture, identifier, detail }: { name: string; picture?: string; identifier: string; detail?: string }) {
   return (

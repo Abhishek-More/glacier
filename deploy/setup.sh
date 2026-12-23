@@ -30,7 +30,7 @@ if [ ! -f .env ]; then
   ask GOOGLE_CLIENT_SECRET 'Google OAuth client secret'
   ask FACEBOOK_APP_ID 'Meta app ID (Facebook and Instagram)'
   ask FACEBOOK_APP_SECRET 'Meta app secret'
-  ask OPENAI_API_KEY 'OpenAI API key (scripts, checks and comment replies)'
+  ask OPENAI_API_KEY 'OpenAI API key (scripts, checks, comment replies and chat)'
   ask ELEVENLABS_API_KEY 'ElevenLabs API key (voice)'
   ask RESEND_API_KEY 'Resend API key (email alerts)'
   if [ -n "$DOMAIN" ]; then
