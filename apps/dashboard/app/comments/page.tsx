@@ -149,7 +149,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
           <span className="flex items-center gap-2.5 font-semibold"><PlatformIcon identifier={c.platform} size={20} /><span className="truncate">{c.brand}</span>
             <span className="ml-auto shrink-0 text-[13px] font-normal text-muted-foreground">{ago(c.occurred_at).replace(/ ago$/, '')}</span></span>
           <span className="truncate text-[15px] font-semibold">{c.title || `Post ${c.post_id}`}</span>
-          <span className="line-clamp-2 leading-[19px] wrap-anywhere text-muted-foreground">{c.external_id ? c.body || 'Waiting for comment text' : 'First comment on this post'}</span>
+          <span className="line-clamp-2 leading-[19px] wrap-anywhere text-muted-foreground">{c.body || 'Waiting for comment text'}</span>
           {queue !== 'review' && <span><Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status></span>}
         </Link>)}
         {!current && <Empty>No comments in this view.</Empty>}
@@ -172,7 +172,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
 
 async function postUrl(c: Comment) {
   if (await isDemo()) return c.preview_url;
-  if (c.platform === 'youtube') return `https://www.youtube.com/watch?v=${encodeURIComponent(c.post_id)}${c.external_id ? `&lc=${encodeURIComponent(c.external_id)}` : ''}`;
+  if (c.platform === 'youtube') return `https://www.youtube.com/watch?v=${encodeURIComponent(c.post_id)}&lc=${encodeURIComponent(c.external_id)}`;
   if (c.platform === 'facebook') return `https://www.facebook.com/${encodeURIComponent(c.post_id)}`;
   if (c.platform !== 'instagram' || !process.env.POSTIZ_URL || !process.env.POSTIZ_API_KEY) return null;
   const feed = await settle(posts(today()));
@@ -196,10 +196,10 @@ async function Detail({ comment: c }: { comment: Comment }) {
       {url && <a href={url} target="_blank" rel="noreferrer noopener" className={cn(link, 'ml-auto')} aria-label="View post"><span className="hidden @4xl/main:inline">View post</span><ArrowUpRight size={18} /></a>}
     </div>
     <div className="space-y-2 py-5 @3xl/main:py-7">
-      <p className="flex flex-wrap items-center gap-2.5"><span className="font-medium">{c.external_id ? 'Viewer' : 'First comment'}</span>
+      <p className="flex flex-wrap items-center gap-2.5"><span className="font-medium">Viewer</span>
         <span className="text-[13px] text-muted-foreground">{ago(c.occurred_at)}</span>
         {c.state !== 'review' && c.state !== 'unknown' && <Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status>}</p>
-      <p className="w-fit max-w-[min(85%,28rem)] rounded-[18px] rounded-tl-sm bg-muted px-4 py-3 text-base leading-6 whitespace-pre-wrap @3xl/main:px-[18px] @3xl/main:py-[14px]">{c.external_id ? c.body || 'Waiting for comment text' : 'First comment on this post'}</p>
+      <p className="w-fit max-w-[min(85%,28rem)] rounded-[18px] rounded-tl-sm bg-muted px-4 py-3 text-base leading-6 whitespace-pre-wrap @3xl/main:px-[18px] @3xl/main:py-[14px]">{c.body || 'Waiting for comment text'}</p>
     </div>
     {c.response && <div className="mb-5 flex flex-col items-end gap-2 text-[#224078] dark:text-primary"><p className="font-medium">{c.state === 'shadow' ? 'Preview only · never sent' : c.state === 'review' ? 'Previous reply' : `Reply from ${c.brand}`}</p>
       <p className="max-w-[min(88%,28rem)] rounded-[18px] rounded-br-sm bg-tint px-4 py-3 text-base leading-6 whitespace-pre-wrap">{c.response}</p></div>}

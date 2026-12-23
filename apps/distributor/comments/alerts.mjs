@@ -143,7 +143,7 @@ export async function alerts(sql, { now = new Date(), deliver = send } = {}) {
       const local = new Intl.DateTimeFormat('sv-SE', { timeZone: ZONE, dateStyle: 'short', timeStyle: 'short' }).format(now);
       if (Number(local.slice(11, 13)) < 8) return;
       const waiting = await sql`select coalesce(nullif(n.brand_name, ''), n.name) as brand, count(*)::int as count
-        from comments c join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id where c.state = 'review' group by n.id order by 2 desc`;
+        from comments c join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id where c.state = 'review' and c.external_id is not null group by n.id order by 2 desc`;
       const total = waiting.reduce((sum, b) => sum + b.count, 0);
       await alert(waiting.map(b => ({ key: `comments:${local.slice(0, 10)}:${b.brand}`, title: b.brand, detail: `${plural(b.count, 'comment')} waiting` })), {
         subject: () => `${plural(total, 'comment')} need${total === 1 ? 's' : ''} a reply`, action: 'Open the inbox', path: () => '/comments?state=review',

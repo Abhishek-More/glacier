@@ -9,7 +9,7 @@ export type Reply = { intent: string; description: string; keyword: string; text
 
 export type Comment = {
   id: string; channel_id: string; platform: string; integration: string; brand: string; brand_id: string; post_id: string;
-  video_id: string | null; title: string | null; preview_url: string | null; external_id: string | null; body: string;
+  video_id: string | null; title: string | null; preview_url: string | null; external_id: string; body: string;
   occurred_at: Date; state: State; response: string | null; manual: boolean; error: string | null; eligible: boolean;
 };
 export type Account = {
@@ -58,11 +58,11 @@ export const commentControl = () => read(async tx => {
   return { paused: row?.paused ?? false, comments: row?.comments_paused ?? false };
 });
 
-/** Comments held for a person, for the Overview. */
+/** Viewer comments held for a person, for the Overview. */
 export const waitingComments = (brand?: string) => read(async tx => {
   const [row] = await tx<{ count: number; oldest: Date | null }[]>`select count(*)::int as count, min(c.occurred_at) as oldest
     from comments c join channels ch on ch.id = c.channel_id
-    where c.state = 'review' ${brand ? tx`and ch.niche_id = ${brand}` : tx``}`;
+    where c.state = 'review' and c.external_id is not null ${brand ? tx`and ch.niche_id = ${brand}` : tx``}`;
   return row;
 });
 
@@ -84,12 +84,13 @@ export const QUEUES = {
 } satisfies Record<string, readonly State[]>;
 type Filter = { states: readonly State[]; brand?: string; channel?: string; q?: string; page: number };
 
+/** Viewer comments only: a null external_id is the first comment we post ourselves. */
 export const inbox = (filter: Filter) => read(async tx => {
   const like = filter.q && `%${filter.q.replace(/[\\%_]/g, '\\$&')}%`;
   const scope = () => tx`from comments c join channels ch on ch.id = c.channel_id
     join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
     join comment_settings s on s.channel_id = c.channel_id
-    where true ${filter.brand ? tx`and ch.niche_id = ${filter.brand}` : tx``}
+    where c.external_id is not null ${filter.brand ? tx`and ch.niche_id = ${filter.brand}` : tx``}
     ${filter.channel ? tx`and c.channel_id = ${filter.channel}` : tx``}
     ${like ? tx`and (c.body ilike ${like} or c.post_id ilike ${like}
       or coalesce(v.script->>'title', v.narration->>'title') ilike ${like})` : tx``}`;
@@ -102,9 +103,8 @@ export const inbox = (filter: Filter) => read(async tx => {
     select c.id, c.channel_id, ch.platform, ch.postiz_integration_id as integration, n.id as brand_id,
       coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id, c.video_id,
       coalesce(v.script->>'title', v.narration->>'title') as title, v.preview_url, c.external_id, c.body, c.occurred_at,
-      c.state, c.response, c.manual, c.error, n.status = 'active' and s.mode = 'live' and
-      case when c.external_id is null then s.first_enabled and c.occurred_at > s.first_since
-        else s.replies_enabled and c.occurred_at > s.replies_since end as eligible
+      c.state, c.response, c.manual, c.error, n.status = 'active' and s.mode = 'live'
+        and s.replies_enabled and c.occurred_at > s.replies_since as eligible
     ${scope()} and c.state in ${tx([...filter.states])}
     order by c.occurred_at desc, c.id desc limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}`;
   return { rows, page, total, count };
