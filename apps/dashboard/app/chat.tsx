@@ -3,18 +3,26 @@
 import { ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, Copy, History, Plus, RotateCcw, Search, Square, X } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Markdown } from '../components/markdown';
 import { Button } from '../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { Separator } from '../components/ui/separator';
 import { SidebarTrigger } from '../components/ui/sidebar';
-import { append, MAX_MESSAGE, type Event, type Message, type Part, type Reply } from '../lib/chat';
+import { append, MAX_MESSAGE, WAITING, type Decision, type Decisions, type Event, type Message, type Part, type Reply } from '../lib/chat';
 import { cn } from '../lib/utils';
+import { ChangeCard } from './chat-change';
 import { Items } from './chat-items';
 
 const EMPTY: Reply = { role: 'assistant', steps: [], parts: [] };
 const DROPPED = 'The connection dropped.';
+
+const Sending = createContext<(words: string) => void>(() => {});
+/** A button on the start screen that asks something. */
+export function Ask({ words, className, children }: { words: string; className?: string; children: ReactNode }) {
+  const send = use(Sending);
+  return <button type="button" className={className} onClick={() => send(words)}>{children}</button>;
+}
 
 /**
  * The address decides which chat is open. Starting one adds its id to the address without remounting; the Overview link,
@@ -54,6 +62,8 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
   /** waiting: the server is still writing a reply this page isn't reading. */
   const [status, setStatus] = useState<'idle' | 'loading' | 'working' | 'waiting'>(opened ? 'loading' : 'idle');
   const [live, setLive] = useState<Reply>(EMPTY);
+  /** What came of each card. One that isn't here is still waiting. */
+  const [decisions, setDecisions] = useState<Decisions>({});
   const [doing, setDoing] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [queued, setQueued] = useState<string | null>(null);
@@ -78,8 +88,9 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
     const response = await fetch(`/chat?id=${id.current}`);
     if (response.status === 404) return setProblem('This chat no longer exists.'), setStatus('idle');
     if (!response.ok) throw new Error((await response.json()).error);
-    const chat = await response.json() as { title: string; messages: Message[]; running: boolean };
+    const chat = await response.json() as { title: string; messages: Message[]; running: boolean; changes: Decisions };
     setMessages(chat.messages);
+    setDecisions(chat.changes);
     setTitle(chat.title);
     setStatus(chat.running ? 'waiting' : 'idle');
     setProblem(!chat.running && chat.messages.at(-1)?.role === 'user' ? 'The reply was interrupted.' : null);
@@ -105,6 +116,15 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
     }), 1500);
     return () => clearInterval(timer);
   }, [status, load]);
+
+  // A change confirmed before a reload may still be running.
+  const unfinished = status === 'idle' && Object.values(decisions).some(d => d.state === 'working');
+  useEffect(() => {
+    if (!unfinished) return;
+    const timer = setInterval(() => load().catch(() => {}), 2000);
+    return () => clearInterval(timer);
+  }, [unfinished, load]);
+  const onDecided = useCallback((id: string, decision: Decision) => setDecisions(now => ({ ...now, [id]: decision })), []);
 
   // Text arrives in bursts. Show it a few words per frame, faster the further behind it is.
   useEffect(() => {
@@ -178,6 +198,8 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
         } else if ('block' in event) {
           reply.current = { ...reply.current, parts: append(reply.current.parts, event.block) };
           pending.current.push(event.block);
+        } else if ('changes' in event) {
+          setDecisions(now => ({ ...now, ...event.changes }));
         } else if ('step' in event) {
           reply.current = { ...reply.current, steps: [...reply.current.steps, event.did] };
           setLive(now => ({ ...now, steps: [...now.steps, event.did] }));
@@ -278,7 +300,7 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
           <div className="mx-auto flex max-w-180 flex-col gap-6.5 pt-6 pb-8 text-base leading-6.5">
             {/* The reply being written keeps its place in the list when it finishes, so nothing animates twice. */}
             {(status === 'working' ? [...messages, live] : messages).map((message, i) => message.role === 'user' ? <Question key={i} text={message.text} />
-              : <Answer key={i} reply={message} live={i === messages.length} doing={i === messages.length ? doing : null}
+              : <Answer key={i} reply={message} decisions={decisions} onDecided={onDecided} live={i === messages.length} doing={i === messages.length ? doing : null}
                 onRetry={i === messages.length - 1 && !busy && !sample ? retry : undefined} />)}
             {status === 'waiting' && <Working label="Writing the reply" />}
             {status === 'loading' && <Working label="Opening the chat" />}
@@ -310,12 +332,12 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
         </div>
       </form>
       <div className="min-h-0 overflow-y-auto overscroll-y-none">
-        {!started && <div className="fade mx-auto max-w-180 pt-6.5">{children}</div>}
+        {!started && <div className="fade mx-auto max-w-180 pt-6.5"><Sending value={words => send(words, 0)}>{children}</Sending></div>}
       </div>
     </div>
     {/* Finished replies are announced once, not word by word. */}
     <p role="status" className="sr-only">{sample ? '' : busy ? 'Working' : spoken?.role === 'assistant'
-      ? spoken.error ?? spoken.parts.map(p => p.type === 'text' ? p.text.replace(/\]\([^)]*\)|[*`|[]|-{3,}/g, ' ') : `${p.items.length} ${p.type}`).join(' ') : ''}</p>
+      ? spoken.error ?? spoken.parts.map(p => p.type === 'text' ? p.text.replace(/\]\([^)]*\)|[*`|[]|-{3,}/g, ' ') : p.type === 'change' ? `Needs your answer: ${p.view.confirm}.` : `${p.items.length} ${p.type}`).join(' ') : ''}</p>
   </div>;
 }
 
@@ -329,11 +351,14 @@ const Working = ({ label }: { label: string }) => <p className="fade flex items-
 const Problem = ({ text, onRetry }: { text: string; onRetry?: () => void }) => <div className="fade flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-medium">
   <CircleAlert size={18} className="text-warning" aria-hidden />{text}{onRetry && <Button variant="outline" onClick={onRetry}>Try again</Button>}</div>;
 
-const Answer = memo(({ reply, live = false, doing, onRetry }: { reply: Reply; live?: boolean; doing?: string | null; onRetry?: () => void }) => {
+type AnswerProps = {
+  reply: Reply; decisions: Decisions; onDecided: (id: string, decision: Decision) => void; live?: boolean; doing?: string | null; onRetry?: () => void;
+};
+const Answer = memo(({ reply, decisions, onDecided, live = false, doing, onRetry }: AnswerProps) => {
   const { steps, parts, error, stopped } = reply;
   // While a check is running its name is in the working line, so it isn't done yet.
   const done = live && doing ? steps.slice(0, -1) : steps;
-  const words = parts.map(p => p.type === 'text' ? p.text : p.items.map(i => i.title).join('\n')).join('\n').trim();
+  const words = parts.map(p => p.type === 'text' ? p.text : p.type === 'change' ? p.view.reply ?? p.view.text ?? '' : p.items.map(i => i.title).join('\n')).join('\n').trim();
   return <div className={cn('min-w-0 space-y-4', live && 'live')}>
     {!!done.length && <details className="group text-sm font-medium text-muted-foreground">
       <summary className={cn('flex w-fit list-none items-center gap-2 [&::-webkit-details-marker]:hidden', done.length > 1 ? 'cursor-pointer hover:text-foreground' : 'pointer-events-none')}>
@@ -342,7 +367,9 @@ const Answer = memo(({ reply, live = false, doing, onRetry }: { reply: Reply; li
       </summary>
       <ul className="mt-2 space-y-1 pl-6">{done.map(step => <li key={step}>{step}</li>)}</ul>
     </details>}
-    {parts.map((part, i) => part.type === 'text' ? <Markdown key={i} text={part.text} live={live} /> : <Items key={i} block={part} />)}
+    {parts.map((part, i) => part.type === 'text' ? <Markdown key={i} text={part.text} live={live} />
+      : part.type === 'change' ? <ChangeCard key={part.id} id={part.id} view={part.view} decision={decisions[part.id] ?? WAITING} onDecided={decision => onDecided(part.id, decision)} />
+      : <Items key={i} block={part} />)}
     {live && (doing || !parts.length) && <Working label={doing ?? 'Thinking'} />}
     {stopped && <p className="text-sm text-muted-foreground">You stopped this reply.</p>}
     {error && <Problem text={error} onRetry={onRetry} />}

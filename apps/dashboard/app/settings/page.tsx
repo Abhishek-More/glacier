@@ -9,8 +9,7 @@ import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
 import { accounts, commentControl } from '../../lib/comments';
 import { costs } from '../../lib/costs';
-import type { AlertSettings } from '../../lib/alerts';
-import { health, isOnline, read } from '../../lib/data';
+import { alertSettings, health, isOnline } from '../../lib/data';
 import { ago, platform, today } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
 import { channels, POSTIZ_PUBLIC, posts, settle } from '../../lib/postiz';
@@ -53,7 +52,7 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
   await io();
   if ((await searchParams).view === 'health') return <Health />;
   const [alerts, demo] = await Promise.all([
-    settle(read(tx => tx<AlertSettings[]>`select * from alert_settings`.then(rows => rows[0] ?? null))), isDemo(),
+    settle(alertSettings()), isDemo(),
   ]);
   return <Shell section="/settings">
     <Views view="general" />

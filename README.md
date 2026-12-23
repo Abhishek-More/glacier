@@ -63,7 +63,7 @@ Scripts start from a library of sourced tips, so the model isn't inventing the f
 
 ### 04 · Runs the whole calendar
 
-Ask what's going out tomorrow, which channel is growing or what you spent this month, and Glacier looks it up. Compose a post by hand, reschedule one, or require your approval before anything is published. Publishing runs through a self-hosted [Postiz](https://github.com/gitroomhq/postiz-app).
+Ask what's going out tomorrow, which channel is growing or what you spent this month, and Glacier looks it up. Ask it to move a post, answer a comment or pause a brand, and it shows you the change to confirm first. Compose a post by hand, reschedule one, or require your approval before anything is published. Publishing runs through a self-hosted [Postiz](https://github.com/gitroomhq/postiz-app).
 
 ![The Overview chat, answering what goes out tomorrow and which accounts did best](docs/dashboard.png)
 

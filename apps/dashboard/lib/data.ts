@@ -1,5 +1,6 @@
 import 'server-only';
 import postgres from 'postgres';
+import type { AlertSettings } from './alerts';
 import { isDemo } from './session';
 
 export type Stage = { name: string; at: string };
@@ -105,6 +106,8 @@ export const postVideos = (ids: string[]) => read(async tx => new Map(
     from videos v join tips t on t.id = v.tip_id, unnest(v.postiz_post_ids) p
     where p in ${tx(ids)}`).map(row => [row.post, row]),
 ));
+
+export const alertSettings = () => read(tx => tx<AlertSettings[]>`select * from alert_settings`.then(rows => rows[0] ?? null));
 
 export const health = () => read(async tx => {
   const started = performance.now();

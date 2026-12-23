@@ -5,12 +5,14 @@ import { waitingComments } from '../lib/comments';
 import { ago, platform, today, ZONE } from '../lib/format';
 import { channels, posts, released, settle } from '../lib/postiz';
 import { cn } from '../lib/utils';
+import { Ask } from './chat';
 
 const WEEK = 7 * 86_400_000;
 const when = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
-type Item = { icon: LucideIcon; style: string; title: string; detail: string; action: string; href: string };
+/** `ask` starts a chat about it, `href` opens the page that fixes it. */
+type Item = { icon: LucideIcon; style: string; title: string; detail: string; action: string } & ({ ask: string } | { href: string });
 
 /** Problems only a person can fix, under the message box. Renders nothing when there are none. */
 export async function Attention() {
@@ -38,7 +40,7 @@ export async function Attention() {
   if (comments?.count) items.push({
     icon: MessageSquare, style: 'bg-tint text-primary',
     title: `${plural(comments.count, 'comment')} need${comments.count === 1 ? 's' : ''} a reply`,
-    detail: `Oldest is from ${ago(comments.oldest!)}`, action: 'Go through them', href: '/comments?state=review',
+    detail: `Oldest is from ${ago(comments.oldest!)}`, action: 'Go through them', ask: 'Go through the comments that need a reply with me',
   });
   if (broken.length) {
     const [first] = broken;
@@ -52,15 +54,17 @@ export async function Attention() {
   }
   if (!items.length) return null;
   return <ul aria-label="Needs you" className="fade divide-y border-b">
-    {items.map(({ icon: Icon, style, title, detail, action, href }) => <li key={title}>
-      <Link href={href} className="group flex min-h-17 items-center gap-3.5 py-3">
+    {items.map(({ icon: Icon, style, title, detail, action, ...to }) => {
+      const row = 'group flex min-h-17 w-full items-center gap-3.5 py-3 text-left';
+      const content = <>
         <span aria-hidden className={cn('grid size-9 shrink-0 place-items-center rounded-[10px]', style)}><Icon size={18} /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-[570]">{title}</span>
           <span className="block truncate text-muted-foreground">{detail}</span>
         </span>
         <span className="shrink-0 font-medium text-primary group-hover:underline">{action}</span>
-      </Link>
-    </li>)}
+      </>;
+      return <li key={title}>{'ask' in to ? <Ask words={to.ask} className={row}>{content}</Ask> : <Link href={to.href} className={row}>{content}</Link>}</li>;
+    })}
   </ul>;
 }

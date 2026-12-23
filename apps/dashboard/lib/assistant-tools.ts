@@ -2,12 +2,14 @@ import 'server-only';
 import { z } from 'zod';
 import { loadReport } from '../app/analytics/report';
 import { parseRange } from '../app/analytics/range';
+import type { Offer } from './assistant-changes';
 import { automation } from './automation';
 import { channelLinks } from './channel-mapping';
+import { ALERTS } from './alerts';
 import type { Block, CommentItem, PostItem, VideoItem } from './chat';
 import { accounts, commentControl, inbox, QUEUES } from './comments';
 import { costs } from './costs';
-import { health, isOnline, library, postVideos, video } from './data';
+import { alertSettings, health, isOnline, library, postVideos, video } from './data';
 import { platform, today, ZONE } from './format';
 import { channels, excerpt, posts, recentReleases, released, settle, type Post } from './postiz';
 import { studioData } from './studio';
@@ -61,11 +63,11 @@ export async function directory() {
 }
 export type Directory = Awaited<ReturnType<typeof directory>>;
 
-const brandOf = (brands: Directory, name: string | null) => !name ? undefined
+export const brandOf = (brands: Directory, name: string | null) => !name ? undefined
   : brands.find(b => [b.name, b.niche, ...b.accounts.map(a => a.name)].some(n => n.toLowerCase() === name.toLowerCase()))
     ?? brands.find(b => [b.name, b.niche, ...b.accounts.map(a => a.name)].some(n => has(n, name)));
 
-const state = (p: Post) => p.state === 'ERROR' && !released(p) ? 'Failed' : p.state === 'QUEUE' ? 'Scheduled' : p.state === 'DRAFT' ? 'Draft' : 'Published';
+export const state = (p: Post) => p.state === 'ERROR' && !released(p) ? 'Failed' : p.state === 'QUEUE' ? 'Scheduled' : p.state === 'DRAFT' ? 'Draft' : 'Published';
 
 /** One item per video and time, like the calendar. */
 export async function postItems(refs: Refs, list: Post[]) {
@@ -79,17 +81,17 @@ export async function postItems(refs: Refs, list: Post[]) {
       id: first.id, at: first.publishDate, title: found?.title || excerpt(first.content).slice(0, 120) || 'Untitled post',
       account: [...new Set(group.map(p => p.integration.name))].join(', '), preview: found?.preview_url ?? null,
       href: `/publishing?post=${encodeURIComponent(open.id)}`,
-      channels: group.map(p => ({ platform: p.integration.providerIdentifier, state: state(p), error: state(p) === 'Failed' ? p.error?.slice(0, 200) ?? null : null })),
+      channels: group.map(p => ({ id: p.id, platform: p.integration.providerIdentifier, state: state(p), error: state(p) === 'Failed' ? p.error?.slice(0, 200) ?? null : null })),
     });
   });
 }
 
-const text = (description: string) => z.string().nullable().describe(description);
+export const text = (description: string) => z.string().nullable().describe(description);
 const BRAND = text('Brand, niche or account name. Null for all.');
 
-type Context = { refs: Refs; brands: Directory };
-type Tool<T extends z.ZodObject> = { doing: string; did: string; about: string; input: T; run: (input: z.infer<T>, context: Context) => Promise<unknown> };
-const tool = <T extends z.ZodObject>(definition: Tool<T>) => definition;
+export type Context = { refs: Refs; brands: Directory; offer: (offer: Offer) => void };
+export type Tool<T extends z.ZodObject> = { doing: string; did: string; about: string; input: T; run: (input: z.infer<T>, context: Context) => Promise<unknown> };
+export const tool = <T extends z.ZodObject>(definition: Tool<T>) => definition;
 
 export const TOOLS = {
   list_posts: tool({
@@ -210,44 +212,30 @@ export const TOOLS = {
     },
   }),
   read_automation: tool({
-    doing: 'Reading automation settings', did: 'Read automation settings', about: 'Automatic posting: daily New York times, approval, status and accounts per brand, and whether everything is paused.',
+    doing: 'Reading automation settings', did: 'Read automation settings', about: 'Automatic posting: daily New York times, approval, status, default caption, hashtags and accounts per brand, whether posting or comment sending is paused, and which email alerts are on.',
     input: z.object({}),
     async run(_, { brands }) {
-      const { brands: setup, paused } = await automation();
-      return { everything_paused: paused, brands: setup.map(b => ({
-        brand: b.name, status: b.status, times: b.times, needs_approval: b.approval_required,
+      const [{ brands: setup, paused }, control, alerts] = await Promise.all([automation(), commentControl(), alertSettings()]);
+      return { posting_paused: paused, comment_sending_paused: paused || control.comments,
+        email_alerts: Object.fromEntries(ALERTS.map(a => [a.key, !!alerts?.[a.key]])), brands: setup.map(b => ({
+        brand: b.name, status: b.status, times: b.times, needs_approval: b.approval_required, default_caption: b.default_caption, hashtags: b.hashtags,
         accounts: brands.find(d => d.id === b.id)?.accounts.map(a => ({ account: a.name, platform: a.platform, automated: b.channels.some(c => c.id === a.id && c.automated) })),
       })) };
     },
   }),
   list_topics: tool({
-    doing: 'Looking through topics', did: 'Looked through topics', about: 'Approved topics for new videos, and scripts already requested by hand.',
+    doing: 'Looking through topics', did: 'Looked through topics', about: 'Approved topics for new videos, and scripts already requested by hand, with their ids for make_video. Topics come from the topic library; new ones cannot be added from the dashboard.',
     input: z.object({ search: text('Words in the topic. Null for any.'), brand: BRAND }),
     async run({ search, brand }, { brands }) {
       const match = brandOf(brands, brand);
       if (brand && !match) return { error: `No brand called ${brand}.` };
       const { tips, drafts } = await studioData();
-      const found = tips.filter(t => (!match || t.niche === match.niche) && (!search || has(t.mistake, search) || has(t.fix, search)));
-      return { total: found.length, topics: found.slice(0, MAX_ROWS).map(t => ({ brand: t.niche, topic: t.mistake, fix: t.fix })),
-        requested_scripts: drafts.slice(0, 10).map(d => ({ topic: d.mistake, status: d.error ? 'failed' : d.video_status ?? (d.narration ? 'script ready' : 'writing'), requested: when(d.created_at) })) };
+      const all = tips.filter(t => !match || t.niche === match.niche);
+      const exact = all.filter(t => !search || has(t.mistake, search) || has(t.fix, search));
+      const found = exact.length ? exact : all;
+      return { total: found.length, ...(!exact.length && all.length && { note: 'No topic has those exact words. These are the others; pick the closest or say none fit.' }), topics: found.slice(0, MAX_ROWS).map(t => ({ id: t.id, brand: t.niche, topic: t.mistake, fix: t.fix })),
+        requested_scripts: drafts.slice(0, 10).map(d => ({ id: d.id, topic: d.mistake, brand: d.niche, status: d.error ? 'script failed' : d.video_status ? `video ${d.video_status}` : d.narration ? 'script ready' : 'writing',
+          error: d.error ?? d.video_error, title: d.narration?.title, script: d.narration?.beats.map(b => b.narration).join(' '), requested: when(d.created_at) })) };
     },
   }),
 };
-export type ToolName = keyof typeof TOOLS;
-
-export const definitions = Object.entries(TOOLS).map(([name, { about, input }]) => {
-  const { $schema: _, ...parameters } = z.toJSONSchema(input);
-  return { type: 'function', name, description: about, strict: true, parameters };
-});
-
-/** Runs one call. A failure goes back to the model as data, so it can say what it couldn't check. */
-export async function runTool(name: string, args: string, context: Context): Promise<unknown> {
-  if (!Object.hasOwn(TOOLS, name)) return { error: 'Unknown tool.' };
-  const { input, run } = TOOLS[name as ToolName] as unknown as Tool<z.ZodObject>;
-  try {
-    return await run(input.parse(JSON.parse(args || '{}')), context);
-  } catch (error) {
-    console.error(name, error);
-    return { error: 'This could not be loaded right now.' };
-  }
-}

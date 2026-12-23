@@ -1,21 +1,42 @@
 // Shared by the browser and the server. `ref` is the short name the model uses for an item, unique within a chat.
 export type PostItem = {
   ref: string; id: string; at: string; title: string; account: string; preview: string | null; href: string;
-  channels: { platform: string; state: string; error: string | null }[];
+  channels: { id: string; platform: string; state: string; error: string | null }[];
 };
 export type VideoItem = { ref: string; id: string; at: string; title: string; brand: string; status: string; preview: string | null; href: string };
 export type CommentItem = {
   ref: string; id: string; at: string; title: string; account: string; platform: string; body: string; reply: string | null; status: string; href: string;
 };
 export type Block = { type: 'posts'; items: PostItem[] } | { type: 'videos'; items: VideoItem[] } | { type: 'comments'; items: CommentItem[] };
-export type Part = { type: 'text'; text: string } | Block;
+
+/** What a Confirm card shows. The change itself stays on the server; pressing the button only sends the card's id. */
+export type ChangeView = {
+  confirm: string; dismiss: string; danger?: boolean; note?: string;
+  items?: { title: string; detail?: string; preview?: string | null; platforms?: string[]; from?: string; to?: string; day?: string }[];
+  comment?: { platform: string; title: string; body: string };
+  /** The reply to `comment`, which the operator can edit before sending. */
+  reply?: string;
+  rows?: { label: string; from?: string; to: string }[];
+  text?: string;
+};
+export type ChangeResult = { ok: boolean; text: string; detail?: string; platforms?: string[]; href?: string };
+export type Decision = {
+  state: 'waiting' | 'working' | 'done' | 'failed' | 'dismissed' | 'replaced';
+  results: ChangeResult[] | null; reply: string | null; undo: boolean;
+};
+export type Decisions = Record<string, Decision>;
+export const WAITING: Decision = { state: 'waiting', results: null, reply: null, undo: false };
+
+export type Shown = Block | { type: 'change'; id: string; view: ChangeView };
+export type Part = { type: 'text'; text: string } | Shown;
 export type Reply = { role: 'assistant'; steps: string[]; parts: Part[]; error?: string; stopped?: boolean };
 export type Message = { role: 'user'; text: string } | Reply;
 
 /** One line of the reply stream. `step` is what it's doing now, `did` the same thing once it's done. */
-export type Event = { text: string } | { block: Block } | { step: string; did: string } | { title: string } | { error: string } | { done: true };
+export type Event = { text: string } | { block: Shown } | { changes: Decisions } | { step: string; did: string } | { title: string } | { error: string } | { done: true };
 
 export const MAX_MESSAGE = 4000;
+export const MAX_REPLY = 500;
 
 /** Adds streamed text or a block to a reply, joining text that runs on. */
 export function append(parts: Part[], next: Part): Part[] {

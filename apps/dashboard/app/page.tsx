@@ -10,6 +10,9 @@ import { parseRange } from './analytics/range';
 import { Attention } from './attention';
 import { Chat } from './chat';
 
+// Confirming a card can change many posts, one Postiz request at a time.
+export const maxDuration = 300;
+
 export default function Page() {
   return <Suspense><Overview /></Suspense>;
 }

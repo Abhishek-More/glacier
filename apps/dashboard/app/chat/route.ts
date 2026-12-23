@@ -1,7 +1,8 @@
 import { after } from 'next/server';
 import { z } from 'zod';
 import { answer, nameChat } from '../../lib/assistant';
-import { MAX_MESSAGE, type Event, type Message } from '../../lib/chat';
+import { DECISION_COLUMNS } from '../../lib/assistant-changes';
+import { MAX_MESSAGE, type Decision, type Event, type Message } from '../../lib/chat';
 import { isDemo } from '../../lib/session';
 import { requireWrite, writeDb } from '../../lib/studio';
 
@@ -11,7 +12,7 @@ export const maxDuration = 300;
 const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
 const Send = z.object({ id: z.uuid(), text: z.string().trim().min(1).max(MAX_MESSAGE), keep: z.number().int().min(0) });
 const Stop = z.object({ id: z.uuid(), reply: z.object({
-  role: z.literal('assistant'), steps: z.array(z.string()), parts: z.array(z.looseObject({ type: z.enum(['text', 'posts', 'videos', 'comments']) })),
+  role: z.literal('assistant'), steps: z.array(z.string()), parts: z.array(z.looseObject({ type: z.enum(['text', 'posts', 'videos', 'comments', 'change']) })),
 }).nullable() });
 
 export async function GET(request: Request) {
@@ -23,7 +24,9 @@ export async function GET(request: Request) {
   }
   if (!z.uuid().safeParse(id).success) return fail(404, 'This chat no longer exists.');
   const [chat] = await sql`select title, messages, run is not null and run_at > now() - make_interval(secs => ${maxDuration}) as running from chats where id = ${id}`;
-  return chat ? Response.json(chat, { headers: { 'Cache-Control': 'no-store' } }) : fail(404, 'This chat no longer exists.');
+  if (!chat) return fail(404, 'This chat no longer exists.');
+  const changes = await sql<(Decision & { id: string })[]>`select id, ${sql.unsafe(DECISION_COLUMNS)} from chat_changes where chat_id = ${id}`;
+  return Response.json({ ...chat, changes: Object.fromEntries(changes.map(({ id: change, ...decision }) => [change, decision])) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
@@ -62,7 +65,7 @@ export async function POST(request: Request) {
       send({ title });
     }).catch(console.error);
     try {
-      const reply = await answer(chat.messages, AbortSignal.any([stopped.signal, AbortSignal.timeout((maxDuration - 20) * 1000)]), send);
+      const reply = await answer(id, chat.messages, AbortSignal.any([stopped.signal, AbortSignal.timeout((maxDuration - 20) * 1000)]), send);
       await sql`update chats set messages = messages || ${sql.json([reply] as never)}, run = null, updated_at = now() where id = ${id} and run = ${run}`;
       send({ done: true });
       await naming;

@@ -1,25 +1,6 @@
 import { X } from 'lucide-react';
 import { useState } from 'react';
-
-const TAG = /#[\p{L}\p{N}_]+/gu;
-
-/** Splits hashtags, adds missing #s and drops repeats, including any already in `body`. */
-export function tagList(raw: string, body = '') {
-  const seen = new Set(body.match(TAG)?.map(t => t.toLowerCase()));
-  return raw.split(/[\s,]+/).flatMap(part => {
-    const tag = part.startsWith('#') ? part : `#${part}`;
-    const key = tag.toLowerCase();
-    if (tag === '#' || seen.has(key)) return [];
-    seen.add(key);
-    return tag;
-  });
-}
-
-/** Separates closing lines made only of hashtags from the text above them. */
-export function splitTags(text: string) {
-  const [closing = ''] = text.match(/(?:^|\n)\s*(?:#[\p{L}\p{N}_]+\s*)+$/u) ?? [];
-  return { body: text.slice(0, text.length - closing.length).trim(), tags: closing.trim() };
-}
+import { tagList } from '../../../lib/hashtags';
 
 /** Hashtags as removable chips. Space, comma, Enter or leaving the field adds what was typed. */
 export function Hashtags({ value, onChange }: { value: string; onChange: (value: string) => void }) {

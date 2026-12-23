@@ -4,11 +4,11 @@ import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { z } from 'zod';
 import { read } from '../../lib/data';
+import { LEAD_MS, postProblem, rewrites, same, type Operation } from '../../lib/post-rules';
 import { freshPosts, invalidatePostiz, postiz, PostizError, type Post } from '../../lib/postiz';
 import { isDemo } from '../../lib/session';
 import { requireWrite, writeDb } from '../../lib/studio';
 
-type Operation = 'publish' | 'schedule' | 'draft' | 'cancel' | 'retry';
 type Result = { ok: boolean; message: string };
 // Stored as post_operations.operation, so a later call can tell what an unconfirmed change was meant to do.
 type Claim = { operation: Operation; date: string; at?: string; token: string };
@@ -22,8 +22,6 @@ const Input = z.object({
 });
 
 const DAY = 86_400_000;
-// A queued post this close to its time may already be publishing; a new time must be at least this far ahead.
-const LEAD_MS = 2 * 60_000;
 // Longer than any Postiz request we make, so an older claim's outcome is already visible in Postiz.
 const SETTLE = '2 minutes';
 const BUSY: Result = { ok: false, message: 'Another change to this post is still in progress. Try again in a few minutes.' };
@@ -31,7 +29,6 @@ const LABEL: Record<Operation, string> = {
   draft: 'Moved to draft', schedule: 'Scheduled', publish: 'Publishing now', cancel: 'Cancelled', retry: 'Retrying',
 };
 
-const same = (a?: string, b?: string) => !!a && !!b && Date.parse(a) === Date.parse(b);
 const fail = (message: string): Result => ({ ok: false, message });
 
 function parse(operation: string): Claim | null {
@@ -57,26 +54,6 @@ function applied(claim: Claim, post: Post | undefined) {
     case 'schedule': return !!post && post.state !== 'DRAFT' && (!claim.at || same(post.publishDate, claim.at));
     case 'publish': return !!post && post.state !== 'DRAFT';
     case 'retry': return !!post && !same(post.publishDate, claim.date);
-  }
-}
-
-function problem(operation: Operation, post: Post, at: string | undefined) {
-  const soon = Date.parse(post.publishDate) < Date.now() + LEAD_MS ? 'This post is about to publish and can no longer be changed.' : null;
-  switch (operation) {
-    case 'draft':
-      return post.state !== 'QUEUE' ? 'Only scheduled posts can move to drafts.' : soon;
-    case 'schedule':
-      if (post.state === 'DRAFT') return !at && soon ? 'This draft\u2019s time has passed. Pick a new time or publish it now.' : null;
-      if (post.state !== 'QUEUE') return 'Only drafts and scheduled posts can be scheduled.';
-      return soon ?? (!at || same(at, post.publishDate) ? 'Pick a different time to reschedule.' : null);
-    case 'publish':
-      return post.state === 'DRAFT' ? null : 'Only drafts can be published now.';
-    case 'cancel':
-      return post.state === 'DRAFT' ? null : post.state === 'QUEUE' ? soon : 'Only drafts and scheduled posts can be cancelled.';
-    case 'retry':
-      if (post.state !== 'ERROR') return 'Only failed posts can be retried.';
-      return post.releaseURL || post.releaseId
-        ? 'This post reached the platform already, so a retry could post it twice. Check it on the platform.' : null;
   }
 }
 
@@ -168,11 +145,11 @@ export async function changePost(input: { id: string; date: string; operation: O
     const post = posts.find(p => p.id === id);
     if (!post) return fail('This post is no longer in Postiz. Refresh to see its current state.');
     if (!same(post.publishDate, date)) return fail('This post changed since the page loaded. Refresh and try again.');
-    const why = problem(operation, post, at);
+    const why = postProblem(operation, post, at);
     if (why) return fail(why);
 
     // Status changes keep the post's date; everything else rewrites the post, which needs its media and group.
-    const upsert = operation === 'publish' || operation === 'retry' || (operation === 'schedule' && !!at && !same(at, post.publishDate));
+    const upsert = rewrites(operation, post, at);
     let body: string | undefined;
     if (upsert || operation === 'cancel') {
       // Postiz deletes every post of the group on cancel, and the rest of the old group on rewrite.

@@ -7,7 +7,7 @@ const wall = new Intl.DateTimeFormat('sv-SE', { timeZone: ZONE, dateStyle: 'shor
 const offset = (at: number) => Date.parse(`${wall.format(at).replace(' ', 'T')}Z`) - at;
 
 /** The instant a wall-clock time in ZONE happens on a calendar day. */
-function instant(day: string, time: string) {
+export function instant(day: string, time: string) {
   const utc = Date.parse(`${day}T${time}:00Z`);
   // The second pass corrects days when the clocks change.
   return utc - offset(utc - offset(utc));

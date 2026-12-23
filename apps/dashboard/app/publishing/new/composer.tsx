@@ -15,11 +15,12 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
 import { platform, ZONE } from '../../../lib/format';
+import { captionLimit as limit, postCopy, tagList } from '../../../lib/hashtags';
 import { cn } from '../../../lib/utils';
 import { lockStudio } from '../../videos/new/actions';
 import { publish, type Result } from './actions';
 import { account, ChannelPicker } from './channel-picker';
-import { Hashtags, splitTags, tagList } from './hashtags';
+import { Hashtags } from './hashtags';
 import { MAX_CHANNELS, type Brand, type Destination, type Product, type PublishInput, type Render, type Visibility } from './types';
 import { Library, Media, type Source } from './video';
 
@@ -92,13 +93,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
   const chosen = channels.filter(d => selected.includes(d.id) && (result?.ok || (!d.disabled && !render?.postedTo.includes(d.id))));
   const linked = products.filter(p => p.brandId === brandKey && productIds.includes(p.id));
   const links = [linked.some(p => p.affiliate) && brand?.disclosure.trim(), ...linked.map(p => `${p.name}: ${p.link}`)].filter(Boolean).join('\n');
-  // Captions often end in hashtags the brand adds too. Keep one set, in the hashtag field.
-  const copy = [render?.caption ?? '', brand?.defaultCaption ?? ''].map(splitTags);
-  const shared: Fields = {
-    title: render?.title ?? '',
-    body: copy.map(c => c.body).filter(Boolean).join('\n\n'),
-    hashtags: tagList([...copy.map(c => c.tags), brand?.hashtags ?? ''].join(' ')).join(' '), visibility: 'public', ...edits[SHARED],
-  };
+  const shared: Fields = { title: render?.title ?? '', ...postCopy(render?.caption, brand), visibility: 'public', ...edits[SHARED] };
   const posts: Post[] = chosen.map(channel => {
     const key = platform(channel.identifier).key;
     // Instagram has no video title. Only a custom opening line belongs in its caption.
@@ -330,10 +325,6 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
       </div>
     </main>
   </div>;
-}
-
-function limit(key: string) {
-  return key === 'instagram' ? 2200 : key === 'facebook' ? 63_206 : 5000;
 }
 
 function Editor({ fields, active, platforms, customized, onChange, reset }: {
