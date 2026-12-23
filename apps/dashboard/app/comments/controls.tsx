@@ -139,7 +139,7 @@ function Composer({ selected: { draft, account, platform, channel, live }, pendi
     <div className="rounded-[20px] border border-input p-2.5 shadow-xs focus-within:border-primary/60 focus-within:ring-3 focus-within:ring-primary/10">
       <textarea form="moderate" name="text" value={text} onChange={e => setTyped(e.target.value)} maxLength={500}
         aria-label="Reply" placeholder="Write a public reply…" rows={3} disabled={!live || pending}
-        className="block max-h-[24dvh] w-full resize-none px-1 pt-1 text-base leading-6 outline-none placeholder:text-muted-foreground @3xl/main:field-sizing-content @3xl/main:min-h-12 @3xl/main:px-2" />
+        className={cn('block max-h-[24dvh] w-full resize-none px-1 pt-1 text-base leading-6 outline-none placeholder:text-muted-foreground @3xl/main:field-sizing-content @3xl/main:min-h-12 @3xl/main:px-2', typed === null && 'text-muted-foreground')} />
       <div className="mt-2 flex items-center justify-between pl-2">
         <span className="text-[13px] text-muted-foreground tabular-nums">{typed === null && draft && 'Draft · '}{text.length} / 500</span>
         <Button form="moderate" type="submit" name="move" value="reply" className="h-10 rounded-full px-4" disabled={!live || !text.trim() || pending}><Send />Queue &amp; next</Button>
