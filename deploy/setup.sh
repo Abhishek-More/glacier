@@ -30,6 +30,8 @@ if [ ! -f .env ]; then
   ask GOOGLE_CLIENT_SECRET 'Google OAuth client secret'
   ask FACEBOOK_APP_ID 'Meta app ID (Facebook and Instagram)'
   ask FACEBOOK_APP_SECRET 'Meta app secret'
+  ask INSTAGRAM_APP_ID 'Instagram app ID (only for Instagram accounts without a Facebook Page)'
+  ask INSTAGRAM_APP_SECRET 'Instagram app secret'
   ask OPENAI_API_KEY 'OpenAI API key (scripts, checks, comment replies and chat)'
   ask ELEVENLABS_API_KEY 'ElevenLabs API key (voice)'
   ask RESEND_API_KEY 'Resend API key (email alerts)'
@@ -50,6 +52,8 @@ GOOGLE_CLIENT_ID='$GOOGLE_CLIENT_ID'
 GOOGLE_CLIENT_SECRET='$GOOGLE_CLIENT_SECRET'
 FACEBOOK_APP_ID='$FACEBOOK_APP_ID'
 FACEBOOK_APP_SECRET='$FACEBOOK_APP_SECRET'
+INSTAGRAM_APP_ID='$INSTAGRAM_APP_ID'
+INSTAGRAM_APP_SECRET='$INSTAGRAM_APP_SECRET'
 OPENAI_API_KEY='$OPENAI_API_KEY'
 ELEVENLABS_API_KEY='$ELEVENLABS_API_KEY'
 RESEND_API_KEY='$RESEND_API_KEY'
@@ -75,6 +79,8 @@ docker compose up -d --wait dashboard
 value() { sed -n "s/^$1='\(.*\)'\$/\1/p" .env; }
 dashboard=$(value DASHBOARD_URL)
 postiz=$(value POSTIZ_PUBLIC_URL)
+# Instagram only returns to HTTPS, so Postiz sends localhost through this redirect.
+case "$postiz" in https:*) instagram=$postiz ;; *) instagram="https://redirectmeto.com/$postiz" ;; esac
 cat <<EOF
 
 Glacier is running.
@@ -87,6 +93,7 @@ Until Google sign-in is set up, the dashboard shows the demo. In your Google OAu
 In your Meta app:
   $postiz/integrations/social/facebook
   $postiz/integrations/social/instagram
+  $instagram/integrations/social/instagram-standalone  (only to sign in directly with Instagram)
   Webhook $dashboard/meta, verify token META_VERIFY_TOKEN in deploy/.env
 
 Then sign in, connect accounts in Channels, and pick channels and times in Automation.

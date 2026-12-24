@@ -64,6 +64,14 @@ export async function connect(_: string, form: FormData) {
   if (!origin) return 'Open the dashboard from its HTTPS address or localhost to connect accounts.';
   let url: string;
   try {
+    // Without its app keys Postiz still builds a sign-in address, and the platform shows its own error page.
+    const signIn = await postiz<{ url: string }>(`social/${integration}`);
+    const app = new URL(signIn.url).searchParams.get('client_id');
+    if (!app || app === 'undefined') {
+      return integration === 'instagram-standalone'
+        ? 'Signing in directly with Instagram is not set up. Choose Instagram via Facebook, or add INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET to Postiz.'
+        : `${platform(integration).name} is not set up. Add its app ID and secret to Postiz first.`;
+    }
     ({ url } = await postiz<{ url: string }>('integrations/connect', {
       method: 'POST',
       body: JSON.stringify({ integration, redirectUrl: `${origin}/channels?connected=1` }),

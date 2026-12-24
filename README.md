@@ -35,7 +35,7 @@ In **Overview**, ask Glacier “What's going out tomorrow?” or “Which accoun
 
 ## Install
 
-You need [Docker](https://docs.docker.com/get-docker/) and a machine with about 8 GB of memory.
+You need [Docker](https://docs.docker.com/get-docker/) and a machine with at least 4 GB of memory (8 GB recommended) and 20 GB of free disk space.
 
 ```sh
 git clone https://github.com/Abhishek-More/glacier && cd glacier && ./deploy/setup.sh
@@ -64,9 +64,9 @@ Review comments across accounts in one inbox. Reply yourself, edit a suggested r
 
 ![The comments inbox, with a viewer's question open and a reply box](docs/comments.webp)
 
-### Compare performance and costs
+### Compare performance
 
-Compare views, followers and engagement by brand, channel and video. A separate page tracks what each provider charges.
+Compare views, followers and engagement by brand, channel and video.
 
 ![Analytics: total views, daily views by brand and growth](docs/analytics.webp)
 
@@ -76,8 +76,9 @@ Compare views, followers and engagement by brand, channel and video. A separate 
 |---|---|
 | A domain, with `glacier.` and `postiz.` pointing at the machine and ports 80 and 443 open | HTTPS, which Meta needs to fetch your videos |
 | Google OAuth client | Signing in and YouTube |
-| Meta app | Facebook and Instagram |
-| OpenAI API key | Comment replies and the Overview chat |
+| Meta app | Facebook, and Instagram accounts linked to a Facebook Page |
+| Instagram app ID and secret, from the same Meta app | Optional. Posting to Instagram accounts without a Facebook Page |
+| OpenAI API key | Loading and answering comments, and the Overview chat |
 | Resend API key | Email alerts when a post fails or a channel disconnects |
 
 The setup script prints the redirect addresses to paste into Google and Meta. You can skip any key and add it to `deploy/.env` later. Then:
@@ -86,9 +87,16 @@ The setup script prints the redirect addresses to paste into Google and Meta. Yo
 2. Open **Compose**, upload a video and select the channels you want to post to.
 3. Add your captions and choose **Save as draft**, **Schedule** or **Publish now**.
 
+Comments are off until you turn them on:
+
+1. In **Automation**, give a brand the same name as your account. Then open the account and save it.
+2. In **Comments**, open **Accounts** and set the account to **Live**. It can take 15 minutes to show up there.
+
+Comments work for YouTube, Facebook and Instagram accounts linked to a Facebook Page.
+
 ### Use it from Claude
 
-Ask Claude about your schedule, comments, numbers and costs, or have it move posts, answer comments, make videos and change automation, without opening the dashboard. Claude shows you each change first, then asks before running it.
+Ask Claude about your schedule, comments and numbers, or have it move posts, answer comments, make videos and change automation, without opening the dashboard. Claude shows you each change first, then asks before running it.
 
 Once Google sign-in is set up, open **Overview** and press **Use in Claude**:
 

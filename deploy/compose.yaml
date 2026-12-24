@@ -1,4 +1,4 @@
-# All of Glacier on one machine (8 GB of memory). ./setup.sh writes .env and starts it.
+# All of Glacier on one machine (4 GB of memory, 8 GB recommended). ./setup.sh writes .env and starts it.
 name: glacier
 
 x-service: &service
@@ -127,6 +127,8 @@ services:
       YOUTUBE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
       FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+      INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
     volumes: ['uploads:/uploads']
     healthcheck:
       test: [CMD, node, -e, "fetch('http://localhost:5000/api/auth/can-register').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
