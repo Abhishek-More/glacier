@@ -1,4 +1,6 @@
-<h1 align="center">Glacier</h1>
+<p align="center">
+  <a href="https://dashboard.glaciersocials.com"><img src="docs/banner.webp" alt="Glacier: social media manager"></a>
+</p>
 
 <p align="center">
   <strong>Self-hosted social media manager for YouTube, Instagram and Facebook.</strong>
@@ -21,6 +23,15 @@ Schedule your posts, reply to comments and track performance across all your bra
 In **Overview**, ask Glacier “What's going out tomorrow?” or “Which accounts did best this month?” The chat shows scheduled videos and compares views and engagement across brands.
 
 [![Glacier Overview chat showing tomorrow's Crux Lab video and a table of account performance](docs/dashboard.png)](https://dashboard.glaciersocials.com)
+
+<table>
+  <tr>
+    <td><a href="https://dashboard.glaciersocials.com/videos/b341be60-5a72-4b61-8080-897e52d1726f"><img src="docs/dyno-launch-direction.gif" alt="A climber jumps for a hold and drifts away from the wall"></a></td>
+    <td><a href="https://dashboard.glaciersocials.com/videos/6d09f6d4-053a-4999-864d-bdaf9a6556a3"><img src="docs/bat-hang-mechanics.gif" alt="A climber hangs upside down from both feet"></a></td>
+    <td><a href="https://dashboard.glaciersocials.com/videos/8f1a0668-0ef4-45cf-886d-b0809c066d98"><img src="docs/around-the-post.gif" alt="A pickleball player hits the ball around the net post"></a></td>
+    <td><a href="https://dashboard.glaciersocials.com/videos/29e2d91e-11e0-4251-8816-17f5ec372059"><img src="docs/partner-kitchen-fault.gif" alt="A pickleball player lunges for a ball beside his partner"></a></td>
+  </tr>
+</table>
 
 ## Install
 
