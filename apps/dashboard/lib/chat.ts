@@ -30,13 +30,16 @@ export const WAITING: Decision = { state: 'waiting', results: null, reply: null,
 export type Shown = Block | { type: 'change'; id: string; view: ChangeView };
 export type Part = { type: 'text'; text: string } | Shown;
 export type Reply = { role: 'assistant'; steps: string[]; parts: Part[]; error?: string; stopped?: boolean };
-export type Message = { role: 'user'; text: string } | Reply;
+/** A video the operator uploaded, already stored in Postiz. `id` is its manual_uploads row. */
+export type Upload = { id: string; name: string; url: string };
+export type Message = { role: 'user'; text: string; videos?: Upload[] } | Reply;
 
 /** One line of the reply stream. `step` is what it's doing now, `did` the same thing once it's done. */
 export type Event = { text: string } | { block: Shown } | { changes: Decisions } | { step: string; did: string } | { title: string } | { error: string } | { done: true };
 
 export const MAX_MESSAGE = 4000;
 export const MAX_REPLY = 500;
+export const MAX_VIDEOS = 5;
 
 /** Adds streamed text or a block to a reply, joining text that runs on. */
 export function append(parts: Part[], next: Part): Part[] {

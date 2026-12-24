@@ -6,7 +6,7 @@ import type { Offer } from './assistant-changes';
 import { automation } from './automation';
 import { channelLinks } from './channel-mapping';
 import { ALERTS } from './alerts';
-import type { Block, CommentItem, PostItem, VideoItem } from './chat';
+import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
 import { accounts, commentControl, inbox, QUEUES } from './comments';
 import { costs } from './costs';
 import { alertSettings, health, isOnline, library, postVideos, video } from './data';
@@ -89,7 +89,8 @@ export async function postItems(refs: Refs, list: Post[]) {
 export const text = (description: string) => z.string().nullable().describe(description);
 const BRAND = text('Brand, niche or account name. Null for all.');
 
-export type Context = { refs: Refs; brands: Directory; offer: (offer: Offer) => void };
+/** `slots` are the free times already offered in this reply, so several videos don't land on the same one. */
+export type Context = { refs: Refs; uploads: Map<string, Upload>; slots: Set<string>; brands: Directory; offer: (offer: Offer) => void };
 export type Tool<T extends z.ZodObject> = { doing: string; did: string; about: string; input: T; run: (input: z.infer<T>, context: Context) => Promise<unknown> };
 export const tool = <T extends z.ZodObject>(definition: Tool<T>) => definition;
 

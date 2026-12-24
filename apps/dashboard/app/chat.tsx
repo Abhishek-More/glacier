@@ -9,11 +9,13 @@ import { Button } from '../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { Separator } from '../components/ui/separator';
 import { SidebarTrigger } from '../components/ui/sidebar';
-import { append, MAX_MESSAGE, WAITING, type Decision, type Decisions, type Event, type Message, type Part, type Reply } from '../lib/chat';
+import { append, MAX_MESSAGE, WAITING, type Decision, type Decisions, type Event, type Message, type Part, type Reply, type Upload } from '../lib/chat';
 import { cn } from '../lib/utils';
 import { ChangeCard } from './chat-change';
 import { Items } from './chat-items';
+import { Attachments, useUploads } from './chat-uploads';
 
+type Draft = { text: string; videos: Upload[] };
 const EMPTY: Reply = { role: 'assistant', steps: [], parts: [] };
 const DROPPED = 'The connection dropped.';
 
@@ -66,7 +68,9 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
   const [decisions, setDecisions] = useState<Decisions>({});
   const [doing, setDoing] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [queued, setQueued] = useState<string | null>(null);
+  const [queued, setQueued] = useState<Draft | null>(null);
+  const uploads = useUploads();
+  const [over, setOver] = useState(false);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [away, setAway] = useState(false);
@@ -153,7 +157,7 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
     return () => { cancelAnimationFrame(frame); clearInterval(hidden); };
   }, [status]);
 
-  const send = useCallback(async (words: string, keep: number) => {
+  const send = useCallback(async ({ text: words, videos }: Draft, keep: number) => {
     const first = !id.current;
     const chat = id.current ??= crypto.randomUUID();
     const controller = request.current = new AbortController();
@@ -161,13 +165,13 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
     reply.current = EMPTY;
     pending.current = [];
     finished.current = null;
-    setMessages(now => [...now.slice(0, keep), { role: 'user', text: words }]);
+    setMessages(now => [...now.slice(0, keep), { role: 'user', text: words, ...(videos.length && { videos }) }]);
     setLive(EMPTY);
     setDoing(null);
     setProblem(null);
     setStatus('working');
     if (first) {
-      setTitle(words.slice(0, 60));
+      setTitle((words || videos[0].name).slice(0, 60));
       onStart(chat);
     }
     const end = (extra: Partial<Reply> = {}) => {
@@ -180,7 +184,7 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
     try {
       await stopping.current;
       const response = await fetch('/chat', {
-        method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: chat, text: words, keep }),
+        method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: chat, text: words, keep, videos }),
       });
       if (!response.ok || !response.body) return end({ error: (await response.json().catch(() => null))?.error ?? "Glacier didn't answer. Try again." });
       let ended = false;
@@ -216,8 +220,11 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
     }
   }, [onStart]);
 
-  const stop = useCallback(() => {
-    if (!busy) return;
+  function putBack(draft: Draft) {
+    setText(draft.text);
+    uploads.restore(draft.videos);
+  }
+  function stop() {
     request.current?.abort();
     const shown = status === 'working' ? { ...live, stopped: true } : { ...EMPTY, stopped: true };
     stopping.current = fetch('/chat', {
@@ -225,10 +232,15 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
     }).catch(() => {});
     setMessages(now => [...now, shown]);
     // Stopping also holds the message that was waiting its turn.
-    if (queued) setText(queued);
+    if (queued) putBack(queued);
     setQueued(null);
     setStatus('idle');
-  }, [busy, status, live, queued]);
+  }
+  function cancelEdit() {
+    setEditing(false);
+    setText('');
+    uploads.take();
+  }
 
   // A message typed while a reply was being written goes out when it ends.
   useEffect(() => {
@@ -241,11 +253,11 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[data-slot=popover-content]')) return;
       if (busy) stop();
-      else if (editing) { setEditing(false); setText(''); }
+      else if (editing) cancelEdit();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, editing, stop]);
+  });
 
   // Follow new text until the reader scrolls up.
   useLayoutEffect(() => {
@@ -259,14 +271,16 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
   }
 
   const lastQuestion = messages.findLastIndex(m => m.role === 'user');
-  const question = messages.findLast(m => m.role === 'user')?.text;
+  const asked = messages.findLast(m => m.role === 'user');
+  const question: Draft | undefined = asked && { text: asked.text, videos: asked.videos ?? [] };
+  const sendable = (!!text.trim() || !!uploads.list.length) && uploads.ready;
   function submit() {
-    const words = text.trim();
-    if (!words || words.length > MAX_MESSAGE || status === 'loading') return;
+    if (!sendable || text.length > MAX_MESSAGE || status === 'loading') return;
+    const draft = { text: text.trim(), videos: uploads.take() };
     setText('');
-    if (busy) return setQueued(queued ? `${queued}\n${words}` : words);
+    if (busy) return setQueued(queued ? { text: `${queued.text}\n${draft.text}`.trim(), videos: [...queued.videos, ...draft.videos] } : draft);
     setEditing(false);
-    send(words, editing ? lastQuestion : messages.length);
+    send(draft, editing ? lastQuestion : messages.length);
   }
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing) return;
@@ -274,16 +288,26 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
       event.preventDefault();
       submit();
     }
-    if (event.key === 'ArrowUp' && !text && !busy && question) {
+    if (event.key === 'ArrowUp' && !text && !uploads.list.length && !busy && question) {
       event.preventDefault();
       setEditing(true);
-      setText(question);
+      putBack(question);
     }
   }
   const retry = question ? () => send(question, lastQuestion) : undefined;
 
   const spoken = messages.at(-1);
-  return <div className="@container/main flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl">
+  return <div className="@container/main relative flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl"
+    onDragOver={event => { if (!sample && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setOver(true); } }}
+    onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false); }}
+    onDrop={event => {
+      if (sample || !event.dataTransfer.files.length) return;
+      event.preventDefault();
+      setOver(false);
+      uploads.add([...event.dataTransfer.files]);
+      box.current?.focus();
+    }}>
+    {over && <div className="fade pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-lg font-semibold">Drop videos to attach them</div>}
     <header className="flex h-(--header-height) shrink-0 items-center gap-1 px-4 lg:gap-2 lg:px-6">
       <SidebarTrigger className="-ml-1" />
       <Separator orientation="vertical" className="mx-2 h-4 data-vertical:self-auto" />
@@ -299,15 +323,15 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
         {started && <div ref={scroller} onScroll={onScroll} className="absolute -inset-x-4 inset-y-0 overflow-y-auto overscroll-y-none px-4 [scrollbar-gutter:stable_both-edges]">
           <div className="mx-auto flex max-w-180 flex-col gap-6.5 pt-6 pb-8 text-base leading-6.5">
             {/* The reply being written keeps its place in the list when it finishes, so nothing animates twice. */}
-            {(status === 'working' ? [...messages, live] : messages).map((message, i) => message.role === 'user' ? <Question key={i} text={message.text} />
+            {(status === 'working' ? [...messages, live] : messages).map((message, i) => message.role === 'user' ? <Question key={i} text={message.text} videos={message.videos} />
               : <Answer key={i} reply={message} decisions={decisions} onDecided={onDecided} live={i === messages.length} doing={i === messages.length ? doing : null}
                 onRetry={i === messages.length - 1 && !busy && !sample ? retry : undefined} />)}
             {status === 'waiting' && <Working label="Writing the reply" />}
             {status === 'loading' && <Working label="Opening the chat" />}
             {problem && <Problem text={problem} onRetry={retry} />}
             {queued && <div className="flex items-center justify-end gap-2 opacity-60">
-              <Button variant="ghost" size="icon-sm" aria-label="Don't send this" onClick={() => { setText(queued); setQueued(null); box.current?.focus(); }}><X /></Button>
-              <p className="max-w-[80%] rounded-[20px] bg-muted px-4 py-2 leading-6 wrap-anywhere whitespace-pre-wrap">{queued}<span className="sr-only"> (sends when the reply is done)</span></p>
+              <Button variant="ghost" size="icon-sm" aria-label="Don't send this" onClick={() => { putBack(queued); setQueued(null); box.current?.focus(); }}><X /></Button>
+              <p className="max-w-[80%] rounded-[20px] bg-muted px-4 py-2 leading-6 wrap-anywhere whitespace-pre-wrap">{[...queued.videos.map(v => v.name), queued.text].filter(Boolean).join('\n')}<span className="sr-only"> (sends when the reply is done)</span></p>
             </div>}
           </div>
         </div>}
@@ -316,23 +340,27 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
       </div>
       <form className="relative mx-auto w-full max-w-180" onSubmit={event => { event.preventDefault(); submit(); }}>
         {editing && <p className="fade flex items-center gap-2 px-4 pb-2 text-[13px] text-muted-foreground">Editing your last message
-          <button type="button" className="font-medium text-primary" onClick={() => { setEditing(false); setText(''); }}>Cancel</button></p>}
-        <div className={cn('flex rounded-[24px] border border-input bg-background shadow-[0_1px_2px_#17191d0a,0_10px_28px_#17191d12] transition-[padding] duration-300 focus-within:border-primary/50 dark:bg-card',
-          started ? 'items-end gap-2 py-1.5 pr-1.5 pl-5' : 'flex-col gap-1 pt-4 pr-3 pb-3 pl-5')}>
-          {sample ? <p className="flex min-h-10 flex-1 items-center text-base text-muted-foreground"><span><a href="/auth/login" className="font-medium text-primary">Sign in</a> to chat with Glacier.</span></p>
+          <button type="button" className="font-medium text-primary" onClick={cancelEdit}>Cancel</button></p>}
+        <div className={cn('grid grid-cols-[auto_minmax(0,1fr)_auto] items-end rounded-[24px] border border-input bg-background shadow-[0_1px_2px_#17191d0a,0_10px_28px_#17191d12] transition-[padding] duration-300 focus-within:border-primary/50 dark:bg-card',
+          started ? 'gap-x-1.5 p-1.5' : 'p-3')}>
+          {sample ? <p className="col-span-3 flex min-h-10 items-center px-3.5 text-base text-muted-foreground"><span><a href="/auth/login" className="font-medium text-primary">Sign in</a> to chat with Glacier.</span></p>
             : <>
+              <Attachments uploads={uploads} />
               <textarea ref={box} rows={1} value={text} onChange={event => setText(event.target.value)} onKeyDown={onKeyDown} maxLength={MAX_MESSAGE}
                 aria-label="Message" placeholder={started ? 'Reply to Glacier' : 'Ask Glacier anything'}
-                className={cn('field-sizing-content max-h-[40dvh] w-full min-w-0 flex-1 resize-none bg-transparent text-base leading-6.5 outline-none placeholder:text-muted-foreground', started ? 'py-[7px]' : 'min-h-7')} />
-              {busy && !text.trim()
-                ? <button type="button" onClick={stop} aria-label="Stop" className="grid size-10 shrink-0 place-items-center self-end rounded-full bg-foreground text-background transition-transform active:scale-95"><Square size={13} fill="currentColor" /></button>
-                : <button type="submit" disabled={!text.trim()} aria-label={busy ? 'Send next' : 'Send'}
-                  className="grid size-10 shrink-0 place-items-center self-end rounded-full bg-primary text-primary-foreground transition-[background-color,color,transform] duration-150 active:scale-95 disabled:bg-muted disabled:text-muted-foreground"><ArrowUp size={19} strokeWidth={2.2} /></button>}
+                className={cn('field-sizing-content max-h-[40dvh] w-full min-w-0 resize-none bg-transparent text-base leading-6.5 outline-none placeholder:text-muted-foreground', started ? 'col-start-2 row-start-2 py-[7px]' : 'col-span-3 row-start-2 mb-1 min-h-7 px-2 pt-1')} />
+              <label title="Attach videos" className={cn('col-start-1 grid size-10 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-within:ring-3 focus-within:ring-ring/50', started ? 'row-start-2' : 'row-start-3')}>
+                <Plus size={20} aria-hidden /><input type="file" multiple accept="video/mp4,.mp4" aria-label="Attach videos" className="sr-only"
+                  onChange={event => { uploads.add([...event.target.files ?? []]); event.target.value = ''; box.current?.focus(); }} /></label>
+              {busy && !text.trim() && !uploads.list.length
+                ? <button type="button" onClick={stop} aria-label="Stop" className="col-start-3 row-start-2 grid size-10 shrink-0 place-items-center rounded-full bg-foreground text-background transition-transform active:scale-95"><Square size={13} fill="currentColor" /></button>
+                : <button type="submit" disabled={!sendable} aria-label={busy ? 'Send next' : 'Send'}
+                  className={cn('col-start-3 grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-[background-color,color,transform] duration-150 active:scale-95 disabled:bg-muted disabled:text-muted-foreground', started ? 'row-start-2' : 'row-start-3')}><ArrowUp size={19} strokeWidth={2.2} /></button>}
             </>}
         </div>
       </form>
       <div className="min-h-0 overflow-y-auto overscroll-y-none">
-        {!started && <div className="fade mx-auto max-w-180 pt-6.5"><Sending value={words => send(words, 0)}>{children}</Sending></div>}
+        {!started && <div className="fade mx-auto max-w-180 pt-6.5"><Sending value={words => send({ text: words, videos: [] }, 0)}>{children}</Sending></div>}
       </div>
     </div>
     {/* Finished replies are announced once, not word by word. */}
@@ -341,8 +369,11 @@ function Conversation({ id: opened, sample, onStart, children }: { id: string | 
   </div>;
 }
 
-const Question = memo(({ text }: { text: string }) =>
-  <p className="rise ml-auto max-w-[85%] rounded-[20px] bg-muted px-4 py-2 leading-6 wrap-anywhere whitespace-pre-wrap">{text}</p>);
+const Question = memo(({ text, videos }: { text: string; videos?: Upload[] }) => <div className="rise flex flex-col items-end gap-2">
+  {videos && <ul className="flex flex-wrap justify-end gap-2">{videos.map(v => <li key={v.id}>
+    <video src={`${v.url}#t=0.5`} controls playsInline preload="metadata" aria-label={v.name} title={v.name} className="aspect-[9/16] h-64 rounded-2xl bg-black object-contain" /></li>)}</ul>}
+  {text && <p className="max-w-[85%] rounded-[20px] bg-muted px-4 py-2 leading-6 wrap-anywhere whitespace-pre-wrap">{text}</p>}
+</div>);
 Question.displayName = 'Question';
 
 const Working = ({ label }: { label: string }) => <p className="fade flex items-center gap-2.5 text-sm font-medium">

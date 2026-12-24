@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import { z } from 'zod';
 import { answer, nameChat } from '../../lib/assistant';
 import { DECISION_COLUMNS } from '../../lib/assistant-changes';
-import { MAX_MESSAGE, type Decision, type Event, type Message } from '../../lib/chat';
+import { MAX_MESSAGE, MAX_VIDEOS, type Decision, type Event, type Message } from '../../lib/chat';
 import { isDemo } from '../../lib/session';
 import { requireWrite, writeDb } from '../../lib/studio';
 
@@ -10,7 +10,10 @@ import { requireWrite, writeDb } from '../../lib/studio';
 export const maxDuration = 300;
 
 const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
-const Send = z.object({ id: z.uuid(), text: z.string().trim().min(1).max(MAX_MESSAGE), keep: z.number().int().min(0) });
+const Send = z.object({
+  id: z.uuid(), text: z.string().trim().max(MAX_MESSAGE), keep: z.number().int().min(0),
+  videos: z.array(z.object({ id: z.uuid(), name: z.string().min(1).max(255) })).max(MAX_VIDEOS),
+}).refine(message => message.text || message.videos.length);
 const Stop = z.object({ id: z.uuid(), reply: z.object({
   role: z.literal('assistant'), steps: z.array(z.string()), parts: z.array(z.looseObject({ type: z.enum(['text', 'posts', 'videos', 'comments', 'change']) })),
 }).nullable() });
@@ -33,13 +36,18 @@ export async function POST(request: Request) {
   try { await requireWrite(); } catch (error) { return fail(403, (error as Error).message); }
   const parsed = Send.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, `Write a message of up to ${MAX_MESSAGE} characters.`);
-  const { id, text, keep } = parsed.data;
+  const { id, text, keep, videos } = parsed.data;
   const sql = writeDb();
   const run = crypto.randomUUID();
-  const message: Message = { role: 'user', text };
+  // The browser only names an upload; where its file is comes from the record made when it was stored.
+  const stored = new Map(videos.length ? (await sql<{ id: string; path: string }[]>`select id, path from manual_uploads where id = any(${videos.map(v => v.id)}::uuid[])`)
+    .map(u => [u.id, u.path]) : []);
+  if (videos.some(v => !stored.has(v.id))) return fail(400, 'An attached video is no longer available. Attach it again.');
+  const message: Message = { role: 'user', text, ...(videos.length && { videos: videos.map(v => ({ ...v, url: stored.get(v.id)! })) }) };
+  const topic = text || videos[0].name;
   // `keep` drops the messages an edit or a retry replaces.
   const [chat] = await sql<{ messages: Message[] }[]>`
-    insert into chats (id, title, messages, run, run_at) values (${id}, ${text.slice(0, 60)}, ${sql.json([message] as never)}, ${run}, now())
+    insert into chats (id, title, messages, run, run_at) values (${id}, ${topic.slice(0, 60)}, ${sql.json([message] as never)}, ${run}, now())
     on conflict (id) do update set run = excluded.run, run_at = now(), updated_at = now(),
       messages = coalesce((select jsonb_agg(m order by n) from jsonb_array_elements(chats.messages) with ordinality e(m, n) where n <= ${keep}), '[]') || excluded.messages
     returning messages`;
@@ -60,7 +68,7 @@ export async function POST(request: Request) {
       const [row] = await sql`select 1 from chats where id = ${id} and run = ${run}`.catch(() => [1]);
       if (!row) stopped.abort();
     }, 2000);
-    const naming = chat.messages.length > 1 ? null : nameChat(text).then(async title => {
+    const naming = chat.messages.length > 1 ? null : nameChat(topic).then(async title => {
       await sql`update chats set title = ${title} where id = ${id}`;
       send({ title });
     }).catch(console.error);

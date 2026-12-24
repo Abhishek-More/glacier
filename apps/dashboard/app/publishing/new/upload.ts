@@ -10,6 +10,7 @@ const ATTEMPTS = 3;
 async function call<T>(url: string, init: RequestInit, attempts = 1): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     const response = await fetch(url, { ...init, cache: 'no-store' }).catch(() => null);
+    init.signal?.throwIfAborted();
     if (response?.ok) return response.json();
     const transient = !response || response.status >= 500 || response.status === 429;
     if (transient && attempt < attempts) {
@@ -23,7 +24,7 @@ async function call<T>(url: string, init: RequestInit, attempts = 1): Promise<T>
 }
 
 /** Uploads an MP4 to Postiz through the dashboard. Resolves to the manual_uploads row id and the media path. */
-export async function uploadVideo(file: File, onProgress?: (fraction: number) => void) {
+export async function uploadVideo(file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal) {
   if (!/\.mp4$/i.test(file.name) || (file.type && file.type !== 'video/mp4')) throw new Error('Choose an MP4 video.');
   if (!file.size) throw new Error('That file is empty.');
   if (file.size > MAX_UPLOAD_BYTES) throw new Error(`Videos must be ${MAX_UPLOAD_BYTES / 1024 / 1024} MB or smaller.`);
@@ -33,15 +34,17 @@ export async function uploadVideo(file: File, onProgress?: (fraction: number) =>
   });
   const url = `${ENDPOINT}?id=${id}`;
   try {
+    // Checked only once there is an id, so a cancelled upload is always deleted.
+    signal?.throwIfAborted();
     const chunks = Math.ceil(file.size / CHUNK_BYTES);
     onProgress?.(0);
     // The server answers with the next chunk it expects, so a retried chunk that already landed is skipped.
     for (let seq = 0; seq < chunks;) {
       const body = file.slice(seq * CHUNK_BYTES, (seq + 1) * CHUNK_BYTES);
-      ({ next: seq } = await call<{ next: number }>(`${url}&seq=${seq}`, { method: 'PUT', body }, ATTEMPTS));
+      ({ next: seq } = await call<{ next: number }>(`${url}&seq=${seq}`, { method: 'PUT', body, signal }, ATTEMPTS));
       onProgress?.(Math.min(seq * CHUNK_BYTES, file.size) / file.size);
     }
-    return await call<{ id: string; path: string }>(url, { method: 'POST' });
+    return await call<{ id: string; path: string }>(url, { method: 'POST', signal });
   } catch (error) {
     fetch(url, { method: 'DELETE' }).catch(() => {});
     throw error;

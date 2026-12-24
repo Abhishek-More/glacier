@@ -4,7 +4,7 @@ import { MAX_CHANNELS, publishableRenders, type PublishInput } from '../app/publ
 import { ALERTS, type AlertSettings } from './alerts';
 import { brandOf, state, text, tool, type Directory } from './assistant-tools';
 import { automation, type Brand } from './automation';
-import { MAX_REPLY, type ChangeView } from './chat';
+import { MAX_REPLY, type ChangeView, type Upload } from './chat';
 import { commentControl } from './comments';
 import { alertSettings, read } from './data';
 import { platform, today, ZONE } from './format';
@@ -80,15 +80,24 @@ const renderFor = (id: string) => read(async tx => (await tx<Render[]>`
     coalesce(d."postedTo", '{}') as "postedTo", coalesce(d.unsettled, false) as unsettled
   from ${publishableRenders(tx)} and v.id = ${id}`)[0]);
 
+/** An uploaded file in the shape of a render. It belongs to no brand, and only its own posts count against it. */
+async function uploadFor({ url }: Upload, brandId: string): Promise<Render> {
+  const sent = await read(async tx => tx<{ id: string; state: string }[]>`
+    select integration_id as id, state from deliveries where media_path = ${url} and state in ('confirmed', 'pending', 'unknown')`);
+  return { title: '', caption: '', brandId, preview: url, ready: true, postedTo: sent.map(d => d.id), unsettled: sent.some(d => d.state !== 'confirmed') };
+}
+
 /** The next free posting time for a brand, as the composer suggests it. */
-async function nextSlot(brand: Brand, accounts: string[]) {
+async function nextSlot(brand: Brand, accounts: string[], offered: Set<string>) {
   const { data } = await posts(today());
   const ids = new Set(accounts);
-  const [slot] = openSlots({
+  const slot = openSlots({
     times: brand.times, automated: brand.status === 'active' && brand.channels.some(c => c.automated), now: Date.now(),
     taken: data.filter(p => ids.has(p.integration.id)).map(p => Date.parse(p.publishDate)),
-  });
-  return slot ? new Date(slot) : null;
+  }).find(at => !offered.has(`${brand.id} ${at}`));
+  if (!slot) return null;
+  offered.add(`${brand.id} ${slot}`);
+  return new Date(slot);
 }
 
 function brandRows(brand: Brand, next: { status: string | null; times: string[] | null; needs_approval: boolean | null; default_caption: string | null; hashtags: string | null }) {
@@ -187,24 +196,33 @@ export const CHANGE_TOOLS = {
   }),
   post_video: tool({
     doing: 'Preparing the post', did: 'Prepared the post',
-    about: "Offers to post a finished video from list_videos that isn't scheduled yet. Null time picks the brand's next free time. Null title, caption and hashtags use the video's own with the brand's defaults.",
+    about: "Offers to post a finished video from list_videos that isn't scheduled yet, or a video the operator attached. Null time picks the brand's next free time. Null title, caption and hashtags use the video's own with the brand's defaults. Call once per video.",
     input: z.object({
-      ref: z.string().describe('A video ref, such as v3.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
-      title: text('Up to 100 characters.'), caption: text('Without hashtags.'), hashtags: text('Separated by spaces.'),
+      ref: z.string().describe('A video ref, such as v3, or an attached one, such as u1.'), brand: text('Brand or account name for an attached video, which needs one. Null for the others.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
+      title: text('Up to 100 characters. An attached video needs one.'), caption: text('Without hashtags.'), hashtags: text('Separated by spaces.'),
     }),
-    async run({ ref, when, time, platforms, title, caption, hashtags }, { refs, brands, offer }) {
+    async run({ ref, brand: wanted, when, time, platforms, title, caption, hashtags }, { refs, uploads, slots, brands, offer }) {
+      const upload = uploads.get(ref.trim());
       const found = refs.find(ref);
-      if (found?.kind !== 'videos') return { error: `Unknown video ${ref}. Use list_videos first.` };
-      const [render, setup, live] = await Promise.all([renderFor(found.item.id), automation(), channels()]);
+      if (!upload && found?.kind !== 'videos') return { error: `Unknown video ${ref}. Use list_videos first.` };
+      const id = upload?.id ?? found!.item.id;
+      const owner = brandOf(brands, wanted);
+      if (upload && !owner) return { error: `Which brand is this for? Brands: ${names(brands)}.` };
+      if (upload && !title?.trim()) return { error: 'Give this video a title. Ask what it is about if you do not know.' };
+      const [render, setup, live] = await Promise.all([upload ? uploadFor(upload, owner!.id) : renderFor(id), automation(), channels()]);
       const brand = setup.brands.find(b => b.id === render?.brandId);
       if (!render || !brand) return { error: "This video can't be posted by hand. It isn't finished, automation is handling it, or it was already posted." };
       if (render.unsettled) return { error: 'An earlier post of this video was never confirmed. It has to be checked in [Publishing](/publishing) first.' };
-      if (!render.ready) return { error: `This video has to be uploaded before it can be posted. The operator can do that in [the composer](/publishing/new?video=${found.item.id}).` };
+      if (!render.ready) return { error: `This video has to be uploaded before it can be posted. The operator can do that in [the composer](/publishing/new?video=${id}).` };
       const accounts = brands.find(b => b.id === brand.id)?.accounts.map(a => a.id) ?? [];
       const targets = live.data.filter(c => accounts.includes(c.id) && ['youtube', 'facebook', 'instagram'].includes(platform(c.identifier).key)
         && !c.disabled && !c.reconnectSuggested && !render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier)).slice(0, MAX_CHANNELS);
-      if (!targets.length) return { error: 'No connected account can take this video. It may already be posted there, or the account needs reconnecting in [Channels](/channels).' };
-      const at = when === 'now' ? new Date() : time ? parseTime(time) : await nextSlot(brand, accounts);
+      if (!targets.length) {
+        const posted = live.data.filter(c => accounts.includes(c.id) && render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier));
+        return { error: posted.length ? `This video already has a post on ${posted.map(c => `${c.name}, ${platform(c.identifier).name}`).join(' and ')}. A video goes to each account once.`
+          : 'No connected account can take this video. The account may need reconnecting in [Channels](/channels).' };
+      }
+      const at = when === 'now' ? new Date() : time ? parseTime(time) : await nextSlot(brand, accounts, slots);
       if (!at) return { error: time ? 'Write the time as YYYY-MM-DDTHH:MM.' : 'There is no free time in the next two weeks. Ask for one.' };
       if (when === 'schedule' && (at.getTime() < Date.now() + 5 * 60_000 || at.getTime() > Date.now() + 365 * DAY)) return { error: 'Schedule at least 5 minutes ahead and within a year.' };
       const copy = postCopy(render.caption, { defaultCaption: brand.default_caption, hashtags: brand.hashtags });
@@ -216,9 +234,9 @@ export const CHANGE_TOOLS = {
       const long = targets.find(c => full.length > captionLimit(platform(c.identifier).key) || body.length > 5000 || tags.length > 1000);
       if (long) return { error: `The caption is too long for ${platform(long.identifier).name}.` };
       offer({
-        targets: [`video:${found.item.id}`],
+        targets: [`video:${id}`],
         action: { type: 'publish', title: name, input: {
-          requestId: crypto.randomUUID(), source: { videoId: found.item.id }, brandId: brand.id, type: when, date: at.toISOString(),
+          requestId: crypto.randomUUID(), source: upload ? { uploadId: id } : { videoId: id }, brandId: brand.id, type: when, date: at.toISOString(),
           destinations: targets.map(c => ({ id: c.id, title: platform(c.identifier).key === 'instagram' ? '' : name, caption: body, hashtags: tags, visibility: 'public' })),
         } },
         view: {

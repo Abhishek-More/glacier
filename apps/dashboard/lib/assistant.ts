@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { CHANGE_TOOLS, DECISION_COLUMNS, type Offer } from './assistant-changes';
 import { directory, Refs, TOOLS, type Context, type Tool } from './assistant-tools';
-import { append, WAITING, type Block, type ChangeView, type Decision, type Decisions, type Event, type Message, type Part, type Reply } from './chat';
+import { append, WAITING, type Block, type ChangeView, type Decision, type Decisions, type Event, type Message, type Part, type Reply, type Upload } from './chat';
 import { ZONE } from './format';
 import { writeDb } from './studio';
 
@@ -22,7 +22,9 @@ Changing things: use a change tool when the operator asks for a change. It shows
 
 When asked to go through comments, offer a reply for each one that is waiting. Improve a suggested reply only if it is wrong or stiff.
 
-You can't connect or disconnect accounts, change an account's comment settings, write comment reply sets, upload files or edit a video. Link to the page for those.
+You can't connect or disconnect accounts, change an account's comment settings, write comment reply sets or edit a video. Link to the page for those.
+
+Attached videos: the operator can attach MP4 files, which you see as refs such as u1. You can't watch or hear them, so never describe or guess what happens in one. Post one with post_video. It needs a brand, a title and a caption. Write the title and caption yourself from what the operator says the video is about, or from a file name that makes it plain. If you can't tell the topic or the brand, ask for what's missing in one short question. When they give no time, offer the next free one.
 
 Showing items: to show posts, videos or comments, put a marker alone on its own line, such as [[posts:p1,p2]], [[videos:v3]] or [[comments:c4,c5]], using refs from the tools. The dashboard draws them with their time, title, account, picture and status, so don't repeat those details in text. Say what matters in a sentence before the marker. Don't mention refs or markers to the operator.
 
@@ -120,9 +122,14 @@ function splitter(refs: Refs, emit: (part: Part) => void) {
 const blocks = (message: Message): Block[] => message.role === 'user' ? [] : message.parts.filter(p => p.type !== 'text' && p.type !== 'change');
 
 /** Earlier messages as the model wrote them, with the facts behind any items it showed. */
-function replay(messages: Message[]): Item[] {
+function replay(messages: Message[], uploads: Map<string, Upload>): Item[] {
+  const refs = new Map([...uploads].map(([ref, { id }]) => [id, ref]));
   return messages.slice(-HISTORY).flatMap((message): Item[] => {
-    if (message.role === 'user') return [{ role: 'user', content: message.text }];
+    if (message.role === 'user') {
+      const files = message.videos?.map(v => ({ ref: refs.get(v.id), file: v.name }));
+      return [...files ? [{ role: 'developer', content: `Videos attached to the next message: ${JSON.stringify(files)}` }] : [],
+        { role: 'user', content: message.text || '(No words, only the attached video.)' }];
+    }
     const content = message.parts.map(p => p.type === 'text' ? p.text : p.type === 'change' ? '' : `[[${p.type}:${p.items.map(i => i.ref).join(',')}]]`).join('').trim();
     if (!content) return [];
     const shown = blocks(message).flatMap(b => b.items.map(({ preview: _, id: __, ...item }: Record<string, unknown>) => item));
@@ -178,6 +185,10 @@ export async function answer(chat: string, messages: Message[], signal: AbortSig
     ]);
     if (used && used.usd >= CAP) throw new Shown(`This month's $${CAP} chat budget is used up. It resets on the 1st, or raise CHAT_MONTHLY_USD.`);
     const refs = new Refs(messages.flatMap(blocks));
+    // A retry can carry the same file twice.
+    const files = new Map(messages.flatMap(m => m.role === 'user' ? m.videos ?? [] : []).map(v => [v.id, v]));
+    const uploads = new Map([...files.values()].map((file, i) => [`u${i + 1}`, file]));
+    const slots = new Set<string>();
     const show = (part: Part) => {
       reply.parts = append(reply.parts, part);
       emit(part.type === 'text' ? { text: part.text } : { block: part });
@@ -187,9 +198,9 @@ export async function answer(chat: string, messages: Message[], signal: AbortSig
     let changes: Offer[] = [];
     const offer = (next: Offer) => { changes = [...changes.filter(c => !c.targets.some(t => next.targets.includes(t))), next]; };
     const date = Date.now();
-    const input: Item[] = [...replay(messages.slice(0, -1)), {
+    const input: Item[] = [...replay(messages.slice(0, -1), uploads), {
       role: 'developer', content: `It is ${now.format(date)} in New York (${isoDay.format(date)}). Brands: ${JSON.stringify(brands.map(({ id: _, accounts, ...b }) => ({ ...b, accounts: accounts.map(a => `${a.name} on ${a.platform}`) })))}`,
-    }, ...offered, ...replay(messages.slice(-1))];
+    }, ...offered, ...replay(messages.slice(-1), uploads)];
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const { output, usage } = await turn(input, signal, split.push);
       await spend(usage);
@@ -210,7 +221,7 @@ export async function answer(chat: string, messages: Message[], signal: AbortSig
         emit({ step: step.doing, did: step.did });
       }
       input.push(...await Promise.all(calls.map(async call => ({
-        type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(await runTool(call.name, call.arguments, { refs, brands, offer })),
+        type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(await runTool(call.name, call.arguments, { refs, uploads, slots, brands, offer })),
       }))));
     }
     throw new Shown('That took too many steps. Ask for one part of it at a time.');
