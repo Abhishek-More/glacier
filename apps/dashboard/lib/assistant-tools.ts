@@ -7,9 +7,9 @@ import { automation } from './automation';
 import { channelLinks } from './channel-mapping';
 import { ALERTS } from './alerts';
 import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
-import { accounts, commentControl, inbox, QUEUES } from './comments';
+import { accounts, commentControl, inbox, QUEUES, type Comment } from './comments';
 import { costs } from './costs';
-import { alertSettings, health, isOnline, library, postVideos, video } from './data';
+import { alertSettings, health, isOnline, library, postVideos, video, type Video } from './data';
 import { platform, today, ZONE } from './format';
 import { channels, excerpt, posts, recentReleases, released, settle, type Post } from './postiz';
 import { studioData } from './studio';
@@ -20,12 +20,13 @@ const moment = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'shor
 const when = (date: Date | string) => moment.format(new Date(date));
 const has = (text: string | null | undefined, part: string) => !!text?.toLowerCase().includes(part.toLowerCase());
 
-type Items = { posts: PostItem; videos: VideoItem; comments: CommentItem };
+export type Items = { posts: PostItem; videos: VideoItem; comments: CommentItem };
 type Kind = keyof Items;
+export type Found = { kind: Kind; item: Items[Kind] };
 
 /** Names every item the model has seen in this chat, so it can point at one instead of copying its details. */
 export class Refs {
-  private items = new Map<string, { kind: Kind; item: Items[Kind] }>();
+  private items = new Map<string, Found>();
   private next = 1;
 
   constructor(blocks: Block[]) {
@@ -42,11 +43,11 @@ export class Refs {
     return named;
   }
 
-  find(ref: string) { return this.items.get(ref.trim()); }
+  find(ref: string): Found | undefined | Promise<Found | undefined> { return this.items.get(ref.trim()); }
 
   /** The items a [[posts:p1,p2]] marker names, or null when it names none we know. */
   block(kind: string, refs: string): Block | null {
-    const items = refs.split(',').map(ref => this.find(ref)).filter(e => e?.kind === kind).map(e => e!.item);
+    const items = refs.split(',').map(ref => this.items.get(ref.trim())).filter(e => e?.kind === kind).map(e => e!.item);
     return items.length ? { type: kind, items } as Block : null;
   }
 }
@@ -85,6 +86,13 @@ export async function postItems(refs: Refs, list: Post[]) {
     });
   });
 }
+
+export const videoItem = (v: Video) => ({ id: v.id, at: v.created_at.toISOString(), title: v.title ?? v.tip, brand: v.niche, status: v.status, preview: v.preview_url, href: `/videos/${v.id}` });
+
+export const commentItem = (c: Comment) => ({
+  id: c.id, at: c.occurred_at.toISOString(), title: c.title ?? 'Post', account: c.brand, platform: c.platform, body: c.body,
+  reply: c.response, status: c.state, href: `/comments?edit=${c.id}`,
+});
 
 export const text = (description: string) => z.string().nullable().describe(description);
 const BRAND = text('Brand, niche or account name. Null for all.');
@@ -134,7 +142,7 @@ export const TOOLS = {
       const { list, counts } = await library({ q: search ?? undefined, status: status ?? undefined, brand: match?.id },
         Math.max(1, Math.min(limit, MAX_ROWS)), (await recentReleases()).map(p => p.id));
       return { counts: Object.fromEntries(counts), videos: list.map(v => {
-        const item = refs.add('videos', { id: v.id, at: v.created_at.toISOString(), title: v.title ?? v.tip, brand: v.niche, status: v.status, preview: v.preview_url, href: `/videos/${v.id}` });
+        const item = refs.add('videos', videoItem(v));
         return { ref: item.ref, title: item.title, topic: v.tip, brand: v.niche, status: v.status, created: when(v.created_at), link: item.href,
           ...(v.status === 'generating' && { stage: v.stage, progress: v.progress }), ...(v.error && { error: v.error.slice(0, 200) }) };
       }) };
@@ -142,9 +150,9 @@ export const TOOLS = {
   }),
   read_video: tool({
     doing: 'Reading the script', did: 'Read the script', about: 'One video in full: script, caption, stages and any error.',
-    input: z.object({ ref: z.string().describe('A video ref from list_videos, such as v3.') }),
+    input: z.object({ ref: z.string().describe('A video ref from list_videos.') }),
     async run({ ref }, { refs }) {
-      const found = refs.find(ref);
+      const found = await refs.find(ref);
       const row = found?.kind === 'videos' ? await video(found.item.id) : null;
       if (!row) return { error: 'Unknown video. Use list_videos first.' };
       return { title: row.title, topic: row.tip, brand: row.niche, status: row.status, error: row.error, seconds: row.duration_seconds,
@@ -162,10 +170,7 @@ export const TOOLS = {
         inbox({ states: QUEUES[queue], brand: match?.id, q: search ?? undefined, page: 1 }), commentControl(),
       ]);
       return { total, waiting: count(QUEUES.review), sending_paused: control.paused || control.comments, comments: rows.map(c => {
-        const item = refs.add('comments', {
-          id: c.id, at: c.occurred_at.toISOString(), title: c.title ?? 'Post', account: c.brand, platform: c.platform, body: c.body,
-          reply: c.response, status: c.state, href: `/comments?edit=${c.id}`,
-        });
+        const item = refs.add('comments', commentItem(c));
         return { ref: item.ref, viewer_wrote: c.body.slice(0, 500), video: c.title, brand: c.brand, platform: platform(c.platform).name, time: when(c.occurred_at),
           status: c.state, [c.state === 'review' ? 'suggested_reply' : 'reply']: c.response, link: item.href };
       }) };

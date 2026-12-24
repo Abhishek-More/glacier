@@ -1,8 +1,8 @@
 import 'server-only';
-import { cacheLife, cacheTag, io, updateTag } from 'next/cache';
+import { cacheLife, cacheTag, io, revalidateTag, updateTag } from 'next/cache';
 import { demoChannelMetrics, demoChannels, demoPostMetrics, demoPosts } from './demo';
 import { today } from './format';
-import { isDemo } from './session';
+import { isDemo, viaMcp } from './session';
 
 export type Channel = {
   id: string;
@@ -95,10 +95,12 @@ export const POSTIZ_PUBLIC = process.env.POSTIZ_PUBLIC_URL || process.env.POSTIZ
 const CHANNELS = 'postiz-channels';
 const POSTS = 'postiz-posts';
 
-/** Expires cached channels and posts so the action's re-render reads Postiz again. Server actions only. */
+/** Expires cached channels and posts so the action's re-render reads Postiz again. Server actions and /mcp only. */
 export function invalidatePostiz() {
-  updateTag(CHANNELS);
-  updateTag(POSTS);
+  // updateTag throws in a route handler, which would hide that Postiz already accepted the change.
+  const expire = viaMcp.getStore() ? (tag: string) => revalidateTag(tag, { expire: 0 }) : updateTag;
+  expire(CHANNELS);
+  expire(POSTS);
 }
 
 // Postiz allows 30 API requests an hour by default, shared with the distributor, so every read is cached remotely,

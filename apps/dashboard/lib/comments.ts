@@ -82,7 +82,7 @@ export const PAGE_SIZE = 20;
 export const QUEUES = {
   review: ['review'], issues: ['unknown', 'failed', 'quarantined'], queued: ['ready', 'sending', 'pending'], all: STATES,
 } satisfies Record<string, readonly State[]>;
-type Filter = { states: readonly State[]; brand?: string; channel?: string; q?: string; page: number };
+type Filter = { states: readonly State[]; id?: string; brand?: string; channel?: string; q?: string; page: number };
 
 /** Viewer comments only: a null external_id is the first comment we post ourselves.
  *  Returns every page up to `page`, plus one more row so the last one knows what follows it. */
@@ -94,6 +94,7 @@ export const inbox = (filter: Filter) => read(async tx => {
     join comment_settings s on s.channel_id = c.channel_id
     where c.external_id is not null ${filter.brand ? tx`and ch.niche_id = ${filter.brand}` : tx``}
     ${filter.channel ? tx`and c.channel_id = ${filter.channel}` : tx``}
+    ${filter.id ? tx`and c.id = ${filter.id}` : tx``}
     ${like ? tx`and (c.body ilike ${like} or c.post_id ilike ${like}
       or coalesce(v.script->>'title', v.narration->>'title') ilike ${like})` : tx``}`;
   const counts = new Map((await tx<{ state: State; count: number }[]>`

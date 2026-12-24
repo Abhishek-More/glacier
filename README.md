@@ -86,6 +86,22 @@ The setup script prints the redirect addresses to paste into Google and Meta. Yo
 2. Open **Compose**, upload a video and select the channels you want to post to.
 3. Add your captions and choose **Save as draft**, **Schedule** or **Publish now**.
 
+### Use it from Claude
+
+Ask Claude about your schedule, comments, numbers and costs, or have it move posts, answer comments, make videos and change automation, without opening the dashboard. Claude shows you each change first, then asks before running it.
+
+You need `MCP_TOKEN` from `deploy/.env`. If it isn't there, run `./deploy/setup.sh` again.
+
+- **Claude on the web, desktop or phone:** [add a custom connector](https://claude.ai/customize/connectors) with the URL `https://glacier.<your domain>/mcp`. Choose **API key**, paste the token and send it as **Authorization: Bearer**. This needs a real domain.
+- **Claude Code**, which also works with `http://localhost:3000`:
+
+  ```sh
+  claude mcp add --transport http glacier https://glacier.<your domain>/mcp --header "Authorization: Bearer <token>"
+  ```
+
+> [!WARNING]
+> The token gives full control of Glacier, so keep it private. Don't set `confirm_change` to always allow: Claude reads comments written by strangers, and your approval is what stops one from talking it into a change.
+
 ### Update or stop
 
 - **Update or change a setting:** run `git pull`, edit `deploy/.env` if needed, then run `./deploy/setup.sh` again.

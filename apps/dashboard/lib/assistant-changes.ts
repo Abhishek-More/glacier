@@ -15,7 +15,7 @@ import { instant, openSlots } from './slots';
 import { studioData } from './studio';
 
 type AlertKey = (typeof ALERTS)[number]['key'];
-/** What a card does when it's confirmed. Stored in chat_changes, run by app/chat-actions.ts through each page's own action. */
+/** What a card, or a change offered over /mcp, does when it's confirmed. Stored in chat_changes, run by app/chat-actions.ts through each page's own action. */
 export type Action =
   | { type: 'posts'; operation: Operation; posts: { id: string; date: string; at?: string; platform: string; title: string; said: string; done?: boolean }[] }
   | { type: 'comment'; id: string; move: 'reply' | 'ignore'; text?: string; version?: string }
@@ -121,7 +121,7 @@ export const CHANGE_TOOLS = {
     about: `Offers to change scheduled, draft or failed posts from list_posts. move sets a new time; approve schedules a draft, keeping its time when time is null; draft takes a scheduled post off the schedule; cancel deletes it; publish_now is for drafts; retry is for failed posts. Put every post for the same action in one call.`,
     input: z.object({
       action: z.enum(['move', 'approve', 'draft', 'cancel', 'publish_now', 'retry']),
-      posts: z.array(z.object({ ref: z.string().describe('A post ref, such as p1.'), time: TIME })), platforms: PLATFORMS,
+      posts: z.array(z.object({ ref: z.string().describe('A post ref from list_posts.'), time: TIME })), platforms: PLATFORMS,
     }),
     async run({ action, posts: wanted, platforms }, { refs, offer }) {
       if (!wanted.length) return { error: 'Name at least one post.' };
@@ -132,7 +132,7 @@ export const CHANGE_TOOLS = {
       const changes: (Action & { type: 'posts' })['posts'] = [];
       const skipped: string[] = [];
       for (const { ref, time } of wanted) {
-        const found = refs.find(ref);
+        const found = await refs.find(ref);
         if (found?.kind !== 'posts' || !('channels' in found.item)) return { error: `Unknown post ${ref}. Use list_posts first.` };
         const { item } = found;
         const at = time && (action === 'move' || action === 'approve') ? parseTime(time) : null;
@@ -171,9 +171,9 @@ export const CHANGE_TOOLS = {
   answer_comment: tool({
     doing: 'Preparing a reply', did: 'Prepared replies',
     about: `Offers to reply to one viewer comment from list_comments, or to ignore it. Null text uses the suggested reply. Write replies in the brand's casual voice, up to ${MAX_REPLY} characters. Call once per comment.`,
-    input: z.object({ ref: z.string().describe('A comment ref, such as c4.'), action: z.enum(['reply', 'ignore']), text: text('The reply to send.') }),
+    input: z.object({ ref: z.string().describe('A comment ref from list_comments.'), action: z.enum(['reply', 'ignore']), text: text('The reply to send.') }),
     async run({ ref, action, text: words }, { refs, offer }) {
-      const found = refs.find(ref);
+      const found = await refs.find(ref);
       if (found?.kind !== 'comments' || !('body' in found.item)) return { error: `Unknown comment ${ref}. Use list_comments first.` };
       const { item } = found;
       const row = await commentRow(item.id);
@@ -198,12 +198,12 @@ export const CHANGE_TOOLS = {
     doing: 'Preparing the post', did: 'Prepared the post',
     about: "Offers to post a finished video from list_videos that isn't scheduled yet, or a video the operator attached. Null time picks the brand's next free time. Null title, caption and hashtags use the video's own with the brand's defaults. Call once per video.",
     input: z.object({
-      ref: z.string().describe('A video ref, such as v3, or an attached one, such as u1.'), brand: text('Brand or account name for an attached video, which needs one. Null for the others.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
+      ref: z.string().describe('A video ref from list_videos, or an attached one, such as u1.'), brand: text('Brand or account name for an attached video, which needs one. Null for the others.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
       title: text('Up to 100 characters. An attached video needs one.'), caption: text('Without hashtags.'), hashtags: text('Separated by spaces.'),
     }),
     async run({ ref, brand: wanted, when, time, platforms, title, caption, hashtags }, { refs, uploads, slots, brands, offer }) {
       const upload = uploads.get(ref.trim());
-      const found = refs.find(ref);
+      const found = await refs.find(ref);
       if (!upload && found?.kind !== 'videos') return { error: `Unknown video ${ref}. Use list_videos first.` };
       const id = upload?.id ?? found!.item.id;
       const owner = brandOf(brands, wanted);

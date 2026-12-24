@@ -29,6 +29,7 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       CHAT_MONTHLY_USD: ${CHAT_MONTHLY_USD:-20}
+      MCP_TOKEN: ${MCP_TOKEN:-}
     healthcheck:
       test: [CMD, node, -e, "fetch('http://localhost:3000/auth/login').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 5s

@@ -6,7 +6,7 @@ import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import postgres from 'postgres';
 import { isOnline, read, type Beat, type Script } from './data';
-import { ADMIN, isDemo, SESSION, signature, studioNeedsLogin } from './session';
+import { ADMIN, isDemo, SESSION, signature, studioNeedsLogin, viaMcp } from './session';
 
 export type Tip = { id: string; niche: string; mistake: string; fix: string };
 export type Draft = {
@@ -34,6 +34,8 @@ const DEMO_REFUSAL = 'Changes are off in the demo.';
  * Until sign-in is configured, a deployment serves everyone the demo.
  */
 export async function sessionGate(request: NextRequest) {
+  // Checks its own token instead of the session cookie.
+  if (request.nextUrl.pathname === '/mcp' && !request.headers.has('next-action')) return NextResponse.next();
   if (request.method === 'GET' || request.method === 'HEAD' || !await isDemo()) return NextResponse.next();
   // Next also runs 'use cache' functions by action id (first hex digit 8-f), which would return real Postiz data. Server
   // actions (0-7) refuse in requireWrite() with a message the page can show.
@@ -57,8 +59,13 @@ async function sameOrigin() {
   return origin;
 }
 
-/** Call first in every server action and upload route. Throws unless this is a same-origin request from the admin. Returns the origin. */
+/**
+ * Call first in every server action and upload route. Throws unless this is a same-origin request from the admin, or came
+ * through /mcp, whose token no browser sends by itself. Returns the origin.
+ */
 export async function requireWrite() {
+  const mcp = viaMcp.getStore();
+  if (mcp) return mcp;
   const origin = await sameOrigin();
   if (await isDemo()) throw new Error(DEMO_REFUSAL);
   return origin;
@@ -76,7 +83,7 @@ export function writeDb(): postgres.Sql {
  * The origin the browser used: x-forwarded-* on Vercel, Host locally. nextUrl rewrites 127.0.0.1 to localhost in dev, which
  * would break the registered redirect URI and drop the session cookie on the way back.
  */
-function publicOrigin(request: NextRequest) {
+export function publicOrigin(request: NextRequest) {
   const first = (name: string) => request.headers.get(name)?.split(',')[0].trim();
   return `${first('x-forwarded-proto') ?? request.nextUrl.protocol.slice(0, -1)}://${first('x-forwarded-host') ?? first('host')}`;
 }
