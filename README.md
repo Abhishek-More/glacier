@@ -60,7 +60,7 @@ Check **Publishing** to see which posts are scheduled, which went live and which
 
 ### Reply to comments
 
-Review comments across accounts in one inbox. Reply yourself, edit a suggested response or turn on automatic replies. Glacier holds suspicious comments for review.
+Review comments across accounts in one inbox. Reply yourself, edit a suggested response or turn on automatic replies. Glacier holds suspicious comments for review. (I use GPT-Terra for comment management but you can use a lighter/stronger model)
 
 ![The comments inbox, with a viewer's question open and a reply box](docs/comments.webp)
 
