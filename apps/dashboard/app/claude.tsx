@@ -71,6 +71,11 @@ export function UseInClaude({ mcp, demo, web, code }: { mcp: string; demo: boole
         {demo ? <Open href={GUIDE}>Install Glacier</Open> : <Open href={web ? 'https://claude.ai/new'
           : `https://claude.ai/customize/connectors?${new URLSearchParams({ modal: 'add-custom-connector', connectorName: 'Glacier', connectorUrl: mcp })}`}>Open Claude</Open>}
       </div>}
+      {/* Claude sometimes opens the page without the form, for example after signing in on the way. */}
+      {!web && !demo && reachable && <div className="-mt-2 space-y-2">
+        <p className="text-muted-foreground">Form didn’t open? In Claude, press <b className="font-medium text-foreground">Add</b>, then <b className="font-medium text-foreground">Add custom connector</b>, and paste this address:</p>
+        <p className="flex items-center justify-between gap-2 rounded-[10px] bg-muted py-1.5 pr-1.5 pl-3.5"><span className="min-w-0 wrap-anywhere select-all">{mcp}</span><CopyButton text={mcp} /></p>
+      </div>}
       {!demo && <div className="space-y-1 border-t pt-4.5">
         <div className="flex items-center justify-between gap-4">
           <p className="flex items-center gap-2.5"><Terminal size={17} className="shrink-0 text-muted-foreground" aria-hidden />{code ? 'Claude Code is connected' : 'Using Claude Code?'}</p>
