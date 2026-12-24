@@ -34,8 +34,8 @@ const DEMO_REFUSAL = 'Changes are off in the demo.';
  * Until sign-in is configured, a deployment serves everyone the demo.
  */
 export async function sessionGate(request: NextRequest) {
-  // Claude calls these, and they check its tokens instead of the session cookie.
-  if (['/mcp', '/auth/token'].includes(request.nextUrl.pathname) && !request.headers.has('next-action')) return NextResponse.next();
+  // Connected apps call these without the session cookie. /mcp and /auth/token check the app's own, and /auth/register gives no access.
+  if (['/mcp', '/auth/token', '/auth/register'].includes(request.nextUrl.pathname) && !request.headers.has('next-action')) return NextResponse.next();
   if (request.method === 'GET' || request.method === 'HEAD' || !await isDemo()) return NextResponse.next();
   // Next also runs 'use cache' functions by action id (first hex digit 8-f), which would return real Postiz data. Server
   // actions (0-7) refuse in requireWrite() with a message the page can show.

@@ -1,4 +1,4 @@
-import { exchange } from '../../../lib/claude';
+import { exchange } from '../../../lib/mcp-access';
 
 export async function POST(request: Request) {
   const result = await exchange(new URLSearchParams(await request.text()));

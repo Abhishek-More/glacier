@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import { postItems, Refs } from '../lib/assistant-tools';
 import type { Message } from '../lib/chat';
-import { CLIENTS, connections, type App } from '../lib/claude';
+import { connections } from '../lib/mcp-access';
 import { ago, platform, today, ZONE } from '../lib/format';
 import { posts, settle } from '../lib/postiz';
 import { isDemo, studioNeedsLogin } from '../lib/session';
@@ -12,7 +12,7 @@ import { loadReport } from './analytics/report';
 import { parseRange } from './analytics/range';
 import { Attention } from './attention';
 import { Chat } from './chat';
-import { UseInClaude } from './claude';
+import { ConnectApps } from './connect';
 
 // Confirming a card can change many posts, one Postiz request at a time.
 export const maxDuration = 300;
@@ -23,23 +23,24 @@ export default function Page() {
 
 async function Overview() {
   await io();
-  const claude = <Suspense><Claude /></Suspense>;
-  if (await isDemo()) return <Chat sample={await sample()} claude={claude} />;
-  return <Chat sample={null} claude={claude}><Suspense><Attention /></Suspense></Chat>;
+  const connect = <Suspense><Connect /></Suspense>;
+  if (await isDemo()) return <Chat sample={await sample()} connect={connect} />;
+  return <Chat sample={null} connect={connect}><Suspense><Attention /></Suspense></Chat>;
 }
 
 const date = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'long', day: 'numeric' });
 
-async function Claude() {
+async function Connect() {
   const demo = await isDemo();
   // Without Google sign-in nobody could press Allow.
   if (!demo && !studioNeedsLogin()) return null;
   const list = demo ? [] : await settle(connections()) ?? [];
-  const find = (app: App) => {
-    const found = list.find(c => CLIENTS[c.client_id].app === app);
-    return found ? { since: date.format(found.since), used: found.used && ago(found.used) } : null;
-  };
-  return <UseInClaude mcp={`${publicOrigin(await headers())}/mcp`} demo={demo} web={find('web')} code={find('code')} />;
+  // Connecting a known app again adds to it. Other apps each get their own line.
+  const apps = Object.fromEntries([...Map.groupBy(list, c => c.app ?? c.id)].map(([key, group]) => {
+    const used = Math.max(...group.map(c => +(c.used ?? 0)));
+    return [key, { ids: group.map(c => c.id), name: group[0].name, since: date.format(group[0].since), used: used ? ago(used) : null }];
+  }));
+  return <ConnectApps mcp={`${publicOrigin(await headers())}/mcp`} demo={demo} apps={apps} />;
 }
 
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });

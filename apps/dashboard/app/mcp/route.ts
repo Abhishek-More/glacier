@@ -4,7 +4,7 @@ import { ALL, runTool, save } from '../../lib/assistant';
 import type { Offer } from '../../lib/assistant-changes';
 import { commentItem, directory, postItems, Refs, TOOLS, videoItem, type Found, type Items } from '../../lib/assistant-tools';
 import type { ChangeView } from '../../lib/chat';
-import { isClaude } from '../../lib/claude';
+import { hasAccess } from '../../lib/mcp-access';
 import { inbox, isId, STATES } from '../../lib/comments';
 import { video } from '../../lib/data';
 import { today, ZONE } from '../../lib/format';
@@ -13,7 +13,7 @@ import { viaMcp } from '../../lib/session';
 import { publicOrigin, writeDb } from '../../lib/studio';
 import { decide } from '../chat-actions';
 
-// The chat's tools for Claude, over MCP. Every request carries the access Claude got at /auth/token and stands alone.
+// The chat's tools for Claude, ChatGPT and other AI apps, over MCP. Every request carries the access the app got at /auth/token and stands alone.
 export const maxDuration = 300;
 
 const INSTRUCTIONS = `Glacier runs several short-form video brands for one operator. It writes and renders videos, schedules them to YouTube, Facebook and Instagram, and collects viewer comments, analytics and costs.
@@ -119,7 +119,7 @@ const optional = (input: z.ZodObject) => z.object(Object.fromEntries(Object.entr
   .map(([key, field]) => [key, field.safeParse(null).success ? field.default(null) : field])));
 
 const tools = Object.entries(ALL).map(([name, { about, input }]) => ({
-  name, description: about, inputSchema: optional(input), annotations: { readOnlyHint: Object.hasOwn(TOOLS, name), destructiveHint: false },
+  name, description: about, inputSchema: optional(input), annotations: { readOnlyHint: Object.hasOwn(TOOLS, name), destructiveHint: false, openWorldHint: false },
 }));
 
 const handler = createMcpHandler(() => {
@@ -136,8 +136,8 @@ const handler = createMcpHandler(() => {
 export async function POST(request: Request) {
   const given = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   const origin = publicOrigin(request.headers);
-  if (!given || !await isClaude(given)) {
-    // Claude starts signing in when it sees this.
+  if (!given || !await hasAccess(given)) {
+    // The app starts signing in when it sees this.
     return Response.json({ error: 'Sign in to use Glacier.' }, { status: 401, headers: {
       'WWW-Authenticate': `Bearer ${given ? 'error="invalid_token", ' : ''}resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
     } });

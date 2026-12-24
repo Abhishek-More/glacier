@@ -1,7 +1,8 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { backToClaude, disconnectApp, grant, readSignIn, type App } from '../lib/claude';
+import { z } from 'zod';
+import { backToApp, endAccess, findClient, grant, readSignIn } from '../lib/mcp-access';
 import { requireWrite } from '../lib/studio';
 
 /** The Allow button. The request comes back from the page, so it's checked again. */
@@ -10,15 +11,16 @@ export async function allow(form: FormData) {
   // The page sends signed-out people to sign in, then back to itself.
   const origin = await requireWrite().catch(() => redirect(`/auth/authorize?${new URLSearchParams(fields)}`));
   const request = readSignIn(fields, origin);
-  if (!request) redirect('/auth/authorize');
-  redirect(backToClaude(request, origin, { code: await grant(request) }));
+  const client = request && await findClient(request);
+  if (!client) redirect('/auth/authorize');
+  redirect(backToApp(request, origin, { code: await grant(request, client.name) }));
 }
 
 /** Returns a problem to show, or ''. */
-export async function disconnect(app: App): Promise<string> {
+export async function disconnect(ids: string[]): Promise<string> {
   try {
     await requireWrite();
-    await disconnectApp(app);
+    await endAccess(z.array(z.uuid()).parse(ids));
     return '';
   } catch (error) {
     console.error(error);

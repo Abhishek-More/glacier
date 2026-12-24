@@ -1,0 +1,217 @@
+import 'server-only';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { lookup } from 'node:dns';
+import { get } from 'node:https';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { z } from 'zod';
+import { signature, studioNeedsLogin } from './session';
+import { writeDb } from './studio';
+
+// OAuth 2.1 for /mcp: the admin allows an app once, then it renews its own access.
+/** The apps Glacier knows, by the client metadata address each one publishes. Any other app can ask too, and is shown as unknown. */
+const CLIENTS = {
+  'https://claude.ai/oauth/mcp-oauth-client-metadata': { name: 'Claude', app: 'claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] },
+  'https://claude.ai/oauth/claude-code-client-metadata': { name: 'Claude Code', app: 'claude-code', redirect_uris: ['http://localhost/callback', 'http://127.0.0.1/callback'] },
+  // ChatGPT uses these fixed addresses because the server metadata promises `iss` in every answer.
+  'https://chatgpt.com/oauth/client.json': { name: 'ChatGPT', app: 'chatgpt', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'] },
+} as const;
+export type App = (typeof CLIENTS)[keyof typeof CLIENTS]['app'];
+type Client = { name: string; app: App | null; redirect_uris: readonly string[] };
+
+const known = (id: string): Client | null => Object.hasOwn(CLIENTS, id) ? CLIENTS[id as keyof typeof CLIENTS] : null;
+
+const CODE_MS = 60_000;
+const ACCESS_S = 3600;
+const IDLE = '90 days';
+
+type Kind = 'code' | 'access' | 'refresh';
+/** `n` is when a code or access token expires, and which version a refresh token is. */
+function issue(kind: Kind, id: string, n: number) {
+  const value = `${id}.${n}`;
+  return `${value}.${signature(value, `mcp-${kind}`)}`;
+}
+
+function verify(kind: Kind, token: string | null) {
+  const [, id, n, given] = /^([0-9a-f-]{36})\.(\d{1,15})\.([0-9a-f]{64})$/.exec(token ?? '') ?? [];
+  if (!given || !studioNeedsLogin()) return null;
+  if (!timingSafeEqual(Buffer.from(given), Buffer.from(signature(`${id}.${n}`, `mcp-${kind}`)))) return null;
+  if (kind !== 'refresh' && Number(n) <= Date.now()) return null;
+  return { id, n: Number(n) };
+}
+
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+const loopback = (url: URL) => url.protocol === 'http:' && LOOPBACK.includes(url.hostname);
+/** Websites, programs on this computer, and app links such as cursor://. Never an address that runs or reads something in the browser. */
+const canReturn = (uri: string) => {
+  const url = URL.parse(uri);
+  return !!url && !url.hash && !url.username && !url.password && (url.protocol === 'https:' || loopback(url)
+    || !/^(https?|wss?|ftp|file|filesystem|blob|data|javascript|vbscript|about|view-source|intent|content):$/.test(url.protocol));
+};
+
+const Metadata = z.object({
+  // Written by the app. Invisible and direction-changing characters could make it read as something else.
+  client_name: z.string().optional().transform(name => name?.replace(/[\p{C}\p{Z}\s]+/gu, ' ').trim().slice(0, 60) || 'Unnamed app'),
+  redirect_uris: z.array(z.string().max(500).refine(canReturn)).min(1).max(10),
+});
+// Sign-in passes the whole request through a cookie, which holds 4 KB.
+const MAX_REGISTRATION = 1200;
+
+/** Signs what an app says about itself into its id, so nothing is stored until the admin allows it. Null if it can't be used. */
+export function register(body: unknown) {
+  const { data } = Metadata.safeParse(body);
+  if (!data || !studioNeedsLogin()) return null;
+  const value = Buffer.from(JSON.stringify(data)).toString('base64url');
+  if (value.length > MAX_REGISTRATION) return null;
+  return { client_id: `app.${value}.${signature(value, 'mcp-client')}`, ...data };
+}
+
+function registered(id: string): Client | null {
+  const [, value, given] = /^app\.([\w-]+)\.([0-9a-f]{64})$/.exec(id) ?? [];
+  if (!given || !studioNeedsLogin() || !timingSafeEqual(Buffer.from(given), Buffer.from(signature(value, 'mcp-client')))) return null;
+  const { client_name, redirect_uris } = JSON.parse(Buffer.from(value, 'base64url').toString()) as z.infer<typeof Metadata>;
+  return { name: client_name, app: null, redirect_uris };
+}
+
+const PRIVATE = new BlockList();
+for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24],
+  ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]] as const) PRIVATE.addSubnet(net, bits);
+// Public IPv6 is 2000::/3, less the parts that can carry an IPv4 address.
+const PUBLIC6 = new BlockList();
+PUBLIC6.addSubnet('2000::', 3, 'ipv6');
+const WRAPPED = new BlockList();
+WRAPPED.addSubnet('2001::', 23, 'ipv6');
+WRAPPED.addSubnet('2002::', 16, 'ipv6');
+const isPublic = (address: string, family: number) => family === 4 ? !PRIVATE.check(address) : PUBLIC6.check(address, 'ipv6') && !WRAPPED.check(address, 'ipv6');
+
+/** Resolves only to public addresses, and the connection uses exactly what was checked. */
+const publicLookup: LookupFunction = (host, options, done) => lookup(host, { ...options, all: true }, (error, found) => {
+  if (error) return done(error, '', 4);
+  if (!found.length || found.some(a => !isPublic(a.address, a.family))) return done(new Error(`${host} is not a public address`), '', 4);
+  return options.all ? done(null, found) : done(null, found[0].address, found[0].family);
+});
+
+/** Reads the metadata an app publishes at its client id. Only for a signed-in admin: this makes the server open an address someone else chose. */
+async function published(id: string): Promise<Client | null> {
+  const url = URL.parse(id);
+  if (!url || url.protocol !== 'https:' || url.href !== id || url.port || url.username || url.password || url.hash || url.pathname === '/' || isIP(url.hostname.replace(/^\[|\]$/g, ''))) return null;
+  try {
+    const text = await new Promise<string>((resolve, reject) => {
+      const request = get(url, { lookup: publicLookup, headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000), agent: false }, response => {
+        // Redirects count as a refusal.
+        if (response.statusCode !== 200) return void request.destroy(new Error(`${url.host} answered ${response.statusCode}`));
+        let body = '';
+        response.setEncoding('utf8').on('data', chunk => {
+          body += chunk;
+          if (body.length > 20_000) request.destroy(new Error(`${url.host} sent too much`));
+        }).on('end', () => resolve(body)).on('error', reject);
+      }).on('error', reject);
+    });
+    const { data } = Metadata.extend({ client_id: z.literal(id) }).safeParse(JSON.parse(text));
+    return data ? { name: data.client_name, app: null, redirect_uris: data.redirect_uris } : null;
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}
+
+/** Exactly an address the app listed. Programs on this computer listen on a different port each time. */
+function listed(uri: string, { redirect_uris }: Client) {
+  if (redirect_uris.includes(uri)) return true;
+  const url = URL.parse(uri);
+  if (!url || !loopback(url) || !canReturn(uri)) return false;
+  url.port = '';
+  return redirect_uris.some(allowed => {
+    const other = URL.parse(allowed);
+    if (!other || !loopback(other)) return false;
+    other.port = '';
+    return other.href === url.href;
+  });
+}
+
+const Request = z.object({
+  response_type: z.literal('code'), client_id: z.string().max(2000), redirect_uri: z.string().max(500), state: z.string().max(4000).optional(),
+  code_challenge: z.string().regex(/^[\w-]{43}$/), code_challenge_method: z.literal('S256'), resource: z.string().optional(),
+});
+export type SignIn = z.infer<typeof Request>;
+
+/** What an app asks for when it opens the Allow page. Null unless it is complete and for this Glacier. */
+export function readSignIn(params: unknown, origin: string): SignIn | null {
+  const { data } = Request.safeParse(params);
+  return data && (data.resource === undefined || data.resource === `${origin}/mcp`) ? data : null;
+}
+
+/** Who is asking. Null unless it returns to an address the app itself listed. Only call it for a signed-in admin; see published(). */
+export async function findClient({ client_id, redirect_uri }: SignIn): Promise<Client | null> {
+  const client = known(client_id) ?? registered(client_id) ?? await published(client_id);
+  return client && listed(redirect_uri, client) ? client : null;
+}
+
+/** The address that returns the browser to the app with an answer. */
+export function backToApp({ redirect_uri, state }: SignIn, origin: string, answer: Record<string, string>) {
+  const url = new URL(redirect_uri);
+  for (const [key, value] of Object.entries({ ...answer, ...(state !== undefined && { state }), iss: origin })) url.searchParams.set(key, value);
+  return url.href;
+}
+
+/** Records the admin's yes and returns the one-time code. Call requireWrite() first. */
+export async function grant({ client_id, redirect_uri, code_challenge }: SignIn, name: string) {
+  const sql = writeDb();
+  await sql`delete from mcp_connections where connected_at is null and created_at < now() - interval '10 minutes'`;
+  const [{ id }] = await sql<{ id: string }[]>`insert into mcp_connections (client_id, name, redirect_uri, challenge)
+    values (${client_id}, ${name}, ${redirect_uri}, ${code_challenge}) returning id`;
+  return issue('code', id, Date.now() + CODE_MS);
+}
+
+const tokens = (id: string, version: number) => ({
+  access_token: issue('access', id, Date.now() + ACCESS_S * 1000), token_type: 'Bearer', expires_in: ACCESS_S, refresh_token: issue('refresh', id, version),
+});
+
+/** Trades a code or a refresh token for new tokens, or names the OAuth error. */
+export async function exchange(form: URLSearchParams) {
+  const sql = writeDb();
+  const client = form.get('client_id') ?? '';
+  switch (form.get('grant_type')) {
+    case 'authorization_code': {
+      const code = verify('code', form.get('code'));
+      if (!code) return { error: 'invalid_grant' };
+      const challenge = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
+      const [row] = await sql<{ version: number }[]>`update mcp_connections set connected_at = now(), refreshed_at = now()
+        where id = ${code.id} and connected_at is null and client_id = ${client} and redirect_uri = ${form.get('redirect_uri') ?? ''} and challenge = ${challenge}
+        returning version`;
+      return row ? tokens(code.id, row.version) : { error: 'invalid_grant' };
+    }
+    case 'refresh_token': {
+      const token = verify('refresh', form.get('refresh_token'));
+      if (!token) return { error: 'invalid_grant' };
+      // The token before the current one still works for a minute and returns the current one, in case the app never got our answer.
+      const [row] = await sql<{ version: number }[]>`update mcp_connections set
+          version = ${token.n + 1}, refreshed_at = case when version = ${token.n} then now() else refreshed_at end
+        where id = ${token.id} and client_id = ${client} and connected_at is not null and refreshed_at > now() - ${IDLE}::interval
+          and (version = ${token.n} or (version = ${token.n + 1} and refreshed_at > now() - interval '1 minute'))
+        returning version`;
+      if (row) return tokens(token.id, row.version);
+      // An older one coming back means someone else has a copy.
+      await sql`delete from mcp_connections where id = ${token.id} and version > ${token.n}`;
+      return { error: 'invalid_grant' };
+    }
+    default: return { error: 'unsupported_grant_type' };
+  }
+}
+
+/** Whether an /mcp request carries access the admin gave and hasn't taken back. */
+export async function hasAccess(token: string) {
+  const access = verify('access', token);
+  if (!access) return false;
+  return (await writeDb()`update mcp_connections set last_used_at = now() where id = ${access.id} and connected_at is not null`).count > 0;
+}
+
+/** Everything with access, oldest first. `app` is null for apps Glacier doesn't know. */
+export async function connections() {
+  const rows = await writeDb()<{ id: string; client_id: string; name: string; since: Date; used: Date | null }[]>`
+    select id, client_id, name, connected_at as since, last_used_at as used from mcp_connections
+    where refreshed_at > now() - ${IDLE}::interval order by connected_at`;
+  return rows.map(({ client_id, ...row }) => ({ ...row, app: null, ...known(client_id) }));
+}
+
+/** Call requireWrite() first. */
+export const endAccess = (ids: string[]) => writeDb()`delete from mcp_connections where id = any(${ids}::uuid[])`;

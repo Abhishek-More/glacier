@@ -97,7 +97,7 @@ In your Meta app:
   Webhook $dashboard/meta, verify token META_VERIFY_TOKEN in deploy/.env
 
 Then sign in, connect accounts in Channels, and pick channels and times in Automation.
-To use Glacier from Claude, press Use in Claude on the Overview page.
+To use Glacier from Claude, ChatGPT or another AI app, press the overlapping logos on the Overview page.
 To write scripts from the dashboard, sign the worker in once, from the deploy folder:
   docker compose exec worker claude auth login
   docker compose exec worker codex login --device-auth

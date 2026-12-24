@@ -94,19 +94,21 @@ Comments are off until you turn them on:
 
 Comments work for YouTube, Facebook and Instagram accounts linked to a Facebook Page.
 
-### Use it from Claude
+### Use it from Claude, ChatGPT or another AI app
 
-Ask Claude about your schedule, comments and numbers, or have it move posts, answer comments, make videos and change automation, without opening the dashboard. Claude shows you each change first, then asks before running it.
+Ask your AI app about your schedule, comments and numbers, or have it move posts, answer comments, make videos and change automation, without opening the dashboard. It shows you each change before running it.
 
-Once Google sign-in is set up, open **Overview** and press **Use in Claude**:
+Once Google sign-in is set up, open **Overview** and press the overlapping logos at the top:
 
 - **Claude on the web, desktop or phone:** press **Open Claude**, then **Add**, **Connect** and **Allow**. This needs a real domain.
 - **Claude Code**, which also works on `http://localhost:3000`: copy the command and run it, then type `/mcp` in Claude Code to sign in.
+- **ChatGPT:** follow the steps in the window to add Glacier as a plugin, then press **Allow**. This needs a real domain, and [OpenAI only promises it](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) on Business, Enterprise and Edu plans.
+- **Other apps:** paste the address into any app that supports remote MCP servers with OAuth, then press **Allow**. Glacier can't check who made these, so only allow one you just started connecting yourself.
 
-**Disconnect** in the same window ends Claude's access right away.
+**Disconnect** in the same window ends an app's access right away.
 
 > [!WARNING]
-> Don't set `confirm_change` to always allow. Claude reads comments written by strangers, and your approval is what stops one from talking it into a change.
+> Keep approving changes yourself. In Claude, don't set `confirm_change` to always allow. In ChatGPT, set Glacier's permission to **Allow read-only tools**, because it may otherwise make some changes without asking. They all read comments written by strangers, and your approval is what stops one from talking them into a change.
 
 ### Update or stop
 

@@ -30,7 +30,7 @@ export function Ask({ words, className, children }: { words: string; className?:
  * The address decides which chat is open. Starting one adds its id to the address without remounting; the Overview link,
  * the back button and the chat list change the address first, so those open a fresh conversation.
  */
-export function Chat({ sample, claude, children }: { sample: Message[] | null; claude: ReactNode; children?: ReactNode }) {
+export function Chat({ sample, connect, children }: { sample: Message[] | null; connect: ReactNode; children?: ReactNode }) {
   const wanted = useSearchParams().get('chat');
   const [seen, setSeen] = useState(wanted);
   const [open, setOpen] = useState({ id: wanted, key: 0 });
@@ -42,7 +42,7 @@ export function Chat({ sample, claude, children }: { sample: Message[] | null; c
     setOpen(now => ({ ...now, id }));
     window.history.pushState(null, '', `/?chat=${id}`);
   }, []);
-  return <Conversation key={open.key} id={sample ? null : open.id} sample={sample} claude={claude} onStart={start}>{children}</Conversation>;
+  return <Conversation key={open.key} id={sample ? null : open.id} sample={sample} connect={connect} onStart={start}>{children}</Conversation>;
 }
 
 /** Reads the reply stream one event at a time. */
@@ -58,7 +58,7 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<Event> 
   }
 }
 
-function Conversation({ id: opened, sample, claude, onStart, children }: { id: string | null; sample: Message[] | null; claude: ReactNode; onStart: (id: string) => void; children?: ReactNode }) {
+function Conversation({ id: opened, sample, connect, onStart, children }: { id: string | null; sample: Message[] | null; connect: ReactNode; onStart: (id: string) => void; children?: ReactNode }) {
   const [messages, setMessages] = useState<Message[]>(sample ?? []);
   const [title, setTitle] = useState('');
   /** waiting: the server is still writing a reply this page isn't reading. */
@@ -313,7 +313,7 @@ function Conversation({ id: opened, sample, claude, onStart, children }: { id: s
       <Separator orientation="vertical" className="mx-2 h-4 data-vertical:self-auto" />
       <h1 className="truncate text-base font-medium">{title || 'Overview'}</h1>
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {claude}
+        {connect}
         {!sample && <>
           <Chats current={opened} />
           <Button variant="ghost" size="lg" nativeButton={false} render={<Link href="/" />} aria-label="New chat"><Plus /><span className="max-sm:hidden">New chat</span></Button>
