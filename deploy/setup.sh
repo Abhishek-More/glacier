@@ -68,8 +68,6 @@ META_VERIFY_TOKEN='$(secret)'
 EOF
   mv .env.new .env
 fi
-# Also reaches installs from before it existed.
-grep -q '^MCP_TOKEN=' .env || printf "\n# Lets Claude read and change everything in Glacier. Replace it to disconnect Claude.\nMCP_TOKEN='%s'\n" "$(secret)" >> .env
 
 docker compose up -d --build --remove-orphans
 docker compose up -d --wait dashboard
@@ -92,7 +90,7 @@ In your Meta app:
   Webhook $dashboard/meta, verify token META_VERIFY_TOKEN in deploy/.env
 
 Then sign in, connect accounts in Channels, and pick channels and times in Automation.
-To use Glacier from Claude, add $dashboard/mcp as a connector with MCP_TOKEN from deploy/.env.
+To use Glacier from Claude, press Use in Claude on the Overview page.
 To write scripts from the dashboard, sign the worker in once, from the deploy folder:
   docker compose exec worker claude auth login
   docker compose exec worker codex login --device-auth

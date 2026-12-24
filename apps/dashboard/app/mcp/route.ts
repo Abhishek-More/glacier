@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { ALL, runTool, save } from '../../lib/assistant';
@@ -134,13 +133,10 @@ const handler = createMcpHandler(() => {
   return server;
 }, { maxSubscriptions: 0 });
 
-const digest = (value: string) => createHash('sha256').update(value).digest();
-
 export async function POST(request: Request) {
-  const token = process.env.MCP_TOKEN ?? '';
   const given = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   const origin = publicOrigin(request.headers);
-  if (!given || !((token.length >= 32 && timingSafeEqual(digest(given), digest(token))) || await isClaude(given))) {
+  if (!given || !await isClaude(given)) {
     // Claude starts signing in when it sees this.
     return Response.json({ error: 'Sign in to use Glacier.' }, { status: 401, headers: {
       'WWW-Authenticate': `Bearer ${given ? 'error="invalid_token", ' : ''}resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
