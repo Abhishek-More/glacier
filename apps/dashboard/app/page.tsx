@@ -1,14 +1,18 @@
 import { io } from 'next/cache';
+import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import { postItems, Refs } from '../lib/assistant-tools';
 import type { Message } from '../lib/chat';
-import { platform, today, ZONE } from '../lib/format';
-import { posts } from '../lib/postiz';
-import { isDemo } from '../lib/session';
+import { CLIENTS, connections, type App } from '../lib/claude';
+import { ago, platform, today, ZONE } from '../lib/format';
+import { posts, settle } from '../lib/postiz';
+import { isDemo, studioNeedsLogin } from '../lib/session';
+import { publicOrigin } from '../lib/studio';
 import { loadReport } from './analytics/report';
 import { parseRange } from './analytics/range';
 import { Attention } from './attention';
 import { Chat } from './chat';
+import { UseInClaude } from './claude';
 
 // Confirming a card can change many posts, one Postiz request at a time.
 export const maxDuration = 300;
@@ -19,8 +23,23 @@ export default function Page() {
 
 async function Overview() {
   await io();
-  if (await isDemo()) return <Chat sample={await sample()} />;
-  return <Chat sample={null}><Suspense><Attention /></Suspense></Chat>;
+  const claude = <Suspense><Claude /></Suspense>;
+  if (await isDemo()) return <Chat sample={await sample()} claude={claude} />;
+  return <Chat sample={null} claude={claude}><Suspense><Attention /></Suspense></Chat>;
+}
+
+const date = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'long', day: 'numeric' });
+
+async function Claude() {
+  const demo = await isDemo();
+  // Without Google sign-in nobody could press Allow.
+  if (!demo && !studioNeedsLogin()) return null;
+  const list = demo ? [] : await settle(connections()) ?? [];
+  const find = (app: App) => {
+    const found = list.find(c => CLIENTS[c.client_id].app === app);
+    return found ? { since: date.format(found.since), used: found.used && ago(found.used) } : null;
+  };
+  return <UseInClaude mcp={`${publicOrigin(await headers())}/mcp`} demo={demo} web={find('web')} code={find('code')} />;
 }
 
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });

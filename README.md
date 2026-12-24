@@ -90,17 +90,15 @@ The setup script prints the redirect addresses to paste into Google and Meta. Yo
 
 Ask Claude about your schedule, comments, numbers and costs, or have it move posts, answer comments, make videos and change automation, without opening the dashboard. Claude shows you each change first, then asks before running it.
 
-You need `MCP_TOKEN` from `deploy/.env`. If it isn't there, run `./deploy/setup.sh` again.
+Once Google sign-in is set up, open **Overview** and press **Use in Claude**:
 
-- **Claude on the web, desktop or phone:** [add a custom connector](https://claude.ai/customize/connectors) with the URL `https://glacier.<your domain>/mcp`. Choose **API key**, paste the token and send it as **Authorization: Bearer**. This needs a real domain.
-- **Claude Code**, which also works with `http://localhost:3000`:
+- **Claude on the web, desktop or phone:** press **Open Claude**, then **Add**, **Connect** and **Allow**. This needs a real domain.
+- **Claude Code**, which also works on `http://localhost:3000`: copy the command and run it, then type `/mcp` in Claude Code to sign in.
 
-  ```sh
-  claude mcp add --transport http glacier https://glacier.<your domain>/mcp --header "Authorization: Bearer <token>"
-  ```
+**Disconnect** in the same window ends Claude's access right away.
 
 > [!WARNING]
-> The token gives full control of Glacier, so keep it private. Don't set `confirm_change` to always allow: Claude reads comments written by strangers, and your approval is what stops one from talking it into a change.
+> Don't set `confirm_change` to always allow. Claude reads comments written by strangers, and your approval is what stops one from talking it into a change.
 
 ### Update or stop
 

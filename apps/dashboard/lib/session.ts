@@ -14,8 +14,8 @@ export const viaMcp = new AsyncLocalStorage<string>();
 
 export function studioNeedsLogin() { return !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && secret && ADMIN); }
 
-// AUTH_SECRET signs sessions; rotating it signs everyone out.
-export const signature = (value: string) => createHmac('sha256', secret!).update(`session:${value}`).digest('hex');
+// AUTH_SECRET signs sessions and Claude's access; rotating it ends both. `kind` keeps one from passing as the other.
+export const signature = (value: string, kind = 'session') => createHmac('sha256', secret!).update(`${kind}:${value}`).digest('hex');
 
 function validSession(token = '') {
   const parts = /^(\d+)\.([a-f0-9]{64})$/.exec(token);

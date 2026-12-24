@@ -1,11 +1,11 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { ALL, runTool, save } from '../../lib/assistant';
 import type { Offer } from '../../lib/assistant-changes';
 import { commentItem, directory, postItems, Refs, TOOLS, videoItem, type Found, type Items } from '../../lib/assistant-tools';
 import type { ChangeView } from '../../lib/chat';
+import { isClaude } from '../../lib/claude';
 import { inbox, isId, STATES } from '../../lib/comments';
 import { video } from '../../lib/data';
 import { today, ZONE } from '../../lib/format';
@@ -14,7 +14,7 @@ import { viaMcp } from '../../lib/session';
 import { publicOrigin, writeDb } from '../../lib/studio';
 import { decide } from '../chat-actions';
 
-// The chat's tools for Claude, over MCP. Every request carries MCP_TOKEN and stands alone.
+// The chat's tools for Claude, over MCP. Every request carries the access Claude got at /auth/token and stands alone.
 export const maxDuration = 300;
 
 const INSTRUCTIONS = `Glacier runs several short-form video brands for one operator. It writes and renders videos, schedules them to YouTube, Facebook and Instagram, and collects viewer comments, analytics and costs.
@@ -136,14 +136,17 @@ const handler = createMcpHandler(() => {
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   const token = process.env.MCP_TOKEN ?? '';
-  if (token.length < 32) return Response.json({ error: 'Set MCP_TOKEN on the dashboard to at least 32 characters.' }, { status: 503 });
   const given = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
-  if (!given || !timingSafeEqual(digest(given), digest(token))) {
-    return Response.json({ error: 'Send MCP_TOKEN as a bearer token.' }, { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } });
+  const origin = publicOrigin(request.headers);
+  if (!given || !((token.length >= 32 && timingSafeEqual(digest(given), digest(token))) || await isClaude(given))) {
+    // Claude starts signing in when it sees this.
+    return Response.json({ error: 'Sign in to use Glacier.' }, { status: 401, headers: {
+      'WWW-Authenticate': `Bearer ${given ? 'error="invalid_token", ' : ''}resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+    } });
   }
-  return viaMcp.run(publicOrigin(request), async () => {
+  return viaMcp.run(origin, async () => {
     const response = await handler.fetch(request);
     // Can be an event stream. Finishing it first keeps the whole call inside this request, or Next would drop its cache updates.
     return new Response(response.body && await response.arrayBuffer(), { status: response.status, headers: response.headers });

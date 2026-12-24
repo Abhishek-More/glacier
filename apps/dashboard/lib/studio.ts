@@ -34,8 +34,8 @@ const DEMO_REFUSAL = 'Changes are off in the demo.';
  * Until sign-in is configured, a deployment serves everyone the demo.
  */
 export async function sessionGate(request: NextRequest) {
-  // Checks its own token instead of the session cookie.
-  if (request.nextUrl.pathname === '/mcp' && !request.headers.has('next-action')) return NextResponse.next();
+  // Claude calls these, and they check its tokens instead of the session cookie.
+  if (['/mcp', '/auth/token'].includes(request.nextUrl.pathname) && !request.headers.has('next-action')) return NextResponse.next();
   if (request.method === 'GET' || request.method === 'HEAD' || !await isDemo()) return NextResponse.next();
   // Next also runs 'use cache' functions by action id (first hex digit 8-f), which would return real Postiz data. Server
   // actions (0-7) refuse in requireWrite() with a message the page can show.
@@ -83,15 +83,15 @@ export function writeDb(): postgres.Sql {
  * The origin the browser used: x-forwarded-* on Vercel, Host locally. nextUrl rewrites 127.0.0.1 to localhost in dev, which
  * would break the registered redirect URI and drop the session cookie on the way back.
  */
-export function publicOrigin(request: NextRequest) {
-  const first = (name: string) => request.headers.get(name)?.split(',')[0].trim();
-  return `${first('x-forwarded-proto') ?? request.nextUrl.protocol.slice(0, -1)}://${first('x-forwarded-host') ?? first('host')}`;
+export function publicOrigin(headers: Headers) {
+  const first = (name: string) => headers.get(name)?.split(',')[0].trim();
+  return `${first('x-forwarded-proto') ?? 'http'}://${first('x-forwarded-host') ?? first('host')}`;
 }
 
 /** GET /auth/google: sends the browser to Google with a one-time state cookie that also remembers where to return. */
 export function googleSignIn(request: NextRequest) {
   if (!studioNeedsLogin()) return new Response('Sign-in is not configured. Set ADMIN_EMAIL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET.', { status: 503 });
-  const origin = publicOrigin(request);
+  const origin = publicOrigin(request.headers);
   const { searchParams } = request.nextUrl;
   const wanted = searchParams.get('next') ?? '/';
   // Same-site paths only: "//host" and "/\host" would leave the dashboard.
@@ -108,7 +108,7 @@ export function googleSignIn(request: NextRequest) {
 
 /** GET /auth/callback: exchanges Google's code and starts a signed 12h session for ADMIN only. */
 export async function googleCallback(request: NextRequest) {
-  const origin = publicOrigin(request);
+  const origin = publicOrigin(request.headers);
   const { searchParams } = request.nextUrl;
   const saved = request.cookies.get(OAUTH)?.value ?? '';
   const cut = saved.indexOf(':');
