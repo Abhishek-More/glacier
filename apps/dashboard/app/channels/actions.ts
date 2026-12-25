@@ -3,9 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { moveToBrand } from '../../lib/brands';
-import { write } from '../../lib/data';
+import { addMetaApp } from '../../lib/connections';
+import { isStudio, write } from '../../lib/data';
 import { ZONE } from '../../lib/format';
 import { expireDue, syncVideo } from '../../lib/queue';
+import { signedIn } from '../../lib/session';
 import { requireWrite } from '../../lib/studio';
 
 const DB_ERROR = 'Could not update the channel. Nothing was changed. Try again.';
@@ -103,6 +105,45 @@ export async function saveBrand(form: FormData) {
     return 'Could not save the brand. Try again.';
   }
   revalidatePath('/channels');
+  return '';
+}
+
+/** Saves a customer's own Meta app. Gives back the App ID, so a mistake in the secret doesn't clear both boxes. */
+export async function saveMeta(_: { id: string; problem: string }, form: FormData) {
+  const id = String(form.get('app_id') ?? '').trim(), secret = String(form.get('app_secret') ?? '').trim();
+  const refuse = (problem: string) => ({ id, problem });
+  const refused = await denied();
+  if (refused) return refuse(refused);
+  const workspace = await signedIn();
+  if (!workspace || await isStudio()) return refuse('This Glacier’s own Meta app is set in its settings file.');
+  if (!/^\d{5,25}$/.test(id)) return refuse('The App ID is a long number, with no letters or spaces. Copy it again.');
+  if (!/^[0-9a-f]{32}$/i.test(secret)) return refuse('The App secret is 32 letters and numbers. In Meta, press Show first, then copy it again.');
+  try {
+    const problem = await addMetaApp(workspace, { id, secret });
+    if (problem) return refuse(problem);
+  } catch (error) {
+    console.error('Could not save a Meta app:', (error as Error).message);
+    return refuse('Could not save your app. Nothing was changed. Try again.');
+  }
+  revalidatePath('/channels', 'layout');
+  return { id: '', problem: '' };
+}
+
+/** Forgets a customer's Meta app and the sign-ins it made. */
+export async function removeMeta(_: string) {
+  const refused = await denied();
+  if (refused) return refused;
+  try {
+    await write(async tx => {
+      await tx`delete from meta_apps where workspace_id = current_workspace()`;
+      await tx`update accounts set access_token = null, reconnect = true, updated_at = now()
+        where platform in ('facebook', 'instagram') and disconnected_at is null`;
+    });
+  } catch (error) {
+    console.error(error);
+    return 'Could not remove your app. Nothing was changed. Try again.';
+  }
+  revalidatePath('/channels', 'layout');
   return '';
 }
 

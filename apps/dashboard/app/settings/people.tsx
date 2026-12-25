@@ -1,6 +1,7 @@
 'use client';
 
 import { Ellipsis, UserPlus } from 'lucide-react';
+import Link from 'next/link';
 import { useActionState } from 'react';
 import { Empty, Status } from '../../components/bits';
 import { Button } from '../../components/ui/button';
@@ -51,7 +52,7 @@ export function People({ list, address }: { list: Person[]; address: string }) {
         </TableRow>)}</TableBody>
       </Table>}
     </div>
-    <p className="text-muted-foreground">Glacier doesn’t email invites. Send people to <span className="font-medium text-foreground">{address}</span>, where they sign in with Google.</p>
+    <p className="text-muted-foreground">Glacier doesn’t email invites. Send people to <span className="font-medium text-foreground">{address}</span>, where they sign in with Google. To connect Facebook or Instagram, they each make their own free Meta app by following <Link href="/channels/meta" className="text-primary underline underline-offset-2">this guide</Link>.</p>
   </>;
 }
 

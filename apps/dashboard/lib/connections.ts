@@ -1,9 +1,9 @@
 import 'server-only';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { googleClient, saveAccount, type Platform } from '@glacier/accounts';
+import { googleClient, metaApp, saveAccount, saveMetaApp, type Platform } from '@glacier/accounts';
 import { NextResponse, type NextRequest } from 'next/server';
 import { giveBrands } from './brands';
-import { write } from './data';
+import { isStudio, write } from './data';
 import { systemDb } from './db';
 import { signedIn } from './session';
 import { cookie, publicOrigin } from './studio';
@@ -32,12 +32,30 @@ const SIGN_IN: Record<Platform, { provider: Provider; scopes: string[] }> = {
 
 const isPlatform = (value: string): value is Platform => Object.hasOwn(SIGN_IN, value);
 
-/** The provider's app keys, or null while they or a usable TOKEN_KEY are missing: without it the tokens couldn't be stored. */
-function appKeys(provider: Provider): Keys | null {
+/** The app keys this workspace signs in with, or null while they or a usable TOKEN_KEY are missing: without it the tokens couldn't be stored. */
+async function appKeys(provider: Provider, workspace: string): Promise<Keys | null> {
   if (!/^[0-9a-f]{64}$/i.test(process.env.TOKEN_KEY ?? '')) return null;
   if (provider === 'google') return googleClient();
-  const { FACEBOOK_APP_ID: id, FACEBOOK_APP_SECRET: secret } = process.env;
-  return id && secret ? { id, secret } : null;
+  const app = await metaApp(systemDb(), workspace);
+  return app?.id ? app : null;
+}
+
+/** Checks a customer's own Meta app with Meta and stores it. Returns a problem to show, or ''. */
+export async function addMetaApp(workspace_id: string, { id, secret }: Keys): Promise<string> {
+  let response: Response;
+  try {
+    // Meta only answers when the two belong together.
+    response = await fetch(`${GRAPH}/${id}?fields=name`, {
+      headers: { Authorization: `Bearer ${id}|${secret}` }, redirect: 'error', signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    return 'Glacier couldn’t reach Meta. Try again in a minute.';
+  }
+  if (response.status >= 500 || response.status === 429) return 'Meta isn’t answering right now. Try again in a minute.';
+  if (!response.ok) return 'Meta says these two don’t belong together. Copy both again from the same app. For the secret, press Show first.';
+  const { name } = await response.json() as { name?: string };
+  await saveMetaApp(systemDb(), { workspace_id, id, name: name || id, secret });
+  return '';
 }
 
 /** GET /channels/connect/[platform]: sends the admin to Google or Meta with a one-time state cookie. */
@@ -47,8 +65,9 @@ export async function startConnection(request: NextRequest, platform: string) {
   const workspace = await signedIn();
   if (!workspace) return NextResponse.redirect(new URL('/auth/login?next=/channels', origin));
   const { provider, scopes } = SIGN_IN[platform];
-  const keys = appKeys(provider);
-  if (!keys) return NextResponse.redirect(new URL('/channels?connection=setup', origin));
+  const keys = await appKeys(provider, workspace);
+  // Customers bring their own Meta app, so they get the guide.
+  if (!keys) return NextResponse.redirect(new URL(provider === 'meta' && !await isStudio() ? '/channels/meta' : '/channels?connection=setup', origin));
 
   const state = randomBytes(16).toString('hex');
   const options: Record<string, string> = provider === 'google'
@@ -87,7 +106,7 @@ async function connect(request: NextRequest, provider: Provider, origin: string)
   if (received.length !== expected.length || !timingSafeEqual(received, expected)) return 'expired';
   const code = searchParams.get('code');
   if (searchParams.has('error') || !code) return 'cancelled';
-  const keys = appKeys(provider);
+  const keys = await appKeys(provider, workspace_id);
   if (!keys) return 'setup';
 
   try {

@@ -5,7 +5,7 @@ import { PlatformIcon } from '../../components/platform-icon';
 import { Shell } from '../../components/shell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { brandSettings } from '../../lib/brands';
-import { read } from '../../lib/data';
+import { isStudio, read } from '../../lib/data';
 import { ago, compact, platform, today } from '../../lib/format';
 import { channels, posts, settle, type Channel } from '../../lib/posts';
 import { studioAccess } from '../../lib/studio';
@@ -38,11 +38,11 @@ function health(channel: Channel): [string, Tone] {
 async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchParams'>) {
   const [access, query] = await Promise.all([studioAccess(), searchParams]);
   const open = access === 'open';
-  const brands = await settle(brandSettings());
+  const [brands, studio] = await Promise.all([settle(brandSettings()), settle(isStudio())]);
   const saved = query.connection === 'saved';
   const note = open && CONNECTION.get(query.connection);
   return <>
-    {open && <div className="flex justify-end"><Connect /></div>}
+    {open && <div className="flex justify-end"><Connect guide={studio === false} /></div>}
     <Access />
     <Refresh />
     {note && <p role={saved ? 'status' : 'alert'} className={saved ? 'text-muted-foreground' : 'text-destructive'}>{note}</p>}

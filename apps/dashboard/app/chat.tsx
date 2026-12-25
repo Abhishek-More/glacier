@@ -1,9 +1,10 @@
 'use client';
 
-import { ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, Copy, History, Plus, RotateCcw, Search, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, History, Plus, RotateCcw, Search, Square, X } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { createContext, memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { CopyButton } from '../components/client';
 import { Markdown } from '../components/markdown';
 import { Button } from '../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
@@ -414,17 +415,6 @@ const Answer = memo(({ reply, decisions, onDecided, live = false, doing, onRetry
   </div>;
 });
 Answer.displayName = 'Answer';
-
-export function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  return <Button variant="ghost" size="icon-sm" aria-label={copied ? 'Copied' : 'Copy'} title="Copy"
-    onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>{copied ? <Check /> : <Copy />}</Button>;
-}
 
 type Listed = { id: string; title: string; updated_at: string };
 function age(date: string) {

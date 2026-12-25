@@ -1,8 +1,10 @@
 'use client';
 
+import { Check, Copy } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from './ui/avatar';
+import { Button } from './ui/button';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 
 /** A select whose options are links: picking one navigates to its href. */
@@ -41,6 +43,17 @@ export function Avatar({ src, name }: { src?: string; name: string }) {
       <AvatarFallback className="text-xs font-semibold text-foreground">{name[0]}</AvatarFallback>
     </AvatarRoot>
   );
+}
+
+export function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return <Button variant="ghost" size="icon-sm" aria-label={copied ? 'Copied' : 'Copy'} title="Copy"
+    onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>{copied ? <Check /> : <Copy />}</Button>;
 }
 
 export function LocalTime({ value }: { value: Date | string }) {

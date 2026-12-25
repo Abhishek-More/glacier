@@ -1,5 +1,3 @@
-import { createHmac } from 'node:crypto';
-
 // Native comment APIs for YouTube, Facebook Pages and Instagram (via its linked Page).
 // Ids are strings, dates ISO strings. Tokens never reach URLs, logs or error messages.
 const GRAPH = 'https://graph.facebook.com/v27.0';
@@ -149,11 +147,9 @@ async function youtube({ accountId, token }) {
   };
 }
 
-async function meta(platform, { accountId, token }) {
+async function meta(platform, { accountId, token, proof }) {
   if (!META_ID.test(accountId)) throw new Error(`Invalid ${platform} accountId`);
-  if (!process.env.FACEBOOK_APP_SECRET) throw new Error('Set FACEBOOK_APP_SECRET for Meta');
-  const secret = process.env.FACEBOOK_APP_SECRET;
-  const proof = createHmac('sha256', secret).update(token).digest('hex');
+  if (!proof) throw new Error(`Missing ${platform} appsecret_proof`);
 
   // Form-encoded POST bodies keep comment text out of URLs.
   function graph(label, method, path, params = {}) {
@@ -247,6 +243,20 @@ async function meta(platform, { accountId, token }) {
   return {
     recent: () => posts(`${accountId}/media`, 'id,timestamp,permalink', post => ({ url: post.permalink || '' })),
 
+    // Webhooks need an app Meta has reviewed, which customers' own apps aren't, so comments are also read here.
+    async *threads(since, postIds) {
+      for (const postId of postIds) {
+        for await (const item of items('threads', `${postId}/comments`, { fields: 'id,timestamp,from{id,username},user,hidden', limit: '50' })) {
+          const publishedAt = iso(item.timestamp);
+          // Newest first, and Instagram can't filter by time.
+          if (publishedAt && new Date(publishedAt) < since) break;
+          if (!publishedAt || !META_ID.test(item.id) || item.hidden) continue;
+          if (item.user || (account.username && item.from?.username === account.username)) continue;
+          yield { id: item.id, postId, authorId: item.from?.id, publishedAt };
+        }
+      }
+    },
+
     async comment(postId, commentId) {
       if (!META_ID.test(postId ?? '') || !META_ID.test(commentId ?? '')) return null;
       const comment = await read('comment', commentId, 'id,text,timestamp,from{id,username},media{id},parent_id,user,hidden');
@@ -268,7 +278,7 @@ async function meta(platform, { accountId, token }) {
 }
 
 // Use the access token only for this batch.
-// Verify native identity before returning. Instagram relies on signed webhooks only.
+// Verify native identity before returning.
 export async function provider(platform, config) {
   if (typeof config?.accountId !== 'string' || !config.accountId) throw new Error(`Missing ${platform} accountId`);
   if (typeof config.token !== 'string' || !config.token) throw new Error(`Missing ${platform} access token`);

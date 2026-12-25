@@ -160,9 +160,8 @@ function comments(all: Result<typeof accounts>, control: Result<typeof commentCo
   if (control.paused) return { now: 'No comments are checked or answered', last, status: 'Paused', tone: 'neutral' };
   const issues = on.filter(a => a.error).map((a): Issue => ({ id: a.channel_id, name: a.brand, platform: a.platform, reason: a.error! }));
   if (issues.length) return { now: `Problems on ${issues.length} of ${plural(on.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
-  // The worker polls these every 15 minutes. Instagram comments arrive by callback instead.
-  const polled = on.filter(a => a.platform !== 'instagram');
-  if (polled.length && Date.now() - (last ?? 0) > HOUR) return { now: 'New comments are not being checked', last, status: 'Behind', tone: 'warning' };
+  // The worker checks every 15 minutes.
+  if (Date.now() - (last ?? 0) > HOUR) return { now: 'New comments are not being checked', last, status: 'Behind', tone: 'warning' };
   return working(`Checking ${plural(on.length, 'account')} for new comments`, last);
 }
 

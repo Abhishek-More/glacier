@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { call, mediaSize, Refused, sendMedia, SignedOut, uploadFailed, type Job, type Release } from './platform.ts';
 
 const VERSION = 'v27.0';
@@ -21,9 +20,7 @@ async function answer<T>(response: Response): Promise<T> {
 }
 
 function graph(job: Job) {
-  const secret = process.env.FACEBOOK_APP_SECRET;
-  if (!secret) throw new Error('Set FACEBOOK_APP_SECRET');
-  const proof = { appsecret_proof: createHmac('sha256', secret).update(job.token).digest('hex') };
+  const proof = { appsecret_proof: job.proof };
   const headers = { Authorization: `Bearer ${job.token}` };
   return {
     get: async <T>(path: string, params: Record<string, string>) =>

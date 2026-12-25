@@ -1,4 +1,4 @@
-import { accessToken } from '@glacier/accounts';
+import { accessToken, metaProof } from '@glacier/accounts';
 import { provider } from './providers.mjs';
 import { draftBank, suggestReply } from './ai.mjs';
 import { budget } from './budget.mjs';
@@ -42,8 +42,8 @@ async function published(sql) {
   return Map.groupBy(posts.map(p => ({ ...p, publishDate: p.publish_at.toISOString() })), p => p.account_id);
 }
 
-// Returns when every post from the last 30 days was last checked. Facebook takes one request per post,
-// so its older posts wait for a full pass. YouTube lists a whole channel at once.
+// Returns when every post from the last 30 days was last checked. Facebook and Instagram take one request per post,
+// so their older posts wait for a full pass. YouTube lists a whole channel at once.
 async function ingest(sql, s, api, recent, now, lastFull) {
   if (s.first_enabled && s.first_since) {
     for (const post of recent.values()) {
@@ -129,8 +129,11 @@ async function linked(sql, channel) {
 }
 
 // YouTube access lasts an hour, so accessToken renews and stores it when needed. Page tokens don't expire.
-const connect = async (sql, account) =>
-  provider(account.platform, { accountId: account.external_id, token: await accessToken(sql, account) });
+async function connect(sql, account) {
+  const token = await accessToken(sql, account);
+  const proof = account.platform === 'youtube' ? '' : await metaProof(sql, account, token);
+  return provider(account.platform, { accountId: account.external_id, token, proof });
+}
 
 // The sealed sign-in that only changes when someone reconnects, unlike YouTube's hourly access token.
 const lasting = account => account.platform === 'youtube' ? account.refresh_token : account.access_token;
@@ -183,8 +186,7 @@ export function worker(sql) {
     // A paused brand still loads comments and posts first comments; only replies need it active.
     // Every sweep is due: 10 minutes leaves room for jitter, and stops Meta callbacks polling on each event.
     const channels = await sql`select s.*, n.status, n.workspace_id, c.integration_id, c.platform, c.niche_id,
-        c.platform in ('youtube', 'facebook') and
-          (s.last_poll_at is null or s.last_poll_at <= now() - interval '10 minutes') as poll_due,
+        (s.last_poll_at is null or s.last_poll_at <= now() - interval '10 minutes') as poll_due,
         exists (select 1 from comments j where j.channel_id = s.channel_id and j.state in ('pending','ready')) as queued
       from comment_settings s join channels c on c.id = s.channel_id join niches n on n.id = c.niche_id
       join publication_control p on p.workspace_id = n.workspace_id where s.channel_id = any(${connected}::uuid[]) and s.mode <> 'off'

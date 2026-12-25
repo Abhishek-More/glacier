@@ -3,6 +3,8 @@ export type Job = {
   /** The account's id on the platform. */
   account: string;
   token: string;
+  /** Meta's appsecret_proof for the token. Empty on YouTube. */
+  proof: string;
   title: string;
   caption: string;
   visibility: 'public' | 'unlisted' | 'private';

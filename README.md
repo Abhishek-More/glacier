@@ -90,6 +90,12 @@ Comments are off until you turn them on. In **Comments**, open **Accounts** and 
 
 Comments work for YouTube, Facebook and Instagram accounts linked to a Facebook Page.
 
+### Invite other people
+
+Add their Google account in **Settings → People**. They get their own channels, posts and analytics.
+
+To connect Facebook or Instagram, each person makes their own free Meta app, and Glacier walks them through it. Meta lets an app work for its owner without business verification or App Review, so you don't need either. YouTube needs no setup from them.
+
 ### Use it from Claude, ChatGPT or another AI app
 
 Ask your AI app about your schedule, comments and numbers, or have it move posts, answer comments and change settings, without opening the dashboard. It shows you each change before running it.

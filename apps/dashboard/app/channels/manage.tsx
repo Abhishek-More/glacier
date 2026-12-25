@@ -1,6 +1,7 @@
 'use client';
 
 import { ChevronRight, Ellipsis, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
@@ -23,8 +24,8 @@ function Alert({ message }: { message: string }) {
   return message ? <p role="alert" className="text-[13px] text-destructive">{message}</p> : null;
 }
 
-/** Plain links: the sign-in happens on Google's or Meta's own page, then comes back here. */
-export function Connect() {
+/** Plain links: the sign-in happens on Google's or Meta's own page, then comes back here. `guide` is for customers, who bring their own Meta app. */
+export function Connect({ guide }: { guide: boolean }) {
   return <Dialog>
     <DialogTrigger render={<Button />}><Plus aria-hidden />New</DialogTrigger>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[460px]">
@@ -37,6 +38,7 @@ export function Connect() {
           <ChevronRight className="text-muted-foreground" aria-hidden />
         </Button>)}
       </div>
+      {guide && <p className="text-[13px] text-muted-foreground">Facebook and Instagram need a one-time setup with Meta. <Link href="/channels/meta" className="text-primary underline underline-offset-2">Open the guide</Link></p>}
     </DialogContent>
   </Dialog>;
 }

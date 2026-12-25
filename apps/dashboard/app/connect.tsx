@@ -4,12 +4,12 @@ import { ArrowUpRight, Check, Monitor, Sparkles, Terminal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition, type ReactNode } from 'react';
 import { AppBubbles, ChatGPTMark, ClaudeMark } from '../components/app-marks';
+import { CopyButton } from '../components/client';
 import { Button, buttonVariants } from '../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import type { App } from '../lib/mcp-access';
 import { cn } from '../lib/utils';
-import { CopyButton } from './chat';
 import { disconnect } from './connect-actions';
 
 /** Dates are already written out for the page. */

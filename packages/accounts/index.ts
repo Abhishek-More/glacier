@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import type postgres from 'postgres';
 
 export type Platform = 'youtube' | 'facebook' | 'instagram';
@@ -18,7 +18,7 @@ export type Account = Owner & {
 /** Only connecting the account again helps. */
 export class SignInEnded extends Error {}
 
-type Field = 'access' | 'refresh';
+type Field = 'access' | 'refresh' | 'secret';
 
 function key(): Buffer {
   const hex = process.env.TOKEN_KEY ?? '';
@@ -73,6 +73,44 @@ export function googleClient(): { id: string; secret: string } | null {
   if (YOUTUBE_CLIENT_ID && YOUTUBE_CLIENT_SECRET) return { id: YOUTUBE_CLIENT_ID, secret: YOUTUBE_CLIENT_SECRET };
   if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) return { id: GOOGLE_CLIENT_ID, secret: GOOGLE_CLIENT_SECRET };
   return null;
+}
+
+// The secret is tied to its workspace and app, like a token to its account.
+const appOwner = (workspace_id: string, app_id: string): Owner => ({ workspace_id, platform: 'facebook', external_id: app_id });
+
+/**
+ * The Meta app behind a workspace's Facebook and Instagram accounts: the operator's comes from the environment, customers
+ * bring their own. Null when there is none.
+ */
+export async function metaApp(sql: postgres.Sql, workspace_id: string): Promise<{ id: string; secret: string } | null> {
+  const [row] = await sql<{ studio: boolean; app_id: string | null; app_secret: string | null }[]>`
+    select w.studio, m.app_id, m.app_secret from workspaces w left join meta_apps m on m.workspace_id = w.id where w.id = ${workspace_id}`;
+  if (row?.studio) {
+    const { FACEBOOK_APP_ID: id = '', FACEBOOK_APP_SECRET: secret } = process.env;
+    return secret ? { id, secret } : null;
+  }
+  if (!row?.app_id || !row.app_secret) return null;
+  return { id: row.app_id, secret: unseal(row.app_secret, appOwner(workspace_id, row.app_id), 'secret') };
+}
+
+/** Meta's appsecret_proof: shows that a call with this token comes from the app the token belongs to. */
+export async function metaProof(sql: postgres.Sql, { workspace_id }: Owner, token: string): Promise<string> {
+  const app = await metaApp(sql, workspace_id);
+  if (!app) throw new Error('No Meta app is set up for this account');
+  return createHmac('sha256', app.secret).update(token).digest('hex');
+}
+
+/** Stores a customer's own Meta app. Sign-ins only work with the app that made them, so a different one signs its accounts out. */
+export async function saveMetaApp(sql: postgres.Sql, app: { workspace_id: string; id: string; name: string; secret: string }): Promise<void> {
+  const { workspace_id, id, name } = app;
+  const secret = seal(app.secret, appOwner(workspace_id, id), 'secret');
+  await sql.begin(async tx => {
+    await tx`update accounts set access_token = null, reconnect = true, updated_at = now()
+      where workspace_id = ${workspace_id} and platform in ('facebook', 'instagram') and disconnected_at is null
+        and not exists (select 1 from meta_apps where workspace_id = ${workspace_id} and app_id = ${id})`;
+    await tx`insert into meta_apps (workspace_id, app_id, name, app_secret) values (${workspace_id}, ${id}, ${name}, ${secret})
+      on conflict (workspace_id) do update set app_id = excluded.app_id, name = excluded.name, app_secret = excluded.app_secret, updated_at = now()`;
+  });
 }
 
 /** Save a finished sign-in. Connecting the same account again keeps its id, so everything linked to it still works. */

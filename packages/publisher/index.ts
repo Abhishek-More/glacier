@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { accessToken, SignInEnded, type Account, type Platform } from '@glacier/accounts';
+import { accessToken, metaProof, SignInEnded, type Account, type Platform } from '@glacier/accounts';
 import type postgres from 'postgres';
 import { facebook, instagram } from './meta.ts';
 import { Refused, SignedOut, type Job, type Release, type Upload } from './platform.ts';
@@ -86,8 +86,10 @@ async function publish(sql: postgres.Sql, post: Post, claim: string, signal: Abo
   try {
     if (account.disabled && !asked) return await fail('This channel is disabled. Turn it back on, then retry.', false);
     if (account.reconnect) return await fail(`This channel is signed out. Reconnect it, then retry.${asked ? ' The post may already be live; retrying checks first.' : ''}`, false);
+    const token = await accessToken(sql, account);
+    const proof = account.platform === 'youtube' ? '' : await metaProof(sql, account, token);
     const done = await PLATFORMS[account.platform]({
-      account: account.external_id, token: await accessToken(sql, account), title: post.title, caption: post.caption,
+      account: account.external_id, token, proof, title: post.title, caption: post.caption,
       visibility: post.visibility, mediaUrl: readable(post.media_url), upload: post.upload, startedAt: post.upload_started_at, signal,
       async save(upload) {
         startedAt = new Date();
