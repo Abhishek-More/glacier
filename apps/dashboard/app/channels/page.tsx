@@ -19,7 +19,7 @@ const CONNECTION = new Map<unknown, string>([
   ['cancelled', 'Sign-in was cancelled.'],
   ['expired', 'That sign-in expired. Try again.'],
   ['permissions', 'Glacier needs every permission it asks for. Try again and leave them all on.'],
-  ['none', 'No channel or Page came back from that sign-in.'],
+  ['none', 'That account has no YouTube channel, Facebook Page or linked Instagram account to connect. Create one there first, or try another account.'],
   ['setup', 'Add the platform’s app keys and TOKEN_KEY to the dashboard first.'],
   ['failed', 'The platform couldn’t complete the sign-in. Try again.'],
 ]);
