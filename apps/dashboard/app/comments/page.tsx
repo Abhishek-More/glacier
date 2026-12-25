@@ -75,7 +75,7 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
       </div>
       <div className="hidden @3xl/main:block"><PauseComments paused={paused} /></div>
     </header>
-    {paused && <p className="bg-warning/10 px-5 py-3 text-warning">Comment sending is paused for every account.</p>}
+    {paused && <p className="bg-warning/10 px-5 py-3 text-warning">Comments are paused for every account. New ones aren’t loaded and nothing is sent until you resume.</p>}
     <div className="relative grid min-h-0 flex-1 grid-rows-1 @3xl/main:grid-cols-[clamp(330px,36%,480px)_minmax(0,1fr)]">
       {query.view === 'accounts' ? <Accounts query={query} accounts={scoped} paused={paused} />
         : <Inbox query={query} accounts={scoped} paused={paused} />}

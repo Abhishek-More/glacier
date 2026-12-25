@@ -27,13 +27,13 @@ async function guarded(run: () => Promise<Result>): Promise<Result> {
   }
 }
 
-/** Stops (or resumes) every comment send. */
+/** Stops (or resumes) loading and sending comments. */
 export async function setCommentsPaused(_: Result, form: FormData): Promise<Result> {
   return guarded(async () => {
     const choice = form.get('paused');
     if (choice !== 'true' && choice !== 'false') return { ok: false, text: 'Reload the page and try again.' };
     await write(tx => tx`update publication_control set comments_paused = ${choice === 'true'}`);
-    return { ok: true, text: choice === 'true' ? 'Comment sending paused.' : 'Comment sending resumed.' };
+    return { ok: true, text: choice === 'true' ? 'Comments paused.' : 'Comments resumed.' };
   });
 }
 
@@ -203,7 +203,7 @@ export async function moderate(form: FormData): Promise<Result> {
         where c.id = ${id} and c.state = 'review' for update of c, s for share of p, n`;
       if (!row) return stale;
       if (row.mode !== 'live') return { ok: false, text: 'This account isn’t live. Turn on live replies in Accounts first.' };
-      if (row.paused) return { ok: false, text: 'Comment sending is paused. Resume it before replying.' };
+      if (row.paused) return { ok: false, text: 'Comments are paused. Resume them before replying.' };
       if (!row.active) return { ok: false, text: 'Replies are paused for this brand. Turn them on in Channels first.' };
       const [queued] = await tx<{ version: string }[]>`update comments set state = 'ready', manual = true, response = ${text},
         error = null, updated_at = now() where id = ${id} returning xmin::text as version`;

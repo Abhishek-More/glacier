@@ -214,7 +214,7 @@ export const TOOLS = {
     },
   }),
   read_brands: tool({
-    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual New York posting times and whether its comment replies are on, plus whether comment sending is paused everywhere and which email alerts are on.",
+    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual New York posting times and whether its comment replies are on, plus whether comments are paused everywhere, which stops both loading and sending them, and which email alerts are on.",
     input: z.object({}),
     async run(_, { brands }) {
       const [setup, control, alerts] = await Promise.all([brandSettings(), commentControl(), alertSettings()]);

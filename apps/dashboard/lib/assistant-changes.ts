@@ -178,7 +178,7 @@ export const CHANGE_TOOLS = {
         return OFFERED;
       }
       if (!row.live) return { error: "Replies are off for this account. The operator can turn them on in [Comments](/comments)." };
-      if (row.paused) return { error: 'Comment sending is paused. Offer to resume it with pause first.' };
+      if (row.paused) return { error: 'Comments are paused. Offer to resume them with pause first.' };
       if (!row.active) return { error: 'This brand is paused. It has to be active before replies can go out.' };
       const reply = (words ?? row.response ?? '').trim();
       if (!reply) return { error: 'There is no suggested reply. Write one.' };
@@ -245,8 +245,8 @@ export const CHANGE_TOOLS = {
     },
   }),
   pause: tool({
-    doing: 'Checking comment sending', did: 'Checked comment sending',
-    about: 'Offers to pause or resume all comment sending, for every brand. For one brand use change_brand. Posts can only be held one by one, by moving them to drafts with change_posts.',
+    doing: 'Checking comments', did: 'Checked comments',
+    about: 'Offers to pause or resume comments for every brand. While paused, new comments are not loaded and nothing is sent. For one brand use change_brand. Posts can only be held one by one, by moving them to drafts with change_posts.',
     input: z.object({ paused: z.boolean() }),
     async run({ paused }, { offer }) {
       const control = await commentControl();
@@ -255,9 +255,9 @@ export const CHANGE_TOOLS = {
       offer({
         targets: ['pause:comments'], action: { type: 'pause', paused },
         view: {
-          rows: [{ label: 'Comment sending', from: paused ? on : off, to: paused ? off : on }],
-          confirm: `${paused ? 'Pause' : 'Resume'} comment sending`, dismiss: 'Keep as is',
-          note: paused ? 'Replies you already queued wait until you resume.' : undefined,
+          rows: [{ label: 'Comments', from: paused ? on : off, to: paused ? off : on }],
+          confirm: `${paused ? 'Pause' : 'Resume'} comments`, dismiss: 'Keep as is',
+          note: paused ? 'New comments aren’t loaded and nothing is sent until you resume. Replies you already queued wait.' : undefined,
         },
       });
       return OFFERED;

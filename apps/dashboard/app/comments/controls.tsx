@@ -27,7 +27,7 @@ export function PauseComments({ paused }: { paused: boolean }) {
     <input type="hidden" name="paused" value={String(!paused)} />
     {result && !result.ok && <span role="alert" className="text-[13px] text-destructive">{result.text}</span>}
     <Button type="submit" size="lg" variant={paused ? 'default' : 'outline'} disabled={pending} aria-busy={pending}>
-      {paused ? <Play /> : <Pause />}{paused ? 'Resume sending' : 'Pause sending'}
+      {paused ? <Play /> : <Pause />}{paused ? 'Resume comments' : 'Pause comments'}
     </Button>
   </form>;
 }
@@ -130,7 +130,7 @@ function Composer({ selected: { draft, account, platform, channel, live }, pendi
   const text = typed ?? draft;
   return <div className="shrink-0 space-y-3 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] @3xl/main:px-8 @3xl/main:pb-6">
     {!typed && <Refresh />}
-    {!live && <p className="text-muted-foreground">Replies need a live account, an active brand and sending turned on. <Link className="text-primary" href={`/comments?view=accounts&edit=${channel}`}>Check account</Link></p>}
+    {!live && <p className="text-muted-foreground">Replies need a live account and an active brand, and comments can’t be paused. <Link className="text-primary" href={`/comments?view=accounts&edit=${channel}`}>Check account</Link></p>}
     <div className="flex items-center gap-2.5 text-muted-foreground">
       <Reply size={18} /><span className="shrink-0">Reply as</span>
       <PlatformIcon identifier={platform} size={20} /><span className="truncate font-semibold text-foreground">{account}</span>
