@@ -60,10 +60,11 @@ const base = z.object({
   caption: z.string().trim().min(1).max(2000),
 });
 
-const spoken = (script: { beats: { narration: string }[] }, ctx: z.core.$RefinementCtx) => {
+const spoken = (script: { niche: string; beats: { narration: string }[] }, ctx: z.core.$RefinementCtx) => {
   const narration = script.beats.map(beat => beat.narration).join(' ');
   const words = narration.split(/\s+/).length;
-  if (words < 75 || words > 150) ctx.addIssue({ code: 'custom', message: `Narration is ${words} words; keep it 75 to 150` });
+  const min = script.niche === 'pickleball' ? 50 : 75; // Paddle IQ is testing twenty-second videos.
+  if (words < min || words > 150) ctx.addIssue({ code: 'custom', message: `Narration is ${words} words; keep it ${min} to 150` });
   // Short punchlines and commands can leave "you" implied.
   const address = /\b(?:you|your|yours|yourself|yourselves)\b/i;
   const direct = script.beats.reduce((count, beat) => count + Number(address.test(beat.narration)), 0);
