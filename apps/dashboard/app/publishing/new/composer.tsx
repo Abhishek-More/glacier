@@ -184,7 +184,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
   const fields = active?.fields ?? shared;
   const preview = active ?? platforms.find(p => p.key === shown) ?? platforms[0];
   const issue = step === 0 ? videoProblem : videoProblem || problems.join(' ');
-  return <div className="min-h-dvh text-[15px] leading-[21px] tracking-[-0.01em]">
+  return <div className="min-h-[calc(100dvh-var(--demo-banner,0px))] text-[15px] leading-[21px] tracking-[-0.01em]">
     <header className="flex h-16 items-center justify-between gap-3 border-b bg-background px-4 lg:sticky lg:top-0 lg:z-40 lg:h-[76px] lg:px-[42px]">
       <Link className="hidden w-[200px] sm:block" href="/">{logo}</Link>
       <ol aria-label="New post" className="flex items-center gap-2 sm:gap-4">

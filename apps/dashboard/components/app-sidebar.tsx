@@ -24,11 +24,14 @@ export function AppSidebar() {
   return <SidebarNav path={path} />;
 }
 
-/** Shown above every dashboard page to signed-out visitors. data-demo also sets --demo-banner and stops polling. */
+/**
+ * Shown above every dashboard page to signed-out visitors. data-demo also sets --demo-banner and stops polling.
+ * Pinned on phones, where Overview and Comments scroll inside the page and the rest scroll the page itself.
+ */
 export function DemoBanner() {
   if (usePathname().startsWith('/auth/')) return null;
   return (
-    <p data-demo className="flex h-(--demo-banner) shrink-0 items-center justify-center gap-2 bg-tint px-4 text-[13px] text-primary md:rounded-t-xl">
+    <p data-demo className="flex h-(--demo-banner) shrink-0 items-center justify-center gap-2 bg-background bg-linear-to-r from-tint to-tint px-4 text-[13px] text-primary max-md:sticky max-md:top-0 max-md:z-30 md:rounded-t-xl">
       <span className="truncate"><strong className="font-semibold">Demo.</strong> Real videos, sample numbers.<span className="max-sm:hidden"> Changes are off.</span></span>
       <a href="/auth/login" className="shrink-0 font-medium underline underline-offset-2">Sign in</a>
     </p>
