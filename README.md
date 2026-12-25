@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#what-it-does">What it does</a> · <a href="#go-live">Go live</a>
+  <a href="https://docs.glaciersocials.com">Docs</a> · <a href="#install">Install</a> · <a href="#what-it-does">What it does</a> · <a href="#go-live">Go live</a>
 </p>
 
 Schedule your posts, reply to comments and track performance across all your brands in one dashboard.

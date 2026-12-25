@@ -1,6 +1,6 @@
 'use client';
 
-import { CirclePlus, EllipsisVertical, LogOut } from 'lucide-react';
+import { BookOpen, CirclePlus, EllipsisVertical, LogOut } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useSyncExternalStore } from 'react';
@@ -82,7 +82,15 @@ export function SidebarNav({ path, studio }: { path?: string; studio?: boolean }
         ))}
         <SidebarGroup className="mt-auto">
           <SidebarGroupContent>
-            <SidebarMenu>{SECONDARY.map(link => item(link))}</SidebarMenu>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton render={<a href="https://docs.glaciersocials.com" target="_blank" rel="noreferrer" />}>
+                  <BookOpen />
+                  <span>Docs</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              {SECONDARY.map(link => item(link))}
+            </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
