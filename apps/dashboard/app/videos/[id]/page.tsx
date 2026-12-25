@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { video as getVideo, read, type Script, type Visual } from '../../../lib/data';
+import { video as getVideo, read, studioPage, type Script, type Visual } from '../../../lib/data';
 import { studioAccess } from '../../../lib/studio';
 import { publishableRenders } from '../../publishing/new/types';
 import { clock, compact, today } from '../../../lib/format';
@@ -31,6 +31,7 @@ const describe = (v: Visual) => [
 const LABEL_TONE = { bad: 'danger', good: 'success', neutral: 'neutral' } as const;
 
 async function Detail({ params }: { params: Promise<{ id: string }> }) {
+  await studioPage();
   const { id } = await params;
   const v = await getVideo(id);
   if (!v) notFound();

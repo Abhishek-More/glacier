@@ -8,6 +8,7 @@ import { Jump } from '../../components/client';
 import { Shell } from '../../components/shell';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { costs, services, type Month, type Row } from '../../lib/costs';
+import { studioPage } from '../../lib/data';
 import { ago } from '../../lib/format';
 import { studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
@@ -40,6 +41,7 @@ export default function Page({ searchParams }: { searchParams: Search }) {
 
 async function Costs({ searchParams }: { searchParams: Search }) {
   await io();
+  await studioPage();
   if (await studioAccess() !== 'open') return <Shell section="/costs"><Access /><Empty>Sign in to see billing and usage.</Empty></Shell>;
   const { month } = await searchParams;
   const { keys, current, period, previous, columns, receiptsFailed } = await costs(typeof month === 'string' ? month : undefined);

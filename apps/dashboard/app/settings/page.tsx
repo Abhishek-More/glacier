@@ -1,5 +1,6 @@
 import { CalendarDays, ChartLine, Clapperboard, Database, MessageSquare, RadioTower, Wallet, type LucideIcon } from 'lucide-react';
 import { io } from 'next/cache';
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Refresh } from '../../components/client';
@@ -9,15 +10,17 @@ import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
 import { accounts, commentControl } from '../../lib/comments';
 import { costs } from '../../lib/costs';
-import { alertSettings, health, isOnline, owner } from '../../lib/data';
+import { alertSettings, health, isOnline, isStudio, owner } from '../../lib/data';
 import { ago, platform, today } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
+import { managesPeople, people } from '../../lib/people';
 import { channels, posts, settle, timer } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
-import { studioAccess } from '../../lib/studio';
+import { publicOrigin, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { Alerts } from './alerts';
 import { Checked } from './client';
+import { People } from './people';
 
 type Tone = 'success' | 'warning' | 'danger' | 'neutral';
 type Issue = { id: string; name: string; reason: string; platform?: string; action?: React.ReactNode };
@@ -40,9 +43,11 @@ export default function Page({ searchParams }: PageProps<'/settings'>) {
   return <Suspense fallback={<Shell section="/settings">Loading…</Shell>}><Settings searchParams={searchParams} /></Suspense>;
 }
 
-function Views({ view }: { view: 'general' | 'health' }) {
+async function Views({ view }: { view: 'general' | 'health' | 'people' }) {
+  const all = [['general', 'General', '/settings'], ['health', 'System health', '/settings?view=health'], ['people', 'People', '/settings?view=people']] as const;
+  const shown = await settle(managesPeople()) ? all : all.slice(0, 2);
   return <nav aria-label="Settings" className="-mt-2 flex gap-6 border-b">
-    {([['general', 'General', '/settings'], ['health', 'System health', '/settings?view=health']] as const).map(([key, label, href]) =>
+    {shown.map(([key, label, href]) =>
       <Link key={key} href={href} aria-current={view === key ? 'page' : undefined}
         className="-mb-px border-b-2 border-transparent py-2.5 font-medium text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-primary">{label}</Link>)}
   </nav>;
@@ -50,9 +55,12 @@ function Views({ view }: { view: 'general' | 'health' }) {
 
 async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchParams'>) {
   await io();
-  if ((await searchParams).view === 'health') return <Health />;
+  const { view } = await searchParams;
+  if (view === 'health') return <Health />;
+  const list = view === 'people' && await settle(people());
+  if (list) return <Shell section="/settings"><Views view="people" /><People list={list} address={publicOrigin(await headers())} /></Shell>;
   // Signed-out visitors never see a real address.
-  const [alerts, email] = await Promise.all([settle(alertSettings()), await isDemo() ? null : settle(owner())]);
+  const [alerts, email, studio] = await Promise.all([settle(alertSettings()), await isDemo() ? null : settle(owner()), settle(isStudio())]);
   return <Shell section="/settings">
     <Views view="general" />
     <section className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-2xl border bg-card px-5 py-4 @xl/main:px-6">
@@ -62,14 +70,14 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
       </div>
       <ThemeToggle />
     </section>
-    <Alerts settings={alerts} email={email ?? ''} />
+    <Alerts settings={alerts} email={email ?? ''} studio={studio !== false} />
   </Shell>;
 }
 
 async function Health() {
-  const [db, connected, feed, clock, replies, control, synced, bills, access] = await Promise.all([
+  const [db, connected, feed, clock, replies, control, synced, bills, access, studio] = await Promise.all([
     settle(health()), settle(channels()), settle(posts(today())), settle(timer()), settle(accounts()), settle(commentControl()),
-    settle(nativeSyncs()), settle(costs()), studioAccess(),
+    settle(nativeSyncs()), settle(costs()), studioAccess(), settle(isStudio()),
   ]);
   const services: [string, LucideIcon, string | null, Check][] = [
     ['Generator', Clapperboard, '/videos', generator(db)],
@@ -81,6 +89,8 @@ async function Health() {
     ['Database', Database, null, db ? working(`Answered in ${db.latency} ms`, Date.now())
       : { now: 'Queries are failing', status: 'Unreachable', tone: 'danger' }],
   ];
+  // Customers only see what their own posts depend on.
+  const shown = studio !== false ? services : services.filter(([name]) => name !== 'Generator' && name !== 'Costs' && name !== 'Database');
   return <Shell section="/settings" header={<Checked at={Date.now()} />}>
     <Refresh active={false} />
     <Views view="health" />
@@ -89,7 +99,7 @@ async function Health() {
         <span>Service</span><span>Right now</span><span>Last update</span><span>Status</span>
       </div>
       <ul>
-        {services.map(([name, Icon, href, check]) => <li key={name} className="border-b">
+        {shown.map(([name, Icon, href, check]) => <li key={name} className="border-b">
           <div className={cn(GRID, 'min-h-17.5 py-3')}>
             <div className="flex min-w-0 flex-1 items-center gap-3.5">
               <span aria-hidden className="grid size-9.5 shrink-0 place-items-center rounded-lg border bg-card"><Icon className="size-4.5" /></span>

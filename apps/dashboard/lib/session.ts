@@ -12,7 +12,7 @@ export const ADMIN = process.env.ADMIN_EMAIL?.trim().toLowerCase() ?? '';
 export const SESSION = 'glacier-session';
 
 /** Set only while /mcp runs a request whose token it checked: the workspace that allowed the app, and the dashboard's public origin. */
-export const viaMcp = new AsyncLocalStorage<{ workspace: string; origin: string }>();
+export const viaMcp = new AsyncLocalStorage<{ workspace: string; studio: boolean; origin: string }>();
 
 export function studioNeedsLogin() { return !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && secret && ADMIN); }
 

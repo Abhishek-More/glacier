@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { classify } from './ai.mjs';
+import { budget } from './budget.mjs';
 
 // Read only approved text, scoped to the channel's current brand. A video can replace
 // a brand intent (all its variations), without replacing unrelated brand defaults.
@@ -46,7 +47,7 @@ async function decide(sql, channel, job, post) {
   if (!job.external_id) return { intent: null, text: first };
   let intent;
   try {
-    intent = await classify(job.body, replies);
+    intent = await classify(job.body, replies, budget(sql, channel.workspace_id));
   } catch {
     return { state: 'review', error: 'Classification unavailable. Review manually.' };
   }

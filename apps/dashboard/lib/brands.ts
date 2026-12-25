@@ -1,0 +1,44 @@
+import 'server-only';
+import type postgres from 'postgres';
+import { currentLinks } from './channel-mapping';
+import { currentChannels } from './posts';
+
+type Tx = postgres.TransactionSql;
+
+/** The brand with this name, made if there is none. Its slug is only for the pipeline, which works from the operator's own brands. */
+async function named(tx: Tx, name: string) {
+  const [known] = await tx<{ id: string }[]>`select id from niches where lower(coalesce(nullif(brand_name, ''), name)) = ${name.toLowerCase()} order by created_at limit 1`;
+  if (known) return known.id;
+  const [made] = await tx<{ id: string }[]>`insert into niches (slug, name, brand_name, voice) values (gen_random_uuid()::text, ${name}, ${name}, '') returning id`;
+  return made.id;
+}
+
+/** Gives newly connected accounts a brand: the one that matches by name, or a new one. Accounts that have one keep it. */
+export async function giveBrands(tx: Tx, ids: string[]) {
+  const live = await currentChannels(tx);
+  for (const { id, identifier, name } of live.filter(c => ids.includes(c.id))) {
+    // Again each time, so a Page and its Instagram account connected together share the brand the first one made.
+    const brand = (await currentLinks(tx, live)).get(id)?.brandId ?? await named(tx, name.trim().slice(0, 80) || 'My brand');
+    await tx`insert into channels (niche_id, platform, postiz_integration_id, automated) values (${brand}, ${identifier}, ${id}, false)
+      on conflict (postiz_integration_id) do nothing`;
+  }
+}
+
+/** Moves an account to a brand, by id or by name. Returns a problem to show, or ''. */
+export async function moveToBrand(tx: Tx, id: string, to: { id: string } | { name: string }) {
+  const [account] = await tx<{ platform: string }[]>`select platform from accounts where id = ${id} and disconnected_at is null for update`;
+  if (!account) return 'This account is no longer connected.';
+  const brand = 'name' in to ? await named(tx, to.name) : (await tx<{ id: string }[]>`select id from niches where id = ${to.id}`)[0]?.id;
+  if (!brand) return 'This brand no longer exists. Reload the page.';
+  const [old] = await tx<{ niche_id: string }[]>`select niche_id from channels where postiz_integration_id = ${id}`;
+  if (old?.niche_id === brand) return '';
+  // Automatic posting is a choice made for one brand, so it doesn't move along.
+  await tx`insert into channels (niche_id, platform, postiz_integration_id, automated) values (${brand}, ${account.platform}, ${id}, false)
+    on conflict (postiz_integration_id) do update set niche_id = excluded.niche_id, automated = false`;
+  // Nothing is lost: a brand with settings, replies, topics or products of its own stays.
+  if (old) await tx`delete from niches n where id = ${old.niche_id} and default_caption = '' and hashtags = '' and publish_times = '{}'
+    and not exists (select 1 from channels where niche_id = n.id)
+    and not exists (select 1 from tips where niche_id = n.id) and not exists (select 1 from products where niche_id = n.id)
+    and not exists (select 1 from comment_templates where niche_id = n.id)`;
+  return '';
+}

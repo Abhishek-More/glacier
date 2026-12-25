@@ -6,6 +6,7 @@ import { BrandFilter, Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
 import { automation } from '../../lib/automation';
 import { channelLinks } from '../../lib/channel-mapping';
+import { studioPage } from '../../lib/data';
 import { platform } from '../../lib/format';
 import { channels, settle } from '../../lib/posts';
 import { studioAccess } from '../../lib/studio';
@@ -21,6 +22,7 @@ const warning = 'flex flex-wrap items-center justify-between gap-3 rounded-lg bg
 
 async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'searchParams'>) {
   await io();
+  await studioPage();
   const [data, access, connected, query] = await Promise.all([automation(), studioAccess(), settle(channels()), searchParams]);
   const open = access === 'open';
   const scope = data.brands.find(b => b.id === query.brand);

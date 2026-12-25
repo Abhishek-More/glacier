@@ -1,6 +1,7 @@
 import { accessToken } from '@glacier/accounts';
 import { provider } from './providers.mjs';
 import { draftBank, suggestReply } from './ai.mjs';
+import { budget } from './budget.mjs';
 import { dispatch } from './dispatch.mjs';
 
 const HOUR = 3_600_000;
@@ -93,14 +94,17 @@ async function generate(sql) {
 
 // Fills the inbox's reply box. Never sends: only a person moves a comment out of review.
 async function suggest(sql, declined) {
-  const waiting = await sql`select c.id, c.body, ch.platform, coalesce(nullif(n.brand_name, ''), n.name) as brand,
+  // Newest first, and workspaces take turns so a busy one can't use up every run. Those out of allowance wait for next month.
+  const waiting = await sql`select c.id, c.body, ch.platform, coalesce(nullif(n.brand_name, ''), n.name) as brand, n.workspace_id,
       coalesce(v.narration, v.script) as script
     from comments c join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
+      join workspaces w on w.id = n.workspace_id left join chat_spend s on s.workspace_id = w.id and s.month = date_trunc('month', now())
     where c.state = 'review' and c.external_id is not null and c.response is null and c.body <> ''
-      and c.id <> all(${[...declined]}::uuid[]) order by c.created_at desc limit 20`;
+      and (w.studio or coalesce(s.usd, 0) < w.ai_budget) and c.id <> all(${[...declined]}::uuid[])
+    order by row_number() over (partition by w.id order by c.created_at desc), c.created_at desc limit 20`;
   for (const c of waiting) {
     try {
-      const reply = await suggestReply({ comment: c.body, brand: c.brand, platform: c.platform, script: c.script });
+      const reply = await suggestReply({ comment: c.body, brand: c.brand, platform: c.platform, script: c.script, budget: budget(sql, c.workspace_id) });
       if (!reply) {
         declined.add(c.id);
         continue;
@@ -180,7 +184,7 @@ export function worker(sql) {
     }
     // Comments load even while a brand is paused; only sending needs it active.
     // Every sweep is due: 10 minutes leaves room for jitter, and stops Meta callbacks polling on each event.
-    const channels = await sql`select s.*, n.status, c.postiz_integration_id, c.platform, c.niche_id,
+    const channels = await sql`select s.*, n.status, n.workspace_id, c.postiz_integration_id, c.platform, c.niche_id,
         c.platform in ('youtube', 'facebook') and
           (s.last_poll_at is null or s.last_poll_at <= now() - interval '10 minutes') as poll_due,
         exists (select 1 from comments j where j.channel_id = s.channel_id and j.state in ('pending','ready')) as queued

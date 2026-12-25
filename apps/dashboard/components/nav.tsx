@@ -1,19 +1,20 @@
 import { CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Settings, Wallet, Workflow } from 'lucide-react';
 
+/** `studio` links are for making videos and what that costs. Customers don't get them; see isStudio() in lib/data.ts. */
 export const NAV = {
   Workspace: [
     { href: '/', label: 'Overview', icon: LayoutGrid },
-    { href: '/videos', label: 'Videos', icon: Clapperboard },
+    { href: '/videos', label: 'Videos', icon: Clapperboard, studio: true },
   ],
   Social: [
     { href: '/publishing', label: 'Publishing', icon: CalendarDays },
     { href: '/channels', label: 'Channels', icon: RadioTower },
-    { href: '/automation', label: 'Automation', icon: Workflow },
+    { href: '/automation', label: 'Automation', icon: Workflow, studio: true },
     { href: '/comments', label: 'Comments', icon: MessageSquare },
   ],
   Insights: [
     { href: '/analytics', label: 'Analytics', icon: ChartLine },
-    { href: '/costs', label: 'Costs', icon: Wallet },
+    { href: '/costs', label: 'Costs', icon: Wallet, studio: true },
   ],
 } as const;
 export const SECONDARY = [{ href: '/settings', label: 'Settings', icon: Settings }] as const;

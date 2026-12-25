@@ -1,9 +1,11 @@
 import 'server-only';
 import { within } from '@glacier/accounts';
+import { notFound } from 'next/navigation';
 import type postgres from 'postgres';
+import { cache } from 'react';
 import type { AlertSettings } from './alerts';
 import { demoDb, systemDb } from './db';
-import { ADMIN, signedIn } from './session';
+import { ADMIN, isDemo, signedIn } from './session';
 
 export type Stage = { name: string; at: string };
 export type Video = {
@@ -57,8 +59,19 @@ export async function writer() {
 /** Runs `fn` in one transaction limited to the signed-in workspace. Doesn't check where the request came from: call requireWrite() first. */
 export const write = async <T>(fn: (tx: Tx) => Promise<T>) => (await writer())(fn);
 
-/** The Google account this workspace belongs to. ADMIN fills in until its first sign-in, or without Google sign-in. */
-export const owner = () => read(async tx => (await tx<{ email: string | null }[]>`select email from workspaces`)[0]?.email ?? ADMIN);
+/** Whether to show making videos, automation and costs: the operator's own workspace, and the demo of it. Customers only publish. */
+export const isStudio = cache(async () => await isDemo() || await read(async tx => !!(await tx<{ studio: boolean }[]>`select studio from workspaces`)[0]?.studio));
+
+/** Call first on a page customers don't have. */
+export async function studioPage() {
+  if (!await isStudio()) notFound();
+}
+
+/** The Google account this workspace belongs to. ADMIN fills in until its first sign-in, or without Google sign-in. Empty once it was removed. */
+export const owner = () => read(async tx => {
+  const [row] = await tx<{ email: string | null }[]>`select email from workspaces`;
+  return row ? row.email ?? ADMIN : '';
+});
 
 /** A video counts as published once any of its posts is out. */
 export const videoDisplayStatus = (tx: Tx) => tx`case

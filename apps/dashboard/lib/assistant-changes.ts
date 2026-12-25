@@ -6,7 +6,7 @@ import { brandOf, state, text, tool, type Directory } from './assistant-tools';
 import { automation, type Brand } from './automation';
 import { MAX_REPLY, type ChangeView, type Upload } from './chat';
 import { commentControl } from './comments';
-import { alertSettings, read } from './data';
+import { alertSettings, isStudio, read } from './data';
 import { platform, today, ZONE } from './format';
 import { captionLimit, postCopy, tagList } from './hashtags';
 import { LEAD_MS, postProblem, type Operation } from './post-rules';
@@ -279,6 +279,8 @@ export const CHANGE_TOOLS = {
     async run({ what, paused }, { offer }) {
       const control = await commentControl();
       const posting = what === 'posting';
+      // It only stops automated posts, which customers don't have, and they have no page to turn it back on.
+      if (posting && !await isStudio()) return { error: 'Only comment sending can be paused here. To hold posts, move them to drafts with change_posts.' };
       if ((posting ? control.paused : control.comments) === paused) return { error: `That is already ${paused ? 'paused' : 'running'}.` };
       const [on, off] = ['On', 'Paused'];
       offer({

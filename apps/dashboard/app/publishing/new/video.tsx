@@ -49,7 +49,7 @@ export function Library({ brands, renders, source, onPick, uploading, onUploadin
   }
 
   return <>
-    <div className="flex gap-3">
+    {!!renders.length && <div className="flex gap-3">
       <label className="relative min-w-0 flex-1"><Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input type="search" className="pl-8" placeholder="Search videos" aria-label="Search videos" value={term} onChange={e => { setTerm(e.target.value); setPage(0); }} />
       </label>
@@ -57,9 +57,9 @@ export function Library({ brands, renders, source, onPick, uploading, onUploadin
         <NativeSelectOption value="">All brands</NativeSelectOption>
         {brands.filter(b => renders.some(r => r.brandId === b.id)).map(b => <NativeSelectOption key={b.id} value={b.id}>{b.name}</NativeSelectOption>)}
       </NativeSelect>
-    </div>
+    </div>}
     <div>
-      {!filtered.length && <p role="status" className="py-5 text-muted-foreground">{renders.length ? 'No matching videos.' : 'No finished renders yet. Upload an MP4 below.'}</p>}
+      {!!renders.length && !filtered.length && <p role="status" className="py-5 text-muted-foreground">No matching videos.</p>}
       {filtered.slice(offset, offset + 4).map(r => {
         const active = source?.kind === 'video' && r.id === source.id;
         const status = !r.ready ? 'Needs preview' : r.postedTo.length ? `${r.status} · ${r.postedTo.length} channels` : '';

@@ -15,13 +15,13 @@ import {
 import { Logo, NAV, SECONDARY } from './nav';
 
 /** dashboard-01 inset sidebar; the active item follows the URL so it survives client navigation. */
-export function AppSidebar() {
+export function AppSidebar({ studio }: { studio: boolean }) {
   const path = usePathname();
   const { setOpenMobile } = useSidebar();
   useEffect(() => setOpenMobile(false), [path, setOpenMobile]);
   // The composer is a full-screen flow with its own header; /auth pages are outside the dashboard.
   if (path === '/publishing/new' || path.startsWith('/auth/')) return null;
-  return <SidebarNav path={path} />;
+  return <SidebarNav path={path} studio={studio} />;
 }
 
 /**
@@ -38,10 +38,12 @@ export function DemoBanner() {
   );
 }
 
-/** The sidebar for a known path; with no path (prerendering dynamic routes) nothing is highlighted. */
-export function SidebarNav({ path }: { path?: string }) {
-  const item = ({ href, label, icon: Icon }: { href: string; label: string; icon: typeof CirclePlus }) => (
-    <SidebarMenuItem key={href}>
+type Item = { href: string; label: string; icon: typeof CirclePlus; studio?: boolean };
+
+/** With no path (prerendering) nothing is highlighted, and the links only some people have keep their place without showing. */
+export function SidebarNav({ path, studio }: { path?: string; studio?: boolean }) {
+  const item = ({ href, label, icon: Icon, studio: only }: Item) => only && studio === false ? null : (
+    <SidebarMenuItem key={href} className={only && studio === undefined ? 'invisible' : undefined}>
       <SidebarMenuButton isActive={href === '/' ? path === '/' : path === href || !!path?.startsWith(`${href}/`)} render={<Link href={href} />}>
         <Icon />
         <span>{label}</span>
@@ -74,13 +76,13 @@ export function SidebarNav({ path }: { path?: string }) {
           <SidebarGroup key={category}>
             <SidebarGroupLabel className="font-semibold tracking-wide text-muted-foreground">{category}</SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu aria-label={category}>{links.map(item)}</SidebarMenu>
+              <SidebarMenu aria-label={category}>{links.map((link: Item) => item(link))}</SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
         ))}
         <SidebarGroup className="mt-auto">
           <SidebarGroupContent>
-            <SidebarMenu>{SECONDARY.map(item)}</SidebarMenu>
+            <SidebarMenu>{SECONDARY.map(link => item(link))}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>

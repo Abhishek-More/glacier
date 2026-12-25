@@ -103,7 +103,7 @@ async function workspaceOf(email: string) {
   const sql = systemDb();
   const [row] = email === ADMIN ? await sql<{ id: string }[]>`update workspaces set email = ${email}
       where studio and not exists (select 1 from workspaces where email = ${email} and not studio) returning id`
-    : await sql<{ id: string }[]>`select id from workspaces where email = ${email} and not studio`;
+    : await sql<{ id: string }[]>`update workspaces set joined_at = coalesce(joined_at, now()) where email = ${email} and not studio returning id`;
   if (!row && email === ADMIN) console.error('ADMIN_EMAIL already belongs to another workspace');
   return row?.id;
 }

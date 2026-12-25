@@ -7,10 +7,14 @@ const RESERVED = new Set(['REVIEW', 'QUARANTINE']);
 const MAX_ROWS = 40;
 const MAX_COMMENT = 1000;
 const MAX_NARRATION = 12_000;
+// US dollars per million tokens, developers.openai.com/api/docs/models/gpt-6-luna (checked 2026-12-24). Input as a cache write.
+const PRICE = { input: 0.125, output: 0.5 };
 
-async function respond(name, instructions, input, schema, maxTokens) {
+// `budget` (budget.mjs) is checked first and charged after. Without one the call is the operator's own.
+async function respond(name, instructions, input, schema, maxTokens, budget) {
   const { OPENAI_API_KEY } = process.env;
   if (!OPENAI_API_KEY) throw new Error('Set OPENAI_API_KEY in .env');
+  if (budget && !await budget.left()) throw new Error(`OpenAI ${name} skipped: this month's allowance is used up`);
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
@@ -22,6 +26,7 @@ async function respond(name, instructions, input, schema, maxTokens) {
   });
   if (!response.ok) throw new Error(`OpenAI ${name} failed (${response.status})`);
   const body = await response.json();
+  if (budget && body.usage) await budget.spend((body.usage.input_tokens * PRICE.input + body.usage.output_tokens * PRICE.output) / 1e6);
   if (body.status !== 'completed') throw new Error(`OpenAI ${name} ${body.status ?? 'failed'}`);
   const content = body.output?.find(item => item.type === 'message')?.content ?? [];
   if (content.some(part => part.type === 'refusal')) throw new Error(`OpenAI ${name} refused`);
@@ -160,7 +165,7 @@ const suspicious = (text, folded = fold(text)) =>
   hidden(text) || OBFUSCATED.test(text) || mixedScript(text) || QUARANTINE.some(pattern => pattern.test(folded));
 
 // A reply for a person to edit and send, or null when the comment shouldn't get one. Failures throw.
-export async function suggestReply({ comment, brand, platform, script }) {
+export async function suggestReply({ comment, brand, platform, script, budget }) {
   const raw = comment.trim();
   if (!raw || raw.length > MAX_COMMENT || suspicious(raw)) return null;
   const video = spoken(script);
@@ -177,14 +182,14 @@ export async function suggestReply({ comment, brand, platform, script }) {
   ].join('\n');
   const schema = { type: 'object', properties: { reply: { type: 'string' } }, required: ['reply'], additionalProperties: false };
   const data = JSON.stringify({ video: JSON.stringify(video).length > MAX_NARRATION ? { title: video.title } : video, comment: raw });
-  const { reply } = await respond('comment_reply', instructions, data, schema, 300);
+  const { reply } = await respond('comment_reply', instructions, data, schema, 300, budget);
   const text = clean(reply, 500)?.replace(/\s*—\s*/g, ', ');
   return text && !suspicious(text) ? text : null;
 }
 
 // Viewer comment -> 'QUARANTINE', 'REVIEW' or an approved intent. Safety runs first, then exact keywords, then the model.
 // Model or network failures throw; the worker routes those to review.
-export async function classify(text, replies) {
+export async function classify(text, replies, budget) {
   if (typeof text !== 'string') return 'REVIEW';
   const raw = text.trim();
   if (!raw) return 'REVIEW';
@@ -221,6 +226,6 @@ export async function classify(text, replies) {
   const schema = {
     type: 'object', properties: { intent: { type: 'string', enum: choices } }, required: ['intent'], additionalProperties: false,
   };
-  const { intent } = await respond('comment_intent', instructions, JSON.stringify({ comment: raw }), schema, 64);
+  const { intent } = await respond('comment_intent', instructions, JSON.stringify({ comment: raw }), schema, 64, budget);
   return choices.includes(intent) ? intent : 'REVIEW';
 }

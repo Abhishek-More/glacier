@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Panel, Status } from '../../../components/bits';
 import { Refresh } from '../../../components/client';
 import { Shell } from '../../../components/shell';
+import { studioPage } from '../../../lib/data';
 import { studioAccess, studioData } from '../../../lib/studio';
 import { Drafts, RequestForm } from './studio';
 
@@ -17,6 +18,7 @@ const back = (
 );
 
 async function Studio() {
+  await studioPage();
   const access = await studioAccess();
   if (access !== 'open') return <>{back}<Panel title="Script studio is off">
     <div className="flex flex-col gap-3 px-5 py-5 text-muted-foreground">

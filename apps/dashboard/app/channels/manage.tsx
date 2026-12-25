@@ -1,15 +1,17 @@
 'use client';
 
 import { ChevronRight, Ellipsis, Plus } from 'lucide-react';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../../components/ui/dialog';
+import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
+import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '../../components/ui/popover';
 import { platform } from '../../lib/format';
-import { disconnect, forget } from './actions';
+import { changeBrand, disconnect, forget } from './actions';
 
 const PROVIDERS = [
   ['facebook', 'Facebook Page', 'Connect a Page you manage'],
@@ -39,7 +41,28 @@ export function Connect() {
   </Dialog>;
 }
 
-export function Manage({ id, name, identifier, queued }: { id: string; name: string; identifier: string; queued: number }) {
+type Brand = { id: string; name: string };
+
+function BrandForm({ id, brand, brands }: { id: string; brand?: string; brands: Brand[] }) {
+  const [error, run, pending] = useActionState(changeBrand, '');
+  const [choice, choose] = useState(brand ?? (brands.length ? '' : 'new'));
+  return <form action={run} className="flex flex-col gap-2 border-b px-5 py-4">
+    <input type="hidden" name="id" value={id} />
+    <Label className="flex-col items-stretch gap-1.5">Brand
+      <NativeSelect name="brand" required className="w-full font-normal" value={choice} onChange={e => choose(e.target.value)}>
+        {!brand && !!brands.length && <NativeSelectOption value="" disabled>Choose a brand</NativeSelectOption>}
+        {brands.map(b => <NativeSelectOption key={b.id} value={b.id}>{b.name}</NativeSelectOption>)}
+        <NativeSelectOption value="new">New brand…</NativeSelectOption>
+      </NativeSelect>
+    </Label>
+    {choice === 'new' && <Input name="name" required maxLength={80} aria-label="Brand name" placeholder="Brand name" />}
+    {choice !== (brand ?? '') && <Button type="submit" disabled={pending || !choice} aria-busy={pending}>Save brand</Button>}
+    <p className="text-[13px] text-muted-foreground">A brand groups accounts for posting, comments and analytics.</p>
+    <Alert message={error} />
+  </form>;
+}
+
+export function Manage({ id, name, identifier, queued, brand, brands }: { id: string; name: string; identifier: string; queued: number; brand?: string; brands: Brand[] }) {
   const [removeError, remove, removing] = useActionState(disconnect, '');
   const title = `${name} on ${platform(identifier).name}`;
   return <Popover>
@@ -50,6 +73,7 @@ export function Manage({ id, name, identifier, queued }: { id: string; name: str
       <PopoverHeader className="border-b px-5 py-3">
         <PopoverTitle className="truncate font-semibold">{title}</PopoverTitle>
       </PopoverHeader>
+      <BrandForm key={brand} id={id} brand={brand} brands={brands} />
       <div className="flex flex-col gap-2 border-b px-5 py-4">
         <Button variant="outline" nativeButton={false} render={<a href={`/channels/connect/${identifier}`} />}>Reconnect</Button>
         <p className="text-[13px] text-muted-foreground">Sign in with the same account to renew its access.</p>

@@ -24,33 +24,42 @@ export async function store(video: { size: number; body: Body | Blob }): Promise
   const key = `${randomBytes(16).toString('hex')}.mp4`;
   // fetch adds its own Content-Length to a Blob, which would double ours.
   const body = video.body instanceof Blob ? video.body.stream() : video.body;
-  await (r2 ? toR2(r2, key, video.size, body) : toFolder(directory!, key, video.size, body));
+  // Content-Length makes fetch fail when the stream is shorter or longer, so a cut-short video is never stored.
+  await (r2 ? request(r2, 'PUT', key, { 'Content-Type': 'video/mp4' }, { body, duplex: 'half', headers: { 'Content-Length': String(video.size) } })
+    : toFolder(directory!, key, video.size, body));
   return `${publicUrl.replace(/\/+$/, '')}/${key}`;
+}
+
+/** Deletes a video store() returned. Fine if it is already gone. */
+export async function remove(url: string) {
+  const key = url.slice(url.lastIndexOf('/') + 1);
+  // Only names store() makes, so nothing else in the bucket or folder can be deleted.
+  if (!publicUrl || !url.startsWith(publicUrl.replace(/\/+$/, '')) || !/^[0-9a-f]{32}\.mp4$/.test(key)) throw new Error('Not a stored video');
+  await (r2 ? request(r2, 'DELETE', key) : rm(`${directory}/${key}`, { force: true }));
 }
 
 const hmac = (key: string | Buffer, value: string) => createHmac('sha256', key).update(value).digest();
 
-/** One PUT signed with AWS Signature Version 4, which R2's S3 API expects. */
-async function toR2({ account, accessKey, secret, bucket }: R2, key: string, size: number, body: Body) {
+/** One request signed with AWS Signature Version 4, which R2's S3 API expects. The signature covers `extra`. */
+async function request({ account, accessKey, secret, bucket }: R2, method: 'PUT' | 'DELETE', key: string, extra: Record<string, string> = {}, init: Record<string, unknown> & { headers?: Record<string, string> } = {}) {
   const url = new URL(`https://${account}.r2.cloudflarestorage.com/${bucket}/${key}`);
   const time = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
   const day = time.slice(0, 8);
   const scope = `${day}/auto/s3/aws4_request`;
-  const headers = { 'Content-Type': 'video/mp4', 'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD', 'X-Amz-Date': time };
+  const headers = { ...extra, 'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD', 'X-Amz-Date': time };
   // The signature covers these headers in lower case and alphabetical order.
   const signed = Object.entries({ ...headers, Host: url.host }).map(([name, value]) => [name.toLowerCase(), value]).sort(([a], [b]) => a < b ? -1 : 1);
   const names = signed.map(([name]) => name).join(';');
   // The empty line after the path is the query string, and the one before the names ends the header list.
-  const request = ['PUT', url.pathname, '', ...signed.map(([name, value]) => `${name}:${value}`), '', names, 'UNSIGNED-PAYLOAD'].join('\n');
-  const toSign = ['AWS4-HMAC-SHA256', time, scope, createHash('sha256').update(request).digest('hex')].join('\n');
+  const canonical = [method, url.pathname, '', ...signed.map(([name, value]) => `${name}:${value}`), '', names, 'UNSIGNED-PAYLOAD'].join('\n');
+  const toSign = ['AWS4-HMAC-SHA256', time, scope, createHash('sha256').update(canonical).digest('hex')].join('\n');
   const signingKey = ['auto', 's3', 'aws4_request'].reduce<Buffer>(hmac, hmac(`AWS4${secret}`, day));
   const signature = hmac(signingKey, toSign).toString('hex');
 
-  // Content-Length makes fetch fail when the stream is shorter or longer, so a cut-short video is never stored.
   const response = await fetch(url, {
-    method: 'PUT', body, duplex: 'half', redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS),
+    ...init, method, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS),
     headers: {
-      ...headers, 'Content-Length': String(size),
+      ...headers, ...init.headers,
       Authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${names}, Signature=${signature}`,
     },
   } as RequestInit);

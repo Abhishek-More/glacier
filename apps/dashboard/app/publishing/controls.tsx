@@ -23,7 +23,7 @@ const COPY: Record<Kind, { title: string; confirm: string; body: (item: Item) =>
   approve: { title: 'Approve post', confirm: 'Approve', body: i => `This post goes out on ${i.channel.name}.` },
   reschedule: { title: 'Reschedule post', confirm: 'Reschedule', body: i => `Pick a new time for ${i.channel.name}. Nothing else changes.` },
   draft: { title: 'Move to drafts', confirm: 'Move to drafts', body: i => `This post won't go out on ${i.channel.name} until it's approved again.` },
-  cancel: { title: 'Cancel post', confirm: 'Cancel post', body: i => `This deletes the post for ${i.channel.name}. It can't be undone.` },
+  cancel: { title: 'Cancel post', confirm: 'Cancel post', body: i => `This deletes the post for ${i.channel.name}. It can't be undone.${i.started ? ' If it reached the platform, it stays there.' : ''}` },
   retry: { title: 'Retry failed post', confirm: 'Retry', body: i => `Only ${i.channel.name} is retried.${i.started ? ' Glacier first checks whether it already went out.' : ''}` },
   restart: { title: 'Start over', confirm: 'Start over', body: i => `This uploads a new copy to ${i.channel.name}. Look at the channel first: if the video is there, it will be posted twice.` },
 };
@@ -71,7 +71,7 @@ export function PostActions({ item, open, shared, time }: { item: Item; open: bo
           <PostPreview item={item} />
           <div className="flex flex-wrap justify-end gap-2">
             {open && item.state === 'QUEUE' && <>{button('draft', 'Move to drafts')}{button('cancel', 'Cancel post')}</>}
-            {open && item.state === 'DRAFT' && button('cancel', 'Delete')}
+            {open && (item.state === 'DRAFT' || item.state === 'ERROR') && button('cancel', 'Delete')}
             {open && item.state === 'ERROR' && (item.started ? button('restart', 'Start over') : button('reschedule', 'Pick a new time'))}
             {primary}
           </div>

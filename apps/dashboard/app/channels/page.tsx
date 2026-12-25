@@ -4,13 +4,14 @@ import { Avatar, Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Shell } from '../../components/shell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { brands } from '../../lib/comments';
 import { read } from '../../lib/data';
 import { ago, compact, platform, today } from '../../lib/format';
 import { channels, posts, settle, type Channel } from '../../lib/posts';
 import { studioAccess } from '../../lib/studio';
 import { Connect, Forget, Manage } from './manage';
 
-type Saved = { id: string; name: string; platform: string };
+type Saved = { id: string; brand: string; name: string; platform: string };
 
 /** How a sign-in through /channels/connect ended. */
 const CONNECTION = new Map<unknown, string>([
@@ -50,14 +51,16 @@ async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchPa
 }
 
 async function Accounts({ open }: { open: boolean }) {
-  const [connected, recent, saved] = await Promise.all([
+  const [connected, recent, saved, options] = await Promise.all([
     settle(channels()), settle(posts(today())),
-    settle(read(tx => tx<Saved[]>`select c.postiz_integration_id as id, c.platform, coalesce(nullif(n.brand_name, ''), n.name) as name
+    settle(read(tx => tx<Saved[]>`select c.postiz_integration_id as id, n.id as brand, c.platform, coalesce(nullif(n.brand_name, ''), n.name) as name
       from channels c join niches n on n.id = c.niche_id`)),
+    settle(brands()),
   ]);
   if (!connected) return <Unavailable />;
   const list = connected.toSorted((a, b) => a.name.localeCompare(b.name) || a.identifier.localeCompare(b.identifier));
   const ids = new Set(list.map(c => c.id));
+  const brandOf = new Map(saved?.map(c => [c.id, c]));
   const missing = saved?.filter(c => !ids.has(c.id)) ?? [];
   if (!list.length && !missing.length) return <Empty>No channels connected yet.</Empty>;
   const history = Map.groupBy(recent ?? [], post => post.integration.id);
@@ -67,6 +70,7 @@ async function Accounts({ open }: { open: boolean }) {
       <TableRow className="bg-sidebar hover:bg-sidebar [&_th]:h-[42px] [&_th]:text-[13px] [&_th]:text-muted-foreground">
         <TableHead className="pl-4 md:pl-5">Channel</TableHead>
         <TableHead className="hidden sm:table-cell">Platform</TableHead>
+        <TableHead className="hidden xl:table-cell">Brand</TableHead>
         <TableHead>Status</TableHead>
         <TableHead className="hidden text-right md:table-cell">Followers</TableHead>
         <TableHead className="hidden text-right lg:table-cell">Posts, 30 days</TableHead>
@@ -92,18 +96,20 @@ async function Accounts({ open }: { open: boolean }) {
             </div>
           </TableCell>
           <TableCell className="hidden sm:table-cell"><span className="flex items-center gap-2"><PlatformIcon identifier={c.identifier} size={20} />{provider}</span></TableCell>
+          <TableCell className="hidden max-w-40 truncate xl:table-cell">{brandOf.get(c.id)?.name ?? <span className="text-muted-foreground">None</span>}</TableCell>
           <TableCell><Status tone={tone}>{label}</Status></TableCell>
           <TableCell className="hidden text-right tabular-nums md:table-cell">{compact(c.followers)}</TableCell>
           <TableCell className="hidden text-right tabular-nums lg:table-cell">{recent ? dates.length : '–'}</TableCell>
           <TableCell className="hidden pl-7 pr-5 text-muted-foreground md:table-cell">{dates.length ? ago(Math.max(...dates)) : recent ? 'None in 30 days' : '–'}</TableCell>
           {open && <TableCell className="w-12 pr-3 md:pr-5">
-            <Manage id={c.id} name={c.name} identifier={c.identifier} queued={posts.filter(p => p.state === 'QUEUE').length} />
+            <Manage id={c.id} name={c.name} identifier={c.identifier} queued={posts.filter(p => p.state === 'QUEUE').length} brand={brandOf.get(c.id)?.brand} brands={options ?? []} />
           </TableCell>}
         </TableRow>;
       })}
       {missing.map(c => <TableRow key={c.id}>
         <TableCell className="py-4 pl-4 md:pl-5">{c.name}<span className="block text-xs sm:hidden">{platform(c.platform).name}</span></TableCell>
         <TableCell className="hidden sm:table-cell">{platform(c.platform).name}</TableCell>
+        <TableCell className="hidden xl:table-cell" />
         <TableCell><Status tone="danger">Disconnected</Status></TableCell>
         <TableCell className="hidden md:table-cell" colSpan={3} />
         {open && <TableCell className="pr-3 md:pr-5"><Forget id={c.id} /></TableCell>}

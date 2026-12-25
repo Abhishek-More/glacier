@@ -2,6 +2,8 @@ import 'server-only';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { googleClient, saveAccount, type Platform } from '@glacier/accounts';
 import { NextResponse, type NextRequest } from 'next/server';
+import { giveBrands } from './brands';
+import { write } from './data';
 import { systemDb } from './db';
 import { signedIn } from './session';
 import { cookie, publicOrigin } from './studio';
@@ -94,7 +96,9 @@ async function connect(request: NextRequest, provider: Provider, origin: string)
     if (!found.length) return 'none';
     // As the system, because a workspace can't read back the sealed tokens saveAccount compares. Not one transaction: each
     // saved account is complete by itself, and signing in again updates it.
-    for (const account of found) await saveAccount(systemDb(), { ...account, workspace_id, platform });
+    const ids: string[] = [];
+    for (const account of found) ids.push(await saveAccount(systemDb(), { ...account, workspace_id, platform }));
+    await write(tx => giveBrands(tx, ids));
     return 'saved';
   } catch (error) {
     // Only the status or the kind of error: messages can quote the response, which holds tokens.

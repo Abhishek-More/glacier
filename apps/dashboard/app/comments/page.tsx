@@ -234,7 +234,7 @@ async function Accounts({ query, accounts, paused }: { query: Query; accounts: C
         <span className={cn('flex w-20 items-center gap-2 font-medium', a.mode === 'live' ? 'text-success' : a.mode === 'shadow' ? 'text-primary' : 'text-muted-foreground')}>
           <span className="size-2 rounded-full bg-current" />{MODES[a.mode]}</span>
       </Link>)}
-      {!shown.length && <Empty>{query.mode ? 'No accounts in this mode.' : 'No accounts registered yet.'}</Empty>}
+      {!shown.length && <Empty>{query.mode ? 'No accounts in this mode.' : 'No accounts yet. A new channel shows up here within 15 minutes.'}</Empty>}
     </section>
     <section key={query.override ?? current?.channel_id} data-detail-open={open || undefined} className={cn('min-w-0 overflow-y-auto overscroll-y-none px-5 pb-6 wrap-anywhere @3xl/main:px-8', !open && '@max-3xl/main:hidden')}>
       <Link href={query.override && current ? select(current.channel_id) : back} className={cn('flex h-14 items-center gap-2 border-b font-medium', !query.override && '@3xl/main:hidden')}>

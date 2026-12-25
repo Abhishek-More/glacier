@@ -47,18 +47,21 @@ export async function POST(request: Request) {
   // Fits upload_staging.name, without characters Postgres can't store.
   const name = `${raw.slice(0, -4).replace(/[^\w.\- ]+/g, '_').slice(0, 90) || 'video'}.mp4`;
 
-  const started = await write(async tx => {
+  const started = await write(async (tx): Promise<{ id: string } | { error: string }> => {
     // Serializes a workspace's starts so concurrent uploads cannot overshoot its staging budget.
     await tx`select pg_advisory_xact_lock(hashtext('upload_staging' || current_workspace()))`;
     await sweep(tx);
     const [{ staged }] = await tx<{ staged: number }[]>`select coalesce(sum(size), 0)::float8 as staged from upload_staging`;
-    if (staged + size > STAGING_BYTES) return null;
+    if (staged + size > STAGING_BYTES) return { error: 'Another upload is in progress. Try again when it finishes.' };
+    const [{ room, limit }] = await tx<{ room: number | null; limit: number }[]>`select storage_limit::float8 as limit,
+      case when not studio then storage_limit - (select coalesce(sum(size), 0) from manual_uploads) end::float8 as room from workspaces`;
+    if (room !== null && staged + size > room) {
+      return { error: `This video doesn’t fit in your ${(limit / 1024 ** 3).toFixed(1).replace('.0', '')} GB of storage. Glacier deletes unused videos after a week, and the rest 30 days after they’re posted. Deleting old drafts and failed posts frees theirs sooner.` };
+    }
     const [row] = await tx<{ id: string }[]>`insert into upload_staging (name, size) values (${name}, ${size}) returning id`;
-    return row.id;
+    return row;
   });
-  return started
-    ? Response.json({ id: started })
-    : fail(429, 'Another upload is in progress. Try again when it finishes.');
+  return 'error' in started ? fail(429, started.error) : Response.json({ id: started.id });
 }
 
 /** Stores chunk ?seq. Answers with the next chunk expected, so retries of a chunk that already landed are no-ops. */
@@ -159,7 +162,7 @@ async function finish(id: string) {
 
   const name = path.slice(path.lastIndexOf('/') + 1);
   await save(async tx => {
-    await tx`insert into manual_uploads (id, media_id, path) values (${id}, ${name}, ${path}) on conflict (id) do nothing`;
+    await tx`insert into manual_uploads (id, media_id, path, size) values (${id}, ${name}, ${path}, ${upload.size}) on conflict (id) do nothing`;
     await tx`delete from upload_staging where id = ${id}`;
     await sweep(tx);
   });

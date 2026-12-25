@@ -1,6 +1,6 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { ALL, runTool, save } from '../../lib/assistant';
+import { ALL, CUSTOMER, offers, runTool, save } from '../../lib/assistant';
 import type { Offer } from '../../lib/assistant-changes';
 import { commentItem, directory, postItems, Refs, TOOLS, videoItem, type Found, type Items } from '../../lib/assistant-tools';
 import type { ChangeView } from '../../lib/chat';
@@ -123,8 +123,10 @@ const tools = Object.entries(ALL).map(([name, { about, input }]) => ({
 }));
 
 const handler = createMcpHandler(() => {
-  const server = new McpServer({ name: 'glacier', title: 'Glacier', version: '1.0.0' }, { instructions: INSTRUCTIONS });
-  for (const { name, ...config } of tools) server.registerTool(name, config, args => respond(() => prepare(name, args)));
+  const { studio } = viaMcp.getStore()!;
+  const server = new McpServer({ name: 'glacier', title: 'Glacier', version: '1.0.0' }, { instructions: studio ? INSTRUCTIONS : `${INSTRUCTIONS}\n\n${CUSTOMER}` });
+  // Videos can't be attached here, so without a library there is nothing to post.
+  for (const { name, ...config } of tools) if (offers(name, studio) && (studio || name !== 'post_video')) server.registerTool(name, config, args => respond(() => prepare(name, args)));
   server.registerTool('confirm_change', {
     description: 'Does a prepared change for real. This can publish, delete or send things publicly.',
     inputSchema: z.object({ change_id: z.uuid(), label: z.string().describe('The label returned with the change, copied exactly. The operator reads it before approving.') }),
@@ -136,14 +138,14 @@ const handler = createMcpHandler(() => {
 export async function POST(request: Request) {
   const given = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   const origin = publicOrigin(request.headers);
-  const workspace = given ? await accessWorkspace(given) : null;
-  if (!workspace) {
+  const access = given ? await accessWorkspace(given) : null;
+  if (!access) {
     // The app starts signing in when it sees this.
     return Response.json({ error: 'Sign in to use Glacier.' }, { status: 401, headers: {
       'WWW-Authenticate': `Bearer ${given ? 'error="invalid_token", ' : ''}resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
     } });
   }
-  return viaMcp.run({ workspace, origin }, async () => {
+  return viaMcp.run({ ...access, origin }, async () => {
     const response = await handler.fetch(request);
     // Can be an event stream. Finishing it first keeps the whole call inside this request, or Next would drop its cache updates.
     return new Response(response.body && await response.arrayBuffer(), { status: response.status, headers: response.headers });

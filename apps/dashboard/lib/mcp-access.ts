@@ -205,9 +205,9 @@ export async function exchange(form: URLSearchParams) {
 export async function accessWorkspace(token: string) {
   const access = verify('access', token);
   if (!access) return null;
-  const [row] = await systemDb()<{ workspace_id: string }[]>`update mcp_connections set last_used_at = now()
-    where id = ${access.id} and connected_at is not null returning workspace_id`;
-  return row?.workspace_id ?? null;
+  const [row] = await systemDb()<{ workspace: string; studio: boolean }[]>`update mcp_connections c set last_used_at = now() from workspaces w
+    where c.id = ${access.id} and c.connected_at is not null and w.id = c.workspace_id returning w.id as workspace, w.studio`;
+  return row ?? null;
 }
 
 /** Everything with access, oldest first. `app` is null for apps Glacier doesn't know. */

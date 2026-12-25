@@ -9,7 +9,7 @@ const ERRORS: Record<string, string> = {
   expired: 'That sign-in expired. Try again.',
   cancelled: 'Sign-in was cancelled.',
   failed: 'Google couldn’t complete the sign-in. Try again.',
-  denied: 'That Google account doesn’t have access to this dashboard.',
+  denied: 'Glacier is invite-only for now, and that Google account hasn’t been invited.',
 };
 
 /** shadcn login-03: where the demo banner's Sign in leads, sign-out lands and failed sign-ins return. */

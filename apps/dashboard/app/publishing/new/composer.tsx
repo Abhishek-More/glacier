@@ -223,7 +223,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
             </NativeSelect>}
           </div>
           {step === 0 && <>
-            <p className="-mt-4 text-base text-muted-foreground">Pick a render from your library or upload a finished MP4.</p>
+            <p className="-mt-4 text-base text-muted-foreground">{renders.length ? 'Pick a render from your library or upload a finished MP4.' : 'Upload a finished MP4.'}</p>
             <Library brands={brands} renders={renders} source={source} onPick={pick} uploading={uploading} onUploading={setUploading} />
           </>}
           {step === 1 && <>

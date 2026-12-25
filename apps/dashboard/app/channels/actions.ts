@@ -1,6 +1,8 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { moveToBrand } from '../../lib/brands';
 import { write } from '../../lib/data';
 import { expireDue, syncVideo } from '../../lib/queue';
 import { requireWrite } from '../../lib/studio';
@@ -42,6 +44,25 @@ export async function disconnect(_: string, form: FormData) {
     return DB_ERROR;
   }
   expireDue();
+  revalidatePath('/channels');
+  return '';
+}
+
+const NEW = 'new';
+/** Puts an account in one of the brands, or in a new one called `name`. */
+export async function changeBrand(_: string, form: FormData) {
+  const refused = await denied();
+  if (refused) return refused;
+  const id = String(form.get('id') ?? ''), brand = form.get('brand'), name = String(form.get('name') ?? '').replace(/\s+/g, ' ').trim();
+  if (brand === NEW && (!name || name.length > 80)) return 'Give the brand a name of up to 80 characters.';
+  if (brand !== NEW && !z.uuid().safeParse(brand).success) return 'Choose a brand.';
+  try {
+    const problem = await write(tx => moveToBrand(tx, id, brand === NEW ? { name } : { id: String(brand) }));
+    if (problem) return problem;
+  } catch (error) {
+    console.error(error);
+    return DB_ERROR;
+  }
   revalidatePath('/channels');
   return '';
 }

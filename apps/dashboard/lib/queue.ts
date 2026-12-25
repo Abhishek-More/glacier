@@ -1,10 +1,21 @@
 import 'server-only';
 import { nextDue, publishDue } from '@glacier/publisher';
+import { remove } from '@glacier/storage';
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache';
 import type postgres from 'postgres';
 import { systemDb } from './db';
 
 const DUE = 'posts-due';
+
+/** Frees customers' storage: uploads no post uses after a week, and the rest 30 days after their posts went out, when the calendar stops showing them. */
+async function sweepUploads(sql: postgres.Sql) {
+  const old = await sql<{ path: string }[]>`delete from manual_uploads where id in (
+    select u.id from manual_uploads u join workspaces w on w.id = u.workspace_id and not w.studio
+    where u.created_at < now() - interval '7 days' and not exists (select 1 from posts p where p.media_url = u.path
+      and (p.state <> 'published' or p.publish_at > now() - interval '30 days')) limit 20) returning path`;
+  // ponytail: a file that can't be deleted now is left behind for good. List the bucket against the table if that ever adds up.
+  await Promise.all(old.map(({ path }) => remove(path).catch(error => console.error('Could not delete an old upload:', error.message))));
+}
 
 // The timer asks every minute. Remembering the next due time answers most of those without waking the database, which would
 // otherwise never sleep. Writes from elsewhere show within 15 minutes. Each real check also records that the timer is alive.
@@ -16,6 +27,8 @@ async function due() {
   await sql`insert into publisher_health default values on conflict (singleton) do update set last_seen = now()`;
   // Uploads their owner never finished. Starting another one only clears that workspace's.
   await sql`delete from upload_staging where updated_at < now() - interval '1 hour'`;
+  // Never in the way of publishing.
+  await sweepUploads(sql).catch(console.error);
   return (await nextDue(sql))?.getTime() ?? null;
 }
 

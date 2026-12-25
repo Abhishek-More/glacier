@@ -6,7 +6,7 @@ import { Shell } from '../../components/shell';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
-import { library, UUID, type Video } from '../../lib/data';
+import { library, studioPage, UUID, type Video } from '../../lib/data';
 import { ago, clock, compact } from '../../lib/format';
 import { videoCounters } from '../../lib/native-analytics';
 import { recentReleases } from '../../lib/posts';
@@ -35,6 +35,7 @@ const href = (query: Query, change: Partial<Query>) => {
 };
 
 async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParams'>) {
+  await studioPage();
   const raw = await searchParams;
   const [status, brandId, days] = [one(raw.status), one(raw.brand), one(raw.days)];
   const sort = one(raw.sort);

@@ -1,4 +1,4 @@
-import { CircleAlert, Link2Off, MessageSquare, type LucideIcon } from 'lucide-react';
+import { CircleAlert, Link2Off, MessageSquare, RadioTower, type LucideIcon } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { waitingComments } from '../lib/comments';
@@ -26,6 +26,10 @@ export async function Attention() {
   const broken = (connected ?? []).filter(c => c.reconnect || (c.disabled && queued.has(c.id)));
   const blocked = broken.reduce((n, c) => n + (queued.get(c.id)?.length ?? 0), 0);
   const items: Item[] = [];
+  if (connected && !connected.length) items.push({
+    icon: RadioTower, style: 'bg-tint text-primary', title: 'Connect your first account',
+    detail: 'YouTube, Facebook or Instagram', action: 'Open channels', href: '/channels',
+  });
   if (failures.length) {
     const [latest] = failures;
     const one = failures.length === 1;

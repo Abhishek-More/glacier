@@ -21,7 +21,7 @@ export function postProblem(operation: Operation, post: Post, at: string | undef
     case 'publish':
       return post.state === 'DRAFT' ? null : 'Only drafts can be published now.';
     case 'cancel':
-      return post.state === 'DRAFT' || post.state === 'QUEUE' ? null : 'Only drafts and scheduled posts can be cancelled.';
+      return post.state === 'PUBLISHED' ? 'This post is already published. Delete it on the platform.' : null;
     case 'retry':
       return post.state === 'ERROR' ? null : 'Only failed posts can be retried.';
     case 'restart':

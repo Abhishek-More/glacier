@@ -9,12 +9,12 @@ import { ALERTS, type AlertSettings } from '../../lib/alerts';
 import { ago } from '../../lib/format';
 import { changeAlerts } from './actions';
 
-export function Alerts({ settings, email }: { settings: AlertSettings | null; email: string }) {
+export function Alerts({ settings, email, studio }: { settings: AlertSettings | null; email: string; studio: boolean }) {
   const [result, run, pending] = useActionState(changeAlerts, null);
   const to = settings?.email || email;
   const checked = settings?.checked_at;
   const status = !settings ? 'Nothing is sent until you save.'
-    : !checked ? 'Saved, but nothing has been checked yet. Set RESEND_API_KEY on the comments service to start sending.'
+    : !checked ? studio ? 'Saved, but nothing has been checked yet. Set RESEND_API_KEY on the comments service to start sending.' : 'Saved. The first check is on its way.'
     : settings.test_requested_at ? 'Test email on its way.'
     : `Last checked ${ago(checked)}.`;
   return <div className="grid items-start gap-6 @4xl/main:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
@@ -25,7 +25,7 @@ export function Alerts({ settings, email }: { settings: AlertSettings | null; em
         {settings?.error && <p className="mt-1 wrap-anywhere text-destructive">The last check ran into a problem: {settings.error}</p>}
       </div>
       <ul className="divide-y px-5 @xl/main:px-6">
-        {ALERTS.map(a => <li key={a.key}>
+        {ALERTS.filter(a => studio || a.key !== 'video_failed').map(a => <li key={a.key}>
           <label className="flex cursor-pointer items-center justify-between gap-5 py-3.5">
             <span><span className="block text-[15px] font-semibold">{a.label}</span><span className="block text-[13px] text-muted-foreground">{a.detail}</span></span>
             <Switch name={a.key} aria-label={a.label} defaultChecked={settings?.[a.key] ?? a.on} />

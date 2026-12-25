@@ -9,7 +9,7 @@ import { ALERTS } from './alerts';
 import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
 import { accounts, commentControl, inbox, QUEUES, type Comment } from './comments';
 import { costs } from './costs';
-import { alertSettings, health, isOnline, library, postVideos, video, type Video } from './data';
+import { alertSettings, health, isOnline, isStudio, library, postVideos, video, type Video } from './data';
 import { platform, today, ZONE } from './format';
 import { channels, excerpt, POST_STATE, posts, settle, type Post } from './posts';
 import { studioData } from './studio';
@@ -209,9 +209,9 @@ export const TOOLS = {
     doing: 'Checking connections', did: 'Checked connections', about: 'Whether the video generator, social accounts and comment checks are working.',
     input: z.object({}),
     async run() {
-      const [db, connected, replies] = await Promise.all([settle(health()), settle(channels()), settle(accounts())]);
+      const [db, connected, replies, studio] = await Promise.all([settle(health()), settle(channels()), settle(accounts()), isStudio()]);
       return {
-        generator: db ? { local_worker_online: isOnline(db.lastSeen), running: db.running, stalled: db.stalled, failed_last_24h: db.failed, rendered_last_24h: db.rendered } : 'unknown',
+        generator: !studio ? undefined : db ? { local_worker_online: isOnline(db.lastSeen), running: db.running, stalled: db.stalled, failed_last_24h: db.failed, rendered_last_24h: db.rendered } : 'unknown',
         accounts: connected?.map(c => ({ account: c.name, platform: platform(c.identifier).name, status: c.disabled ? 'turned off' : c.reconnect ? 'needs reconnecting' : 'connected' })) ?? 'unknown',
         comment_checks: replies?.filter(a => a.mode !== 'off').map(a => ({ brand: a.brand, platform: platform(a.platform).name, last_checked: a.last_poll_at && when(a.last_poll_at), error: a.error })) ?? 'unknown',
       };

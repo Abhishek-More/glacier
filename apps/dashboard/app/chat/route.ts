@@ -73,7 +73,7 @@ export async function POST(request: Request) {
       send({ title });
     }).catch(console.error);
     try {
-      const reply = await answer(id, chat.messages, AbortSignal.any([stopped.signal, AbortSignal.timeout((maxDuration - 20) * 1000)]), send);
+      const reply = await answer(id, chat.messages, stopped.signal, AbortSignal.timeout((maxDuration - 20) * 1000), send);
       await save(tx => tx`update chats set messages = messages || ${tx.json([reply] as never)}, run = null, updated_at = now() where id = ${id} and run = ${run}`);
       send({ done: true });
       await naming;
