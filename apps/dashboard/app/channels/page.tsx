@@ -6,7 +6,6 @@ import { Shell } from '../../components/shell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { read } from '../../lib/data';
 import { ago, compact, platform, today } from '../../lib/format';
-import { channelAnalytics, find, FOLLOWERS, value } from '../../lib/postiz';
 import { channels, posts, settle, type Channel } from '../../lib/posts';
 import { studioAccess } from '../../lib/studio';
 import { Connect, Forget, Manage } from './manage';
@@ -61,7 +60,6 @@ async function Accounts({ open }: { open: boolean }) {
   const ids = new Set(list.map(c => c.id));
   const missing = saved?.filter(c => !ids.has(c.id)) ?? [];
   if (!list.length && !missing.length) return <Empty>No channels connected yet.</Empty>;
-  const metrics = await Promise.all(list.map(c => c.disabled ? null : settle(channelAnalytics(c.id))));
   const history = Map.groupBy(recent ?? [], post => post.integration.id);
   const since = Date.now() - 30 * 86_400_000;
   return <Table aria-label="Channels">
@@ -77,7 +75,7 @@ async function Accounts({ open }: { open: boolean }) {
       </TableRow>
     </TableHeader>
     <TableBody>
-      {list.map((c, i) => {
+      {list.map(c => {
         const [label, tone] = health(c);
         const provider = platform(c.identifier).name;
         const posts = history.get(c.id) ?? [];
@@ -95,7 +93,7 @@ async function Accounts({ open }: { open: boolean }) {
           </TableCell>
           <TableCell className="hidden sm:table-cell"><span className="flex items-center gap-2"><PlatformIcon identifier={c.identifier} size={20} />{provider}</span></TableCell>
           <TableCell><Status tone={tone}>{label}</Status></TableCell>
-          <TableCell className="hidden text-right tabular-nums md:table-cell">{compact(value(find(metrics[i], FOLLOWERS)))}</TableCell>
+          <TableCell className="hidden text-right tabular-nums md:table-cell">{compact(c.followers)}</TableCell>
           <TableCell className="hidden text-right tabular-nums lg:table-cell">{recent ? dates.length : '–'}</TableCell>
           <TableCell className="hidden pl-7 pr-5 text-muted-foreground md:table-cell">{dates.length ? ago(Math.max(...dates)) : recent ? 'None in 30 days' : '–'}</TableCell>
           {open && <TableCell className="w-12 pr-3 md:pr-5">

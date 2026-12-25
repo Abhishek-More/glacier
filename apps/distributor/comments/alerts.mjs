@@ -1,12 +1,10 @@
 import { createHash } from 'node:crypto';
-import { calendar, integrations } from '../postiz.mjs';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const ZONE = 'America/New_York';
 const when = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const NAMES = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
-const network = identifier => NAMES[identifier.replace(/-standalone$/, '')] ?? identifier;
+const NAMES = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
 const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const escape = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
@@ -70,21 +68,28 @@ export async function alerts(sql, { now = new Date(), deliver = send } = {}) {
     },
     async posts() {
       if (!settings.post_failed && !settings.post_live && !settings.channel_disconnected && !settings.queue_low) return;
-      const [posts, channels] = await Promise.all([calendar(new Date(+now - 14 * DAY), new Date(+now + 2 * DAY)), integrations()]);
-      const titles = new Map((await sql`select p as post, coalesce(v.script->>'title', v.narration->>'title') as title
-        from videos v, unnest(v.postiz_post_ids) p where p = any(${posts.map(p => p.id)}::text[])`).map(r => [r.post, r.title]));
-      const recent = posts.filter(p => new Date(p.publishDate) > since && new Date(p.publishDate) <= now);
-      const row = (p, detail) => ({ title: titles.get(p.id) || plain(p.content) || 'Untitled post', detail, post: p });
-      const where = p => `${p.integration.name} on ${network(p.integration.providerIdentifier)}, ${when.format(new Date(p.publishDate))}`;
-      const released = p => p.state === 'PUBLISHED' || p.releaseURL || p.releaseId;
+      const [posts, signedOut] = await Promise.all([
+        sql`select p.id, p.account_id, p.state, p.publish_at, p.caption, p.release_id, p.release_url, p.error, p.updated_at, a.name, a.platform,
+            coalesce(v.script->>'title', v.narration->>'title') as title
+          from posts p join accounts a on a.id = p.account_id left join videos v on v.id = p.video_id
+          where p.publish_at between ${new Date(+now - 14 * DAY)} and ${new Date(+now + 2 * DAY)} order by p.publish_at, p.id`,
+        sql`select id, name, platform from accounts where reconnect and not disabled and disconnected_at is null order by created_at, id`,
+      ]);
+      // The publisher marks a late post as failed itself. When it stops running, nothing else would say so.
+      const stuck = p => p.state === 'queued' && p.publish_at < now - HOUR / 2 && p.publish_at > since;
+      const recent = posts.filter(p => p.publish_at > since && p.publish_at <= now);
+      const row = (p, detail) => ({ title: p.title || plain(p.caption) || 'Untitled post', detail, post: p });
+      const where = p => `${p.name} on ${NAMES[p.platform]}, ${when.format(p.publish_at)}`;
+      const released = p => p.state === 'published' || p.release_url || p.release_id;
 
       if (settings.post_failed) {
-        await alert(recent.filter(p => p.state === 'ERROR' && !released(p)).map(p => ({
+        // By when it failed, not when it was due: a platform can take a day to give up on a video.
+        await alert(posts.filter(p => stuck(p) || p.state === 'failed' && !released(p) && p.updated_at > since).map(p => ({
           // A retry gets a new date, so a second failure is a new alert.
-          key: `failed:${p.id}:${p.publishDate}`, ...row(p, `${where(p)}. ${plain(p.error ?? '') || 'Postiz gave no reason.'}`),
+          key: `failed:${p.id}:${p.publish_at.toISOString()}`, ...row(p, `${where(p)}. ${plain(p.error ?? '') || (stuck(p) ? 'It is still waiting: check that the timer is running.' : 'No reason was recorded.')}`),
         })), {
           subject: items => items.length === 1
-            ? `${network(items[0].post.integration.providerIdentifier)} post failed for ${items[0].post.integration.name}` : `${items.length} posts failed`,
+            ? `${NAMES[items[0].post.platform]} post failed for ${items[0].post.name}` : `${items.length} posts failed`,
           action: 'Review and retry',
           path: items => items.length === 1 ? `/publishing?post=${encodeURIComponent(items[0].post.id)}` : '/publishing?view=failed',
         });
@@ -95,9 +100,9 @@ export async function alerts(sql, { now = new Date(), deliver = send } = {}) {
         });
       }
       if (settings.channel_disconnected) {
-        const broken = channels.filter(c => c.reconnectSuggested && !c.disabled).map(c => {
-          const queued = posts.filter(p => p.integration.id === c.id && p.state === 'QUEUE' && new Date(p.publishDate) > now).length;
-          return { key: `channel:${c.id}`, title: `${c.name} on ${network(c.identifier)}`,
+        const broken = signedOut.map(c => {
+          const queued = posts.filter(p => p.account_id === c.id && p.state === 'queued' && p.publish_at > now).length;
+          return { key: `channel:${c.id}`, title: `${c.name} on ${NAMES[c.platform]}`,
             detail: queued ? `${plural(queued, 'post')} in the next 2 days can’t go out.` : 'New posts can’t go out.' };
         });
         await cleared('channel:', broken);
@@ -114,11 +119,11 @@ export async function alerts(sql, { now = new Date(), deliver = send } = {}) {
                 or v.status in ('drafted', 'scheduled', 'published') or v.submission_started_at is not null))) as topics
           from niches n join channels c on c.niche_id = n.id where n.status = 'active' group by n.id`;
         const low = brands.flatMap(b => {
-          const own = posts.filter(p => b.channels.includes(p.integration.id));
+          const own = posts.filter(p => b.channels.includes(p.account_id));
           const key = `queue:${b.id}`;
           if (b.automated) return b.topics >= 2 * b.daily ? [] : { key, title: b.name, detail: `${plural(b.topics, 'topic')} left for ${plural(b.daily, 'post')} a day.` };
           // A brand that stopped posting two weeks ago is resting, not running out.
-          if (!own.some(p => new Date(p.publishDate) <= now) || own.some(p => p.state === 'QUEUE' && new Date(p.publishDate) > now)) return [];
+          if (!own.some(p => p.publish_at <= now) || own.some(p => p.state === 'queued' && p.publish_at > now)) return [];
           return { key, title: b.name, detail: 'Nothing is scheduled for the next 2 days.' };
         });
         await cleared('queue:', low);

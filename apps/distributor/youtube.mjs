@@ -1,7 +1,8 @@
 import postgres from 'postgres';
 import { accessToken } from '@glacier/accounts';
-import { counters, saveVideos, videoUpdates } from './video-counters.mjs';
+import { count, counters, saveFollowers, saveVideos, videoUpdates } from './video-counters.mjs';
 import { syncFacebook } from './facebook.mjs';
+import { syncInstagram } from './instagram.mjs';
 
 const metrics = 'views,estimatedMinutesWatched,averageViewDuration,likes,comments,shares,subscribersGained,subscribersLost';
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
@@ -40,6 +41,18 @@ async function access(account) {
   return accessToken(db, account);
 }
 
+/** Null when the channel hides its count. */
+async function subscribers({ external_id, token }) {
+  const query = new URLSearchParams({ part: 'statistics', id: external_id, fields: 'items(statistics(subscriberCount,hiddenSubscriberCount))' });
+  const response = await fetch(`https://youtube.googleapis.com/youtube/v3/channels?${query}`, {
+    headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error(`YouTube channel HTTP ${response.status}`);
+  const statistics = (await response.json()).items?.[0]?.statistics;
+  if (!statistics) throw new Error('YouTube channel not found');
+  return statistics.hiddenSubscriberCount ? null : count(statistics.subscriberCount);
+}
+
 async function history(account) {
   // Fetch beyond 90 dates because YouTube omits the latest days until processing completes.
   const end = day.format(new Date());
@@ -54,9 +67,8 @@ async function history(account) {
   }));
 }
 
-const { POSTIZ_READER_URL, DATABASE_URL } = process.env;
-if (!POSTIZ_READER_URL || !DATABASE_URL) throw new Error('Set POSTIZ_READER_URL and DATABASE_URL');
-const source = postgres(POSTIZ_READER_URL, { max: 1, connect_timeout: 10 });
+const { DATABASE_URL } = process.env;
+if (!DATABASE_URL) throw new Error('Set DATABASE_URL');
 const db = postgres(DATABASE_URL, { max: 1, connect_timeout: 10 });
 
 async function sync() {
@@ -71,25 +83,32 @@ async function sync() {
   const cutoff = new Date(now);
   cutoff.setUTCHours(17, 15, 0, 0);
   if (+cutoff > now) cutoff.setUTCDate(cutoff.getUTCDate() - 1);
-  const [accounts, posts, synced] = await Promise.all([
-    db`select * from accounts where platform = 'youtube' and not disabled and not reconnect`,
-    // Postiz still publishes, so the list of posts comes from its database.
-    source`select post_id, integration_id, video_id, published_at from glacier_youtube.published`,
+  const [accounts, synced, updates] = await Promise.all([
+    db`select * from accounts where platform = 'youtube' and not disabled and not reconnect and disconnected_at is null`,
     db`select distinct integration_id from youtube_daily where synced_at >= ${cutoff}`,
+    videoUpdates(db, 'youtube', now),
   ]);
-  const updates = await videoUpdates(db, 'youtube_videos', posts, now);
   const current = new Set(synced.map(row => row.integration_id));
   await db`delete from youtube_daily where not (integration_id = any(${accounts.map(a => a.id)}::text[]))
     or synced_at < now() - interval '30 days'`;
   for (const account of accounts) {
     const batch = updates.get(account.id);
-    if (!batch && current.has(account.id)) continue;
+    const recount = !(account.followers_at > now - 3_600_000);
+    if (!batch && !recount && current.has(account.id)) continue;
     try {
       account.token = await access(account);
     } catch (error) {
       console.error(`${account.id}: ${error.code ?? error.message}`);
       process.exitCode = 1;
       continue;
+    }
+    if (recount) {
+      try {
+        await saveFollowers(db, account.id, await subscribers(account));
+      } catch (error) {
+        console.error(`${account.id}: ${error.code ?? error.message}`);
+        process.exitCode = 1;
+      }
     }
     if (batch) {
       try {
@@ -115,11 +134,12 @@ async function sync() {
       process.exitCode = 1;
     }
   }
-  await syncFacebook(source, db, now);
+  await syncFacebook(db, now);
+  await syncInstagram(db, now);
 }
 
 try {
   await sync();
 } finally {
-  await Promise.all([source.end(), db.end()]);
+  await db.end();
 }

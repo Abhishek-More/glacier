@@ -15,6 +15,7 @@
     "@base-ui/react": "^1.10.0",
     "@glacier/accounts": "workspace:*",
     "@glacier/publisher": "workspace:*",
+    "@glacier/storage": "workspace:*",
     "@modelcontextprotocol/server": "^2.6.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

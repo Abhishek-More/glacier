@@ -11,7 +11,7 @@ import { accounts, commentControl, inbox, QUEUES, type Comment } from './comment
 import { costs } from './costs';
 import { alertSettings, health, isOnline, library, postVideos, video, type Video } from './data';
 import { platform, today, ZONE } from './format';
-import { channels, excerpt, POST_STATE, posts, recentReleases, settle, type Post } from './posts';
+import { channels, excerpt, POST_STATE, posts, settle, type Post } from './posts';
 import { studioData } from './studio';
 
 const MAX_ROWS = 40;
@@ -140,7 +140,7 @@ export const TOOLS = {
       const match = brandOf(brands, brand);
       if (brand && !match) return { error: `No brand called ${brand}.` };
       const { list, counts } = await library({ q: search ?? undefined, status: status ?? undefined, brand: match?.id },
-        Math.max(1, Math.min(limit, MAX_ROWS)), (await recentReleases()).map(p => p.id));
+        Math.max(1, Math.min(limit, MAX_ROWS)));
       return { counts: Object.fromEntries(counts), videos: list.map(v => {
         const item = refs.add('videos', videoItem(v));
         return { ref: item.ref, title: item.title, topic: v.tip, brand: v.niche, status: v.status, created: when(v.created_at), link: item.href,

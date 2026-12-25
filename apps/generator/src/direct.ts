@@ -13,7 +13,7 @@ const MODEL = 'gpt-6.3-astra';
 const RATES = { input: 8, cached: 0.4, write: 10, output: 40 };
 const LONG_CONTEXT = 272_000;
 const TIMEOUT_MS = 5 * 60_000;
-// Only what codex needs to find itself and its login; never Claude, database or Postiz secrets.
+// Only what codex needs to find itself and its login; never Claude, database or storage secrets.
 const ENV_KEYS = ['PATH', 'HOME', 'TMPDIR', 'CODEX_HOME'];
 
 type Node = { type?: string; properties?: Record<string, Node>; required?: string[]; [key: string]: unknown };

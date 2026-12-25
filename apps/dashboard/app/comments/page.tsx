@@ -45,8 +45,7 @@ const link = 'inline-flex shrink-0 items-center gap-1 font-medium text-primary h
 async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchParams'>) {
   await io(); // The database and sign-in settings are only available at request time.
   if (await studioAccess() !== 'open') return <div className="p-5"><SidebarTrigger /><Access /><Empty>Sign in to see comments.</Empty></div>;
-  const [raw, brandList, control, list, live] = await Promise.all([searchParams, brands(), commentControl(), accounts(),
-    process.env.POSTIZ_URL && process.env.POSTIZ_API_KEY ? settle(channels()) : null]);
+  const [raw, brandList, control, list, live] = await Promise.all([searchParams, brands(), commentControl(), accounts(), settle(channels())]);
   const one = (key: string) => typeof raw[key] === 'string' ? raw[key].trim() || undefined : undefined;
   const query: Query = {
     view: raw.view === 'accounts' ? 'accounts' : 'inbox',
@@ -167,7 +166,7 @@ async function postUrl(c: Comment) {
   if (await isDemo()) return c.preview_url;
   if (c.platform === 'youtube') return `https://www.youtube.com/watch?v=${encodeURIComponent(c.post_id)}&lc=${encodeURIComponent(c.external_id)}`;
   if (c.platform === 'facebook') return `https://www.facebook.com/${encodeURIComponent(c.post_id)}`;
-  if (c.platform !== 'instagram' || !process.env.POSTIZ_URL || !process.env.POSTIZ_API_KEY) return null;
+  if (c.platform !== 'instagram') return null;
   const feed = await settle(posts(today()));
   const url = feed?.find(p => p.integration.id === c.integration && p.releaseId === c.post_id)?.releaseURL;
   return url && /^https:\/\/(www\.)?instagram\.com\//i.test(url) ? url : null;

@@ -11,6 +11,7 @@ import { EPISODES, Narration, Script } from '@glacier/generator/script';
 import { meter, type Meter } from '@glacier/generator/usage';
 import { checkVideo } from '@glacier/quality-checks';
 import { writeScript } from '@glacier/scriptwriter';
+import { storageReady } from '@glacier/storage';
 import postgres from 'postgres';
 
 import { astra } from './astra.ts';
@@ -118,12 +119,12 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
   async function load(id: string) {
     const [job] = await sql<Job[]>`
       select v.status, v.script, v.narration, v.rendered_at, v.duration_seconds, v.artifact_dir, v.qa_passed_at, v.scheduled_at,
-        v.postiz_media_id is not null and v.preview_url is not null as uploaded,
+        v.preview_url is not null as uploaded,
         v.submission_started_at, t.id as tip_id, t.slug as tip_slug, t.mistake, t.fix, t.why, t.source_url, t.visuals,
         t.status as tip_status, t.niche_id = n.id as same_niche, v.pipeline_niche_id is null as studio,
         -- A studio job may only use the exact draft the dashboard selected.
         coalesce(v.narration = r.narration and r.tip_id = v.tip_id, false) as approved,
-        -- An unconfirmed submission (submission_started_at set, no post ids recorded) may have posted: count it.
+        -- A handoff without posts counts too: it was cancelled, or it is older than the queue and may be live.
         exists (select 1 from videos o where o.tip_id = t.id and o.id <> v.id
           and (o.status in ('drafted', 'scheduled', 'published') or o.submission_started_at is not null)) as distributed,
         n.id as niche_id, n.slug as niche_slug, n.voice, n.status as niche_status,
@@ -146,7 +147,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
 
   // Why this job must not proceed, ignoring its status and slot.
   function problem(job: Job, channels: Channel[]) {
-    if (job.submission_started_at) return 'Postiz submission already started; reconcile its posts in Postiz by hand';
+    // The handoff sets this together with the posts, so an unfinished job that has it is older than the queue.
+    if (job.submission_started_at) return 'This video was already sent to its channels and may be live; check them before posting it again';
     if (job.niche_status !== 'active') return `Niche ${job.niche_slug} is ${job.niche_status}`;
     if (!job.studio && job.cloud !== cloud) return `Wrong worker for ${job.niche_slug}`;
     if (cloud && (job.studio || !job.pilot_slot)) return 'Outside the cloud pilot';
@@ -163,10 +165,10 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
   }
 
   // Credentials every new job needs; checked before a batch consumes fresh tips. Claude uses its own login.
-  function missingCredentials(postiz: boolean) {
+  function missingCredentials(storage: boolean) {
     const env = process.env;
     const voice = env.VOICE_PROVIDER ?? 'local';
-    const missing = postiz ? ['POSTIZ_URL', 'POSTIZ_API_KEY'].filter(name => !env[name]?.trim()) : [];
+    const missing = storage && !storageReady() ? ['video storage (the CLOUDFLARE_ settings, or UPLOAD_DIRECTORY and MEDIA_URL)'] : [];
     if (voice === 'elevenlabs' && !env.ELEVENLABS_API_KEY?.trim()) missing.push('ELEVENLABS_API_KEY');
     if (voice !== 'local' && voice !== 'elevenlabs') missing.push('VOICE_PROVIDER (local or elevenlabs)');
     if (cloud && !env.OPENAI_API_KEY?.trim()) missing.push('OPENAI_API_KEY');
@@ -289,7 +291,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
         if (script.niche !== job.niche_slug) throw new Error(`Directed script is for ${script.niche}, not ${job.niche_slug}`);
         const { count } = await sql`
           update videos set script = ${sql.json(script)}, rendered_at = null, duration_seconds = null, artifact_dir = null,
-            qa_passed_at = null, postiz_media_id = null, preview_url = null, updated_at = now()
+            qa_passed_at = null, preview_url = null, updated_at = now()
           where id = ${id} and status = 'generating' and script is null and narration is not null
             and submission_started_at is null`;
         if (!count) throw new Error(`Video ${id} changed while directing`);
@@ -302,15 +304,15 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
       // Checkpoints count only for a script saved before this run; a fresh script never reuses earlier output.
       const checkpoint = !!job.script && !!job.rendered_at && video.duration > 0 && !!job.artifact_dir && resolve(job.artifact_dir) === dir;
       if (job.script && qaPassed && job.uploaded) {
-        // QA passed and Postiz holds the upload: scheduleVideo reuses it, so the local file is no longer needed.
-        console.log(`video ${id}: reusing the saved Postiz upload`);
+        // QA passed and the video is stored: scheduleVideo reuses it, so the local file is no longer needed.
+        console.log(`video ${id}: reusing the stored video`);
       } else if (checkpoint && existsSync(video.file)) {
         console.log(`video ${id}: reusing ${video.file}`);
       } else {
-        // A new file voids the render checkpoint and any QA verdict or Postiz upload of an earlier one.
+        // A new file voids the render checkpoint and any QA verdict or upload of an earlier one.
         const { count } = await sql`
           update videos set rendered_at = null, duration_seconds = null, artifact_dir = null,
-            qa_passed_at = null, postiz_media_id = null, preview_url = null, updated_at = now()
+            qa_passed_at = null, preview_url = null, updated_at = now()
           where id = ${id} and status = 'generating' and submission_started_at is null`;
         if (!count) throw new Error(`Video ${id} changed before rendering`);
         qaPassed = null;
@@ -346,8 +348,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
       await heartbeat();
       // videos_pipeline_slot_check guarantees a slot on automated rows. The niche's approval mode, brand copy
       // and the publication pause are read under lock inside scheduleVideo.
-      if (cloud && await slotOccupied(current.scheduled_at!, channels.map(c => c.postiz_integration_id))) {
-        throw new Error(`A post already occupies this ${current.niche_slug} slot in Postiz`);
+      if (cloud && await slotOccupied(sql, current.scheduled_at!, channels.map(c => c.postiz_integration_id))) {
+        throw new Error(`Another post already occupies this ${current.niche_slug} slot`);
       }
       const status = await scheduleVideo(sql, id, video.file, script.title, script.caption, channels, current.scheduled_at!, cloud);
       console.log(`video ${id}: ${status === 'drafted' ? 'drafted for approval at' : 'scheduled for'} ${current.scheduled_at!.toISOString()}`);
@@ -393,8 +395,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
     return runJob(id);
   }
 
-  // Dashboard preview request: uploads a manual rendered video's own file to Postiz media and saves
-  // postiz_media_id/preview_url. Never posts. Every outcome clears the request; failures set preview_error.
+  // Dashboard preview request: stores a manual rendered video's own file and saves its address in preview_url.
+  // Never posts. Every outcome clears the request; failures set preview_error.
   async function preview(id: string) {
     const token = randomUUID();
     try {
@@ -405,7 +407,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
         update videos set distribution_lease = ${token}, distribution_lease_until = now() + interval '10 minutes'
         where id = ${id} and preview_requested_at is not null and not coalesce(distribution_lease_until > now(), false)
         returning status, pipeline_niche_id is null as manual, artifact_dir,
-          postiz_media_id is not null and preview_url is not null as uploaded`;
+          preview_url is not null as uploaded`;
       if (!row) return true;
       if (!row.uploaded) {
         if (!row.manual || row.status !== 'rendered') throw new Error(`Only rendered manual videos get previews; this one is ${row.manual ? row.status : 'automated'}`);
@@ -416,11 +418,11 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
           throw new Error(`Rendered file apps/generator/out/${id}/video.mp4 is missing on the Mac mini; re-render the video, then request the preview again`);
         }
         console.log(`video ${id}: uploading preview`);
-        const media = await upload(file);
+        const url = await upload(file);
         const { count } = await sql`
-          update videos set postiz_media_id = ${media.id}, preview_url = ${media.path}, updated_at = now()
+          update videos set preview_url = ${url}, updated_at = now()
           where id = ${id} and distribution_lease = ${token}`;
-        if (!count) throw new Error(`Video ${id} changed while uploading its preview (Postiz media ${media.id})`);
+        if (!count) throw new Error(`Video ${id} changed while uploading its preview`);
       }
       await sql`
         update videos set preview_requested_at = null, preview_error = null,
@@ -552,8 +554,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
         }
         if (cloud) {
           const routes = await sql<Channel[]>`select platform, postiz_integration_id from channels where niche_id = ${slot.niche_id} and automated`;
-          if (await slotOccupied(slot.at, routes.map(c => c.postiz_integration_id))) {
-            console.log(`${slot.slug} ${when}: already occupied in Postiz`);
+          if (await slotOccupied(sql, slot.at, routes.map(c => c.postiz_integration_id))) {
+            console.log(`${slot.slug} ${when}: another post already occupies this slot`);
             continue;
           }
         }
@@ -561,8 +563,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
         const artwork = slot.slug === 'pickleball'
           ? sql`cardinality(t.visuals) = 6`
           : sql`t.slug = any(${EPISODES}::text[]) and t.slug not in ('antiperspirant-timing','moisturizer-timing')`;
-        // Never used by an automated job and never distributed or submitted by hand
-        // (an unconfirmed manual submission may have posted). Manual previews don't count.
+        // Never used by an automated job and never handed off by hand, even if its posts are gone now
+        // (one older than the queue may be live). Manual previews don't count.
         const [job] = await sql<{ id: string }[]>`
           insert into videos (tip_id, status, pipeline_niche_id, scheduled_at, stage, stages)
           select t.id, 'generating', ${slot.niche_id}, ${slot.at}, 'Queued', ${stageEntry('Queued')}

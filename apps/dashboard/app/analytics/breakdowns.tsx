@@ -285,7 +285,6 @@ function Posts({ videos, accounts, period }: { videos: VideoRow[]; accounts: Map
                   <TableHead className="text-right">Views</TableHead>
                   <TableHead className="text-right">Likes</TableHead>
                   <TableHead className="text-right">Comments</TableHead>
-                  <TableHead className={cn(XL, 'text-right')}>New followers</TableHead>
                   <TableHead className="w-6"><span className="sr-only">Open</span></TableHead>
                 </TableRow>
               </TableHeader>
@@ -309,7 +308,6 @@ function Posts({ videos, accounts, period }: { videos: VideoRow[]; accounts: Map
                       <TableCell className={cn(NUM, 'font-semibold')}>{int(v.views)}</TableCell>
                       <TableCell className={NUM}>{int(v.likes)}</TableCell>
                       <TableCell className={NUM}>{int(v.comments)}</TableCell>
-                      <TableCell className={cn(NUM, XL)}>{signed(v.followers, int(v.followers))}</TableCell>
                       <TableCell>{v.href && <ChevronRight size={16} className="text-muted-foreground" aria-hidden />}</TableCell>
                     </TableRow>
                   );

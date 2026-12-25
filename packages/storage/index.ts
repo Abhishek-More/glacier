@@ -1,0 +1,74 @@
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+
+const {
+  CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_ACCESS_KEY: accessKey, CLOUDFLARE_SECRET_ACCESS_KEY: secret,
+  CLOUDFLARE_BUCKETNAME: bucket, CLOUDFLARE_BUCKET_URL: bucketUrl, UPLOAD_DIRECTORY: directory, MEDIA_URL: mediaUrl,
+} = process.env;
+const r2 = account && accessKey && secret && bucket && bucketUrl ? { account, accessKey, secret, bucket } : null;
+const publicUrl = r2 ? bucketUrl : directory && mediaUrl;
+// 256 MB has to fit, and so does saving the result before a Vercel function is stopped at 300 seconds.
+const TIMEOUT_MS = 280_000;
+
+type R2 = NonNullable<typeof r2>;
+type Body = ReadableStream<Uint8Array>;
+
+/** Whether R2 or a local folder is configured. */
+export const storageReady = () => !!publicUrl;
+
+/** Stores an MP4 under a new random name and returns its public URL. Throws unless exactly `size` bytes were stored. */
+export async function store(video: { size: number; body: Body | Blob }): Promise<string> {
+  if (!publicUrl) {
+    throw new Error('Set CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_ACCESS_KEY, CLOUDFLARE_SECRET_ACCESS_KEY, CLOUDFLARE_BUCKETNAME and CLOUDFLARE_BUCKET_URL, or UPLOAD_DIRECTORY and MEDIA_URL');
+  }
+  const key = `${randomBytes(16).toString('hex')}.mp4`;
+  // fetch adds its own Content-Length to a Blob, which would double ours.
+  const body = video.body instanceof Blob ? video.body.stream() : video.body;
+  await (r2 ? toR2(r2, key, video.size, body) : toFolder(directory!, key, video.size, body));
+  return `${publicUrl.replace(/\/+$/, '')}/${key}`;
+}
+
+const hmac = (key: string | Buffer, value: string) => createHmac('sha256', key).update(value).digest();
+
+/** One PUT signed with AWS Signature Version 4, which R2's S3 API expects. */
+async function toR2({ account, accessKey, secret, bucket }: R2, key: string, size: number, body: Body) {
+  const url = new URL(`https://${account}.r2.cloudflarestorage.com/${bucket}/${key}`);
+  const time = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
+  const day = time.slice(0, 8);
+  const scope = `${day}/auto/s3/aws4_request`;
+  const headers = { 'Content-Type': 'video/mp4', 'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD', 'X-Amz-Date': time };
+  // The signature covers these headers in lower case and alphabetical order.
+  const signed = Object.entries({ ...headers, Host: url.host }).map(([name, value]) => [name.toLowerCase(), value]).sort(([a], [b]) => a < b ? -1 : 1);
+  const names = signed.map(([name]) => name).join(';');
+  // The empty line after the path is the query string, and the one before the names ends the header list.
+  const request = ['PUT', url.pathname, '', ...signed.map(([name, value]) => `${name}:${value}`), '', names, 'UNSIGNED-PAYLOAD'].join('\n');
+  const toSign = ['AWS4-HMAC-SHA256', time, scope, createHash('sha256').update(request).digest('hex')].join('\n');
+  const signingKey = ['auto', 's3', 'aws4_request'].reduce<Buffer>(hmac, hmac(`AWS4${secret}`, day));
+  const signature = hmac(signingKey, toSign).toString('hex');
+
+  // Content-Length makes fetch fail when the stream is shorter or longer, so a cut-short video is never stored.
+  const response = await fetch(url, {
+    method: 'PUT', body, duplex: 'half', redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS),
+    headers: {
+      ...headers, 'Content-Length': String(size),
+      Authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${names}, Signature=${signature}`,
+    },
+  } as RequestInit);
+  await response.body?.cancel();
+  if (!response.ok) throw new Error(`Storage refused the video (${response.status})`);
+}
+
+/** Written under a temporary name first, so an unfinished video is never served. */
+async function toFolder(directory: string, key: string, size: number, body: Body) {
+  // ponytail: a crash mid-write leaves its .partial file behind. Sweep old ones if they ever fill the disk.
+  const file = `${directory}/${key}`, partial = `${file}.partial`;
+  await mkdir(directory, { recursive: true });
+  try {
+    await writeFile(partial, body, { flush: true });
+    if ((await stat(/* turbopackIgnore: true */ partial)).size !== size) throw new Error('The video did not arrive whole');
+    await rename(partial, file);
+  } catch (error) {
+    await rm(partial, { force: true });
+    throw error;
+  }
+}

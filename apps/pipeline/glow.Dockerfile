@@ -19,8 +19,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/pipeline/package.json apps/pipeline/
 COPY apps/generator/package.json apps/generator/
 COPY apps/distributor/package.json apps/distributor/
-# Only so the lockfile install finds it; the worker never imports it.
 COPY packages/accounts/package.json packages/accounts/
+COPY packages/storage/package.json packages/storage/
 COPY packages/claude/package.json packages/claude/
 COPY packages/quality-checks/package.json packages/quality-checks/
 COPY packages/scriptwriter/package.json packages/scriptwriter/
@@ -36,7 +36,9 @@ COPY packages/claude/*.ts /glacier/packages/claude/
 COPY packages/quality-checks/*.ts /glacier/packages/quality-checks/
 COPY packages/scriptwriter/*.ts /glacier/packages/scriptwriter/
 COPY packages/voiceover/*.ts /glacier/packages/voiceover/
-COPY apps/distributor/postiz.mjs apps/distributor/index.d.mts /glacier/apps/distributor/
+COPY packages/accounts/*.ts /glacier/packages/accounts/
+COPY packages/storage/*.ts /glacier/packages/storage/
+COPY apps/distributor/posts.mjs apps/distributor/index.d.mts /glacier/apps/distributor/
 COPY apps/generator/src /glacier/apps/generator/src
 COPY apps/generator/remotion /glacier/apps/generator/remotion
 COPY apps/generator/scripts /glacier/apps/generator/scripts
@@ -47,6 +49,8 @@ USER node
 # Self-hosted (deploy/compose.yaml): the same worker on a loop, plus the CLIs the script studio signs in with.
 FROM base AS worker
 USER root
+# A new volume mounted here takes over this owner.
+RUN mkdir /uploads && chown node:node /uploads
 RUN npm install -g @anthropic-ai/claude-code@2.1.356 @openai/codex@0.179.0 && npm cache clean --force
 COPY apps/pipeline/worker.sh ./
 USER node

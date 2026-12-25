@@ -20,12 +20,22 @@ async function due() {
 /** Call after anything that queues or moves a post, or the timer may sleep through it. */
 export const expireDue = () => revalidateTag(DUE, { expire: 0 });
 
+/** Lets the comments service add first comments right away. Without this it finds new posts on its own within 15 minutes. */
+async function announce() {
+  const url = process.env.PUBLISHED_WEBHOOK_URL;
+  if (!url) return;
+  // Never the URL in the log: it holds the secret.
+  await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000) }).catch(() => console.error('Could not reach the comments service'));
+}
+
 /** One tick of the timer. `ms` is how long it may take. */
 export async function tick(ms: number) {
   const next = await due();
   if (next === null || next > Date.now()) return { idle: true };
   try {
-    return await publishDue(writeDb(), ms);
+    const summary = await publishDue(writeDb(), ms);
+    if (summary.published) await announce();
+    return summary;
   } finally {
     expireDue();
   }

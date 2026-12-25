@@ -14,8 +14,6 @@ import { studioAccess } from '../../../lib/studio';
 import { publishableRenders } from '../../publishing/new/types';
 import { clock, compact, today } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
-import { postResults } from '../../../lib/insights';
-import { COMMENTS, find, LIKES, value, VIEWS } from '../../../lib/postiz';
 import { POST_STATE, posts, released, settle } from '../../../lib/posts';
 import { videoCounters } from '../../../lib/native-analytics';
 
@@ -44,10 +42,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const publishable = eligible && access !== 'disabled';
   const linked = scheduled?.filter(p => v.postiz_post_ids.includes(p.id)) ?? [];
   const published = linked.filter(released);
-  const [metrics, counters] = await Promise.all([
-    postResults(published, Date.now()),
-    videoCounters(published, linked.filter(p => !released(p)).map(p => p.id)),
-  ]);
+  const counters = await videoCounters(published, linked.filter(p => !released(p)).map(p => p.id));
   const end = runEnd(v);
   const title = v.title ?? v.tip;
   const showRun = !v.script || v.status === 'generating' || v.status === 'failed';
@@ -127,7 +122,6 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                 const counter = counters.get(post.id);
                 const live = released(post) || !!counter;
                 const [label, tone] = POST_STATE[live && post.state !== 'ERROR' ? 'PUBLISHED' : post.state];
-                const stats = metrics.get(post.id);
                 return (
                   <div key={post.id} className="rounded-xl border p-4">
                     <div className="flex items-center justify-between gap-3">
@@ -137,9 +131,9 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                     {post.error && <p className="mt-3 text-destructive">{post.error}</p>}
                     <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-3 text-[13px] text-muted-foreground">
                       {live && ([
-                        ['view', counter ? counter.views : value(find(stats, VIEWS))],
-                        ['like', counter ? counter.likes : value(find(stats, LIKES))],
-                        ['comment', counter ? counter.comments : value(find(stats, COMMENTS))],
+                        ['view', counter?.views],
+                        ['like', counter?.likes],
+                        ['comment', counter?.comments],
                       ] as const).map(([label, amount]) => (
                         <span key={label}><strong className="font-semibold text-foreground">{compact(amount)}</strong> {label}{amount === 1 ? '' : 's'}</span>
                       ))}

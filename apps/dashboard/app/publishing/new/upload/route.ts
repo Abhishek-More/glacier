@@ -1,11 +1,11 @@
+import { storageReady, store } from '@glacier/storage';
 import type postgres from 'postgres';
-import { postiz, PostizError } from '../../../../lib/postiz';
 import { requireWrite, writeDb } from '../../../../lib/studio';
 import { CHUNK_BYTES, MAX_UPLOAD_BYTES } from '../upload';
 
 // Chunked MP4 upload: POST {name,size} starts, PUT ?id&seq stores chunks in order, POST ?id streams the staged
-// bytes to Postiz and records the verified media in manual_uploads, DELETE ?id cancels.
-// Finishing streams up to MAX_UPLOAD_BYTES from Postgres to Postiz, one chunk in memory at a time.
+// bytes to video storage and records the stored file in manual_uploads, DELETE ?id cancels.
+// Finishing streams up to MAX_UPLOAD_BYTES from Postgres to storage, one chunk in memory at a time.
 export const maxDuration = 300;
 
 // ponytail: all staged bytes together, so at most two full-size uploads at once; abandoned rows are only swept when
@@ -37,13 +37,14 @@ export async function POST(request: Request) {
   if (denied) return denied;
   const sql = writeDb();
   if (new URL(request.url).searchParams.has('id')) return id ? finish(sql, id) : fail(400, 'Unknown upload.');
+  if (!storageReady()) return fail(503, 'Video storage is not set up. Add the R2 keys or an upload folder.');
 
   const input: { name?: unknown; size?: unknown } | null = await request.json().catch(() => null);
   const size = input?.size, raw = input?.name;
   if (typeof raw !== 'string' || !/\.mp4$/i.test(raw)) return fail(400, 'Choose an MP4 video.');
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1024) return fail(400, 'That file is too small to be a video.');
   if (size > MAX_UPLOAD_BYTES) return fail(413, `Videos must be ${MAX_UPLOAD_BYTES / 1024 / 1024} MB or smaller.`);
-  // Safe in a multipart header: no quotes, slashes or line breaks.
+  // Fits upload_staging.name, without characters Postgres can't store.
   const name = `${raw.slice(0, -4).replace(/[^\w.\- ]+/g, '_').slice(0, 90) || 'video'}.mp4`;
 
   const started = await sql.begin(async tx => {
@@ -122,10 +123,10 @@ async function readExactly(request: Request, length: number) {
 }
 
 async function finish(sql: postgres.Sql, id: string) {
-  const [upload] = await sql<{ name: string; chunks: number }[]>`
+  const [upload] = await sql<{ size: number; chunks: number }[]>`
     update upload_staging set finishing_at = now(), updated_at = now()
     where id = ${id} and received = size and (finishing_at is null or finishing_at < now() - ${FINISH_STALE}::interval)
-    returning name, next_seq as chunks`;
+    returning size::float8 as size, next_seq as chunks`;
   if (!upload) {
     // A retried finish that already succeeded.
     const [done] = await sql<{ id: string; path: string }[]>`select id, path from manual_uploads where id = ${id}`;
@@ -134,64 +135,33 @@ async function finish(sql: postgres.Sql, id: string) {
     return staged ? fail(409, 'This upload is incomplete or already finishing.') : fail(410, 'This upload expired. Start again.');
   }
 
-  const boundary = `glacier-${crypto.randomUUID()}`;
-  const encoder = new TextEncoder();
   let seq = 0;
-  // Pull-based: Postgres is read one chunk at a time, only as fast as Postiz accepts bytes.
+  // Pull-based: Postgres is read one chunk at a time, only as fast as storage accepts bytes.
   const body = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(encoder.encode(`--${boundary}\r\nContent-Disposition: form-data; name="file"; ` +
-        `filename="${upload.name}"\r\nContent-Type: video/mp4\r\n\r\n`));
-    },
     async pull(controller) {
-      if (seq === upload.chunks) {
-        controller.enqueue(encoder.encode(`\r\n--${boundary}--\r\n`));
-        controller.close();
-        return;
-      }
+      if (seq === upload.chunks) return controller.close();
       const [chunk] = await sql<{ data: Buffer }[]>`select data from upload_chunks where upload_id = ${id} and seq = ${seq}`;
-      // Cancelled mid-finish: abort the request so Postiz never stores a truncated file.
+      // Cancelled mid-finish: fail the stream so a truncated file is never stored.
       if (!chunk) throw new Error('Upload was cancelled');
       seq++;
       controller.enqueue(chunk.data);
     },
   });
 
-  let media: { id?: unknown; path?: unknown };
+  let path: string;
   try {
-    media = await postiz('upload', {
-      method: 'POST', body, headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
-      signal: AbortSignal.timeout((maxDuration - 20) * 1000),
-    });
+    path = await store({ size: upload.size, body });
   } catch (error) {
     console.error(error);
     await sql`update upload_staging set finishing_at = null where id = ${id}`;
-    return error instanceof PostizError && error.status < 500
-      ? fail(422, 'Postiz rejected this video. Check that it is a valid MP4 and try again.')
-      : fail(502, 'Postiz did not accept the upload. Try again.');
+    return fail(502, 'The video could not be stored. Try again.');
   }
 
-  if (typeof media.id !== 'string' || !media.id || !mp4Url(media.path)) {
-    await sql`delete from upload_staging where id = ${id}`;
-    return fail(422, 'Postiz did not store this file as an MP4 video.');
-  }
-  const path = media.path as string;
+  const name = path.slice(path.lastIndexOf('/') + 1);
   await sql.begin(async tx => {
-    await tx`insert into manual_uploads (id, media_id, path) values (${id}, ${media.id as string}, ${path}) on conflict (id) do nothing`;
+    await tx`insert into manual_uploads (id, media_id, path) values (${id}, ${name}, ${path}) on conflict (id) do nothing`;
     await tx`delete from upload_staging where id = ${id}`;
     await sweep(tx);
   });
   return Response.json({ id, path });
-}
-
-/** Postiz media URLs: HTTPS, or HTTP on loopback for a local Postiz. */
-function mp4Url(value: unknown) {
-  if (typeof value !== 'string') return false;
-  try {
-    const url = new URL(value);
-    const local = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-    return (local || url.protocol === 'https:') && url.pathname.toLowerCase().endsWith('.mp4');
-  } catch {
-    return false;
-  }
 }

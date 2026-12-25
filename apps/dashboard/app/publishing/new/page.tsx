@@ -11,7 +11,7 @@ import { localTimes } from '../../../lib/automation';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read, videoDisplayStatus } from '../../../lib/data';
 import { platform, today } from '../../../lib/format';
-import { channels, posts, released, settle, timer } from '../../../lib/posts';
+import { channels, posts, settle, timer } from '../../../lib/posts';
 import { isDemo, studioNeedsLogin } from '../../../lib/session';
 import { openSlots } from '../../../lib/slots';
 import { studioAccess } from '../../../lib/studio';
@@ -38,7 +38,7 @@ function UnavailableComposer({ children }: { children?: React.ReactNode }) {
   </Shell>;
 }
 
-const composerData = (wanted: string | null, released: string[]) => read(async tx => {
+const composerData = (wanted: string | null) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
     tx<(Brand & { active: boolean; times: string[]; channels: { id: string; platform: string; automated: boolean }[] })[]>`
       select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
@@ -50,7 +50,7 @@ const composerData = (wanted: string | null, released: string[]) => read(async t
     // Keep the linked video in the recent library even when it's older than the latest 50.
     tx<Render[]>`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title,
         coalesce(v.script->>'caption', v.narration->>'caption', '') as caption, t.mistake as tip, t.id as "tipId",
-        t.niche_id as "brandId", ${videoDisplayStatus(tx, released)} as status, v.duration_seconds as duration, v.preview_url as preview,
+        t.niche_id as "brandId", ${videoDisplayStatus(tx)} as status, v.duration_seconds as duration, v.preview_url as preview,
         v.preview_url is not null as ready,
         v.preview_requested_at is not null as requested, v.preview_error as "previewError",
         coalesce(d."postedTo", '{}') as "postedTo"
@@ -68,7 +68,7 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   const wanted = typeof video === 'string' && UUID.test(video) ? video : null;
   const [feed, live, clock] = await Promise.all([settle(posts(today())), settle(channels()), settle(timer())]);
   if (!live) return <UnavailableComposer><Panel title="Channels"><Unavailable /></Panel></UnavailableComposer>;
-  const data = await composerData(wanted, feed?.filter(released).map(p => p.id) ?? []);
+  const data = await composerData(wanted);
 
   const links = channelLinks(live, data.brands);
   const destinations: Destination[] = live.filter(c => SUPPORTED[platform(c.identifier).key]).map(c => ({

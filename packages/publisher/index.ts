@@ -11,6 +11,13 @@ const ATTEMPTS = 6;
 // ponytail: five at once keeps a run inside its time; the rest go out on the next minute.
 const BATCH = 5;
 
+// Files this app serves itself are read over loopback: a home network often can't reach its own public address.
+function readable(url: string) {
+  const { UPLOAD_DIRECTORY, MEDIA_URL, PORT } = process.env;
+  if (!UPLOAD_DIRECTORY || !MEDIA_URL || !url.startsWith(`${MEDIA_URL}/`)) return url;
+  return `http://127.0.0.1:${PORT || 3000}/media${url.slice(MEDIA_URL.length)}`;
+}
+
 type Post = {
   id: string; account_id: string; title: string; caption: string; visibility: Job['visibility']; media_url: string;
   upload: Upload | null; upload_started_at: Date | null; attempts: number;
@@ -75,7 +82,7 @@ async function publish(sql: postgres.Sql, post: Post, claim: string, signal: Abo
     if (account.reconnect) return await fail(`This channel is signed out. Reconnect it, then retry.${asked ? ' The post may already be live; retrying checks first.' : ''}`, false);
     const done = await PLATFORMS[account.platform]({
       account: account.external_id, token: await accessToken(sql, account), title: post.title, caption: post.caption,
-      visibility: post.visibility, mediaUrl: post.media_url, upload: post.upload, startedAt: post.upload_started_at, signal,
+      visibility: post.visibility, mediaUrl: readable(post.media_url), upload: post.upload, startedAt: post.upload_started_at, signal,
       async save(upload) {
         startedAt = new Date();
         const { count } = await sql`update posts set upload = ${sql.json(upload)}, upload_started_at = ${startedAt}, updated_at = now() where ${mine()}`;

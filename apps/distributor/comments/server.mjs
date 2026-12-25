@@ -1,7 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import postgres from 'postgres';
-import { importAccounts } from '../import-accounts.mjs';
 import { alerts } from './alerts.mjs';
 import { metaEvents } from './providers.mjs';
 import { enqueue, worker } from './worker.mjs';
@@ -13,18 +12,13 @@ function required(name) {
 }
 
 // Account sign-ins live in the Glacier database, encrypted with TOKEN_KEY. Never store that key in the database.
-const { TOKEN_KEY, OPENAI_API_KEY, POSTIZ_READER_URL } = process.env;
+const { TOKEN_KEY, OPENAI_API_KEY } = process.env;
 const enabled = !!(TOKEN_KEY && OPENAI_API_KEY);
-// Copies the accounts connected in Postiz. Separate from the Glacier database, and gone once Postiz is.
-const reader = POSTIZ_READER_URL && TOKEN_KEY && postgres(POSTIZ_READER_URL, {
-  max: 1, idle_timeout: 20, connect_timeout: 10,
-});
-const secret = required('POSTIZ_WEBHOOK_SECRET');
-if (!/^[a-zA-Z0-9_-]{32,}$/.test(secret)) throw new Error('Use a random URL-safe POSTIZ_WEBHOOK_SECRET of at least 32 characters');
+// ponytail: also accepts the old name for one release. Then only PUBLISHED_SECRET.
+const secret = process.env.PUBLISHED_SECRET || process.env.POSTIZ_WEBHOOK_SECRET || required('PUBLISHED_SECRET');
+if (!/^[a-zA-Z0-9_-]{32,}$/.test(secret)) throw new Error('Use a random URL-safe PUBLISHED_SECRET of at least 32 characters');
 // The public callback must be verifiable before any social account is connected.
 if (process.env.FACEBOOK_APP_SECRET) required('META_VERIFY_TOKEN');
-required('POSTIZ_API_KEY');
-required('POSTIZ_URL');
 const sql = postgres(required('DATABASE_URL'), { max: 3, idle_timeout: 20, connect_timeout: 10, onnotice: () => {} });
 const run = worker(sql);
 
@@ -55,7 +49,7 @@ const server = createServer(async (req, res) => {
   const url = URL.parse(req.url, 'http://localhost');
   if (req.method === 'GET' && url?.pathname === '/health') return reply(200, enabled ? 'ok' : 'comments off');
   if (req.method === 'POST' && matches(url?.pathname, `/published/${secret}`)) {
-    // The payload varies by Postiz version. Only trust a fresh read of the authenticated calendar.
+    // Only a nudge: the queue in our own database says what went out, so the body is never read.
     req.resume();
     if (!enabled) return reply(204);
     reply(202);
@@ -90,21 +84,6 @@ const server = createServer(async (req, res) => {
   }
 });
 
-// Accounts first, so the sweep sees the latest sign-ins. A failed or slow import never holds back later sweeps.
-let importing = false;
-async function sweep() {
-  if (reader && !importing) {
-    importing = true;
-    try {
-      await importAccounts(sql, reader);
-    } catch (err) {
-      console.error('Account import failed', err.name, err.code ?? '');
-    }
-    importing = false;
-  }
-  if (enabled) void wake('sweep');
-}
-
 // Email alerts need no connected accounts, so they run even while comments are off.
 let checking = false;
 async function check() {
@@ -117,10 +96,9 @@ async function check() {
 server.listen(Number(process.env.PORT || 3000), '0.0.0.0', () => {
   if (process.env.RESEND_API_KEY) {
     void check();
-    // Each check spends two of Postiz's 30 hourly requests, shared with the dashboard and the sweeps below.
-    setInterval(() => void check(), 30 * 60_000);
+    setInterval(() => void check(), 15 * 60_000);
   }
-  if (!enabled) console.info('Comments are off. Set both TOKEN_KEY and OPENAI_API_KEY to turn them on. Webhook verification is ready.');
-  void sweep();
-  setInterval(() => void sweep(), 15 * 60_000);
+  if (!enabled) return console.info('Comments are off. Set both TOKEN_KEY and OPENAI_API_KEY to turn them on. Webhook verification is ready.');
+  void wake('sweep');
+  setInterval(() => void wake('sweep'), 15 * 60_000);
 });

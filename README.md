@@ -50,7 +50,7 @@ The script asks a few questions, generates the passwords, then builds and starts
 
 ### Schedule and publish posts
 
-Upload your own video in **Compose**, choose your channels and tailor the caption for each platform. Save a draft, publish now or schedule it for later. Glacier publishes to YouTube Shorts, Instagram Reels and Facebook Reels through a self-hosted [Postiz](https://github.com/gitroomhq/postiz-app) instance.
+Upload your own video in **Compose**, choose your channels and tailor the caption for each platform. Save a draft, publish now or schedule it for later. Glacier publishes to YouTube Shorts, Instagram Reels and Facebook Reels itself, with no other service in between.
 
 You can also attach a video in **Overview** or ask Glacier to reschedule a post. The chat shows you the proposed change and waits for confirmation.
 
@@ -74,10 +74,9 @@ Compare views, followers and engagement by brand, channel and video.
 
 | What you need | Used for |
 |---|---|
-| A domain, with `glacier.` and `postiz.` pointing at the machine and ports 80 and 443 open | HTTPS, which Meta needs to fetch your videos |
+| A domain, with `glacier.` pointing at the machine and ports 80 and 443 open | HTTPS, which Google and Meta need for sign-in |
 | Google OAuth client | Signing in and YouTube |
 | Meta app | Facebook, and Instagram accounts linked to a Facebook Page |
-| Instagram app ID and secret, from the same Meta app | Optional. Posting to Instagram accounts without a Facebook Page |
 | OpenAI API key | Loading and answering comments, and the Overview chat |
 | Resend API key | Email alerts when a post fails or a channel disconnects |
 
@@ -125,6 +124,8 @@ On Vercel you add it yourself. Set `CRON_SECRET` on the dashboard first (`openss
 
 - **Update or change a setting:** run `git pull`, edit `deploy/.env` if needed, then run `./deploy/setup.sh` again.
 - **Stop:** run `docker compose down` in `deploy/`. Your data is kept.
+
+If you installed Glacier while it still used Postiz, `setup.sh` moves your accounts, posts and videos over the first time you run it. Your old data stays in the database as `postiz_old`.
 
 > [!IMPORTANT]
 > Back up `deploy/.env`. The database and connected accounts depend on the secrets in it.

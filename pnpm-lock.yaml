@@ -23,6 +23,9 @@ importers:
       '@glacier/publisher':
         specifier: workspace:*
         version: link:../../packages/publisher
+      '@glacier/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@modelcontextprotocol/server':
         specifier: ^2.6.0
         version: 2.6.0
@@ -96,6 +99,9 @@ importers:
       '@glacier/accounts':
         specifier: workspace:*
         version: link:../../packages/accounts
+      '@glacier/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
@@ -169,6 +175,9 @@ importers:
       '@glacier/scriptwriter':
         specifier: workspace:*
         version: link:../../packages/scriptwriter
+      '@glacier/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
@@ -241,6 +250,15 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  packages/storage:
     devDependencies:
       '@types/node':
         specifier: ^26.6.12

@@ -50,12 +50,9 @@ export async function read<T>(fn: (tx: Tx) => Promise<T>) {
   })) as T;
 }
 
-// Only confirmed releases enter the native tables. The counters can go stale without undoing publication.
-export const videoDisplayStatus = (tx: Tx, released: string[] = []) => tx`case
-  when v.postiz_post_ids && ${released}::text[]
-    or exists (select 1 from youtube_videos where post_id = any(v.postiz_post_ids))
-    or exists (select 1 from facebook_videos where post_id = any(v.postiz_post_ids))
-  then 'published' else v.status end`;
+/** A video counts as published once any of its posts is out. */
+export const videoDisplayStatus = (tx: Tx) => tx`case
+  when exists (select 1 from posts where id = any(v.postiz_post_ids) and state = 'published') then 'published' else v.status end`;
 
 const videos = (tx: Tx, status = tx`v.status`) => tx`
   select v.id, coalesce(v.script->>'title', v.narration->>'title') as title, t.mistake as tip, n.name as niche, ${status} as status, v.stage, v.progress, v.stages,
@@ -70,8 +67,8 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export type LibraryFilter = { q?: string; status?: Video['status']; brand?: string; days?: number; oldest?: boolean };
 
 // ponytail: ilike scan over title and tip; add a trigram index if the library grows past a few thousand videos.
-export const library = (f: LibraryFilter, limit: number | null, published: string[]) => read(async tx => {
-  const status = videoDisplayStatus(tx, published);
+export const library = (f: LibraryFilter, limit: number | null) => read(async tx => {
+  const status = videoDisplayStatus(tx);
   const like = f.q && `%${f.q.replace(/[\\%_]/g, '\\$&')}%`;
   const scope = tx`where true
     ${like ? tx`and (coalesce(v.script->>'title', v.narration->>'title') ilike ${like} or t.mistake ilike ${like})` : tx``}

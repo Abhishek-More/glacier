@@ -16,6 +16,8 @@ export type Channel = {
   profile: string;
   /** The platform ended the sign-in. */
   reconnect: boolean;
+  /** Null before the first reading, or when the channel hides it. */
+  followers: number | null;
 };
 export type Post = {
   id: string;
@@ -34,7 +36,7 @@ type Sql = postgres.Sql | postgres.TransactionSql;
 type Row = Omit<Post, 'publishDate'> & { at: Date };
 
 const accountRows = (sql: Sql) => sql<Channel[]>`
-  select id, name, platform as identifier, picture, disabled, username as profile, reconnect from accounts
+  select id, name, platform as identifier, picture, disabled, username as profile, reconnect, followers::float8 from accounts
   where disconnected_at is null order by created_at, id`;
 /** Every connected account, for a write that must check it. */
 export const currentChannels = async (sql: Sql) => [...await accountRows(sql)];

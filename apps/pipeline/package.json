@@ -15,6 +15,7 @@
     "@glacier/generator": "workspace:*",
     "@glacier/quality-checks": "workspace:*",
     "@glacier/scriptwriter": "workspace:*",
+    "@glacier/storage": "workspace:*",
     "postgres": "^4.3.0"
   },
   "devDependencies": {

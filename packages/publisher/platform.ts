@@ -41,10 +41,12 @@ export const call = (url: string, init: RequestInit, signal: AbortSignal) =>
   fetch(url, { redirect: 'error', ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) });
 
 export async function mediaSize(url: string, signal: AbortSignal): Promise<number> {
-  const response = await call(url, { method: 'HEAD' }, signal);
+  // Next.js strips Content-Length from our own /media route, so ask for one byte and read the total beside it.
+  const response = await call(url, { headers: { Range: 'bytes=0-0' } }, signal);
+  await response.body?.cancel();
   if (response.status === 404) throw new Refused('The video file is gone. Upload it again.');
-  const size = Number(response.headers.get('content-length'));
-  if (!response.ok || !size) throw new Error(`Could not read the video file (${response.status})`);
+  const size = Number(response.headers.get('content-range')?.split('/')[1]);
+  if (response.status !== 206 || !size) throw new Error(`Could not read the video file (${response.status})`);
   return size;
 }
 

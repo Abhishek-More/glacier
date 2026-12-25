@@ -23,6 +23,8 @@
 /packages/accounts/node_modules
 !/packages/publisher
 /packages/publisher/node_modules
+!/packages/storage
+/packages/storage/node_modules
 !/packages/voiceover
 /packages/voiceover/*
 !/packages/voiceover/package.json

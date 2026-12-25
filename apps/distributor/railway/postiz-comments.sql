@@ -42,4 +42,15 @@ create or replace view glacier_comments.accounts with (security_barrier = true) 
     and "internalId" <> '';
 revoke all on glacier_comments.accounts from public;
 grant select on glacier_comments.accounts to glacier_comments;
+
+-- For import-posts.mjs, once: every post, so the calendar, history and queue move over. Includes accounts Glacier can't
+-- take over, so it can say which posts are left behind.
+create or replace view glacier_comments.posts with (security_barrier = true) as
+  select p.id, p."integrationId" as account_id, p.state::text as state, p."publishDate" at time zone 'UTC' as publish_at,
+    p."publishedAt" at time zone 'UTC' as published_at, p.content, p.settings, p.image, p."releaseId" as release_id,
+    p."releaseURL" as release_url, p.error, coalesce(p."intervalInDays", 0) > 0 as repeats, i."providerIdentifier" as platform
+  from public."Post" p join public."Integration" i on i.id = p."integrationId"
+  where p."organizationId" = :'org' and (:'integrations' = '*' or i.id = any(string_to_array(:'integrations', ','))) and i."deletedAt" is null and p."deletedAt" is null and p."parentPostId" is null;
+revoke all on glacier_comments.posts from public;
+grant select on glacier_comments.posts to glacier_comments;
 commit;

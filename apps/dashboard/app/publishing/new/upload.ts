@@ -1,7 +1,7 @@
 // Shared by the browser helper and the upload route. Chunks stay well under Vercel's 4.5 MB request body limit.
 export const CHUNK_BYTES = 3 * 1024 * 1024;
 // ponytail: chunks are staged in Postgres, so this cap (and STAGING_BYTES in the route) bounds Neon storage.
-// Postiz itself accepts up to 1 GB; raise both together if longer videos are needed.
+// Raise both together if longer videos are needed; finishing must still fit in the route's maxDuration.
 export const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 const ENDPOINT = '/publishing/new/upload';
 const ATTEMPTS = 3;
@@ -23,7 +23,7 @@ async function call<T>(url: string, init: RequestInit, attempts = 1): Promise<T>
   }
 }
 
-/** Uploads an MP4 to Postiz through the dashboard. Resolves to the manual_uploads row id and the media path. */
+/** Uploads an MP4 through the dashboard to video storage. Resolves to the manual_uploads row id and the video's public URL. */
 export async function uploadVideo(file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal) {
   if (!/\.mp4$/i.test(file.name) || (file.type && file.type !== 'video/mp4')) throw new Error('Choose an MP4 video.');
   if (!file.size) throw new Error('That file is empty.');

@@ -22,7 +22,7 @@ Glacier links the production run and video to its individual channel posts, comm
 
 ## Operating Context
 
-The operator checks the daily agenda, follows videos in progress, reviews videos and manages publishing through Postiz. They can adjust channel automation, review comments and compare results across brands. Real data is private to the operator; signed-out visitors get a read-only demo with sample numbers. It is used on desktop and mobile web.
+The operator checks the daily agenda, follows videos in progress, reviews videos and manages publishing. They can adjust channel automation, review comments and compare results across brands. Real data is private to the operator; signed-out visitors get a read-only demo with sample numbers. It is used on desktop and mobile web.
 
 ## Capabilities and Constraints
 

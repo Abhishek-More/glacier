@@ -4,17 +4,18 @@
   "type": "module",
   "engines": { "node": "24.x" },
   "exports": {
-    ".": { "types": "./index.d.mts", "default": "./postiz.mjs" }
+    ".": { "types": "./index.d.mts", "default": "./posts.mjs" }
   },
   "scripts": {
-    "channels": "node --env-file=.env cli.mjs channels",
+    "channels": "node --env-file-if-exists=../../.env --env-file-if-exists=.env cli.mjs channels",
     "comments": "node comments/server.mjs",
     "costs": "node --env-file-if-exists=../../.env costs/sync.mjs",
-    "draft": "node --env-file=.env cli.mjs draft",
+    "draft": "node --env-file-if-exists=../../.env --env-file-if-exists=.env cli.mjs draft",
     "lint": "for f in *.mjs comments/*.mjs costs/*.mjs; do node --check \"$f\" || exit 1; done"
   },
   "dependencies": {
     "@glacier/accounts": "workspace:*",
+    "@glacier/storage": "workspace:*",
     "postgres": "^4.3.0"
   }
 }

@@ -1,4 +1,4 @@
-# All of Glacier on one machine (4 GB of memory, 8 GB recommended). ./setup.sh writes .env and starts it.
+# All of Glacier on one machine (4 GB of memory). ./setup.sh writes .env and starts it.
 name: glacier
 
 x-service: &service
@@ -11,8 +11,8 @@ x-service: &service
 
 x-glacier: &glacier
   DATABASE_URL: postgres://glacier:${POSTGRES_PASSWORD}@postgres:5432/glacier
-  POSTIZ_URL: http://postiz:5000
-  POSTIZ_API_KEY: ${POSTIZ_API_KEY}
+  UPLOAD_DIRECTORY: /uploads
+  MEDIA_URL: ${DASHBOARD_URL}/media
 
 services:
   dashboard:
@@ -22,7 +22,8 @@ services:
     ports: ['127.0.0.1:3000:3000']
     environment:
       <<: *glacier
-      POSTIZ_PUBLIC_URL: ${POSTIZ_PUBLIC_URL}
+      # Tells the comments service right away, so the first comment doesn't wait for its next check.
+      PUBLISHED_WEBHOOK_URL: http://comments:3000/published/${PUBLISHED_SECRET}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       AUTH_SECRET: ${AUTH_SECRET}
       TOKEN_KEY: ${TOKEN_KEY}
@@ -33,6 +34,7 @@ services:
       FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       CHAT_MONTHLY_USD: ${CHAT_MONTHLY_USD:-20}
+    volumes: ['uploads:/uploads']
     healthcheck:
       test: [CMD, node, -e, "fetch('http://localhost:3000/auth/login').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 5s
@@ -66,9 +68,10 @@ services:
       ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-nPczCjzI2devNBz1zWls}
     volumes:
       - renders:/glacier/apps/generator/out
+      - uploads:/uploads
       - logins:/home/node
 
-  # First comments, replies and email alerts, plus copying accounts from Postiz every 15 minutes.
+  # First comments, replies and email alerts.
   # Without an OpenAI key only the comments and replies are off.
   comments:
     <<: *service
@@ -76,9 +79,8 @@ services:
     environment:
       <<: *glacier
       PORT: 3000
-      POSTIZ_READER_URL: postgres://glacier_comments:${READER_PASSWORD}@postgres:5432/postiz
       TOKEN_KEY: ${TOKEN_KEY}
-      POSTIZ_WEBHOOK_SECRET: ${POSTIZ_WEBHOOK_SECRET}
+      PUBLISHED_SECRET: ${PUBLISHED_SECRET}
       META_VERIFY_TOKEN: ${META_VERIFY_TOKEN}
       FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
       YOUTUBE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
@@ -93,117 +95,38 @@ services:
     command: sh -c 'while :; do node youtube.mjs; node costs/sync.mjs; sleep 3600; done'
     environment:
       <<: *glacier
-      POSTIZ_READER_URL: postgres://glacier_youtube:${READER_PASSWORD}@postgres:5432/postiz
       TOKEN_KEY: ${TOKEN_KEY}
       YOUTUBE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       YOUTUBE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
 
-  # Migrations, the Postiz account and API key, and a first copy of its accounts. Exits when done.
+  # Migrations, then moving an older install off Postiz. Exits when done.
   bootstrap:
     <<: *service
     restart: 'no'
+    # Root only to hand the upload folder over from the user Postiz ran as.
+    user: root
     command: sh bootstrap.sh
     depends_on:
-      postiz: { condition: service_healthy }
+      postgres: { condition: service_healthy }
     environment:
       <<: *glacier
-      POSTIZ_DATABASE_URL: postgres://glacier:${POSTGRES_PASSWORD}@postgres:5432/postiz
-      ADMIN_EMAIL: ${ADMIN_EMAIL}
-      POSTIZ_ADMIN_PASSWORD: ${POSTIZ_ADMIN_PASSWORD}
-      READER_PASSWORD: ${READER_PASSWORD}
+      POSTIZ_DATABASE_URL: postgres://glacier:${POSTGRES_PASSWORD}@postgres:5432/postiz_moving
+      # Only in an older install's .env.
+      POSTIZ_MEDIA_URL: ${POSTIZ_PUBLIC_URL:-}/uploads
       TOKEN_KEY: ${TOKEN_KEY}
-
-  # Account connections, the calendar and publishing.
-  postiz:
-    image: ghcr.io/gitroomhq/postiz-app:v2.30.0
-    restart: unless-stopped
-    ports: ['127.0.0.1:4007:5000']
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-      temporal: { condition: service_healthy }
-    environment:
-      MAIN_URL: ${POSTIZ_PUBLIC_URL}
-      FRONTEND_URL: ${POSTIZ_PUBLIC_URL}
-      NEXT_PUBLIC_BACKEND_URL: ${POSTIZ_PUBLIC_URL}/api
-      BACKEND_INTERNAL_URL: http://localhost:3000
-      PORT: 3000
-      # Only for http://localhost, where browsers refuse secure cookies.
-      NOT_SECURED: ${POSTIZ_NOT_SECURED:-}
-      JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: postgres://glacier:${POSTGRES_PASSWORD}@postgres:5432/postiz
-      REDIS_URL: redis://redis:6379
-      TEMPORAL_ADDRESS: temporal:7233
-      IS_GENERAL: 'true'
-      DISABLE_REGISTRATION: 'true'
-      RUN_CRON: 'true'
-      API_LIMIT: 300
-      STORAGE_PROVIDER: local
-      UPLOAD_DIRECTORY: /uploads
-      NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
-      YOUTUBE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      YOUTUBE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
-      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
-      INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
-      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
     volumes: ['uploads:/uploads']
-    healthcheck:
-      test: [CMD, node, -e, "fetch('http://localhost:5000/api/auth/can-register').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      start_period: 5m
-      retries: 6
 
-  temporal:
-    image: temporalio/auto-setup:1.28.1
-    restart: unless-stopped
-    depends_on:
-      postgres: { condition: service_healthy }
-    environment:
-      DB: postgres12
-      DB_PORT: 5432
-      POSTGRES_SEEDS: postgres
-      POSTGRES_USER: glacier
-      POSTGRES_PWD: ${POSTGRES_PASSWORD}
-      DBNAME: temporal
-      VISIBILITY_DBNAME: temporal_visibility
-      ENABLE_ES: 'false'
-      # Leaves both Text search attributes Postiz needs free in SQL visibility.
-      SKIP_ADD_CUSTOM_SEARCH_ATTRIBUTES: 'true'
-      DEFAULT_NAMESPACE: default
-    healthcheck:
-      test: [CMD, temporal, operator, namespace, describe, -n, default, --address, 'temporal:7233']
-      interval: 5s
-      timeout: 5s
-      start_period: 2m
-      retries: 6
-
-  # One server, three databases: glacier, postiz and temporal.
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: glacier
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    configs:
-      - source: databases
-        target: /docker-entrypoint-initdb.d/databases.sql
     volumes: ['postgres:/var/lib/postgresql/data']
     healthcheck:
       # Over TCP: the first-boot setup server only listens on a socket.
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, glacier]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    volumes: ['redis:/data']
-    healthcheck:
-      test: [CMD, redis-cli, ping]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -220,21 +143,15 @@ services:
     volumes: ['caddy:/data']
 
 configs:
-  databases:
-    content: create database postiz;
   caddyfile:
     content: |
       ${DASHBOARD_URL} {
         reverse_proxy /meta comments:3000
         reverse_proxy dashboard:3000
       }
-      ${POSTIZ_PUBLIC_URL} {
-        reverse_proxy postiz:5000
-      }
 
 volumes:
   postgres:
-  redis:
   uploads:
   renders:
   logins:

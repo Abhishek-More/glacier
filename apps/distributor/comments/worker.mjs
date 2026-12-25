@@ -1,5 +1,4 @@
 import { accessToken } from '@glacier/accounts';
-import { publishedPosts } from '../postiz.mjs';
 import { provider } from './providers.mjs';
 import { draftBank, suggestReply } from './ai.mjs';
 import { dispatch } from './dispatch.mjs';
@@ -27,27 +26,19 @@ function samePost(platform, post, release) {
   const parts = url.pathname.split('/').filter(Boolean);
   if (platform === 'youtube') return (url.searchParams.get('v') || parts.at(-1)) === post.id;
   if (platform === 'instagram') return !!parts[1] && parts[1] === URL.parse(post.url)?.pathname.split('/')[2];
-  // Facebook webhooks identify a Page post as pageId_postId; Postiz may link its attached video instead.
+  // Facebook webhooks identify a Page post as pageId_postId; the saved link may be to its attached video instead.
   const target = url.searchParams.get('v') || url.searchParams.get('story_fbid') || parts.at(-1);
   return !!target && (post.aliases?.includes(target) || post.id.split('_').at(-1) === target || post.id.split('_').at(-1) === release.releaseId ||
     URL.parse(post.url)?.pathname.split('/').filter(Boolean).at(-1) === target);
 }
 
+// Posts that went out in the last 31 days, by account id.
 async function published(sql) {
-  const end = new Date();
-  const posts = await publishedPosts(new Date(+end - 31 * 24 * HOUR), end);
-  const ids = posts.map(p => p.id);
-  const links = await sql`select unnest(postiz_post_ids) as post_id, id as video_id from videos
-      where postiz_post_ids && ${ids}::text[]
-    union all select post_id, video_id from deliveries where post_id = any(${ids}::text[]) and state = 'confirmed'`;
-  const videos = new Map(links.map(link => [link.post_id, link.video_id]));
-  const releases = new Map();
-  for (const post of posts) {
-    const key = post.integration.id;
-    if (!releases.has(key)) releases.set(key, []);
-    releases.get(key).push({ ...post, videoId: videos.get(post.id) ?? null });
-  }
-  return releases;
+  const posts = await sql`
+    select id, account_id, publish_at, release_id as "releaseId", release_url as "releaseURL", video_id as "videoId" from posts
+    where state = 'published' and publish_at between now() - interval '31 days' and now()
+      and (release_id is not null or release_url is not null)`;
+  return Map.groupBy(posts.map(p => ({ ...p, publishDate: p.publish_at.toISOString() })), p => p.account_id);
 }
 
 // Returns when every post from the last 30 days was last checked. Facebook takes one request per post,
@@ -129,7 +120,8 @@ const connectionErrors = [connectionError, 'Check the Postiz connection, comment
 // Read the account again for every run, and never substitute another one after a reconnect.
 async function linked(sql, channel) {
   const [account] = await sql`select * from accounts
-    where id = ${channel.postiz_integration_id} and platform = ${channel.platform} and not disabled and not reconnect
+    where id = ${channel.postiz_integration_id} and platform = ${channel.platform}
+      and disconnected_at is null and not disabled and not reconnect
       and (${channel.account_id}::text is null or external_id = ${channel.account_id})`;
   return account;
 }
@@ -171,7 +163,7 @@ async function registered(sql) {
 }
 
 // One Railway replica. Cold start and the 15-minute sweep reconcile missed publish
-// notifications; ordinary Meta callbacks reuse that snapshot, not a Postiz call per comment.
+// notifications; ordinary Meta callbacks reuse that snapshot of published posts.
 export function worker(sql) {
   let connected = [], releases = new Map();
   const checked = new Set();

@@ -1,10 +1,23 @@
 import { accessToken } from '@glacier/accounts';
-import { count, saveVideos, videoUpdates } from './video-counters.mjs';
+import { count, saveFollowers, saveVideos, videoUpdates } from './video-counters.mjs';
 
 const day = 86_400_000;
 const pacific = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
 const fields = 'id,from{id},created_time,published,views,likes.limit(0).summary(true),comments.limit(0).summary(true)';
 const metrics = { page_media_view: 'views', page_actions_post_reactions_like_total: 'likes', page_daily_follows: 'followers' };
+
+/** Up to 50 reads in one request, Meta's limit. One failed read leaves the others intact. */
+export async function graph(token, paths) {
+  const response = await fetch('https://graph.facebook.com/v27.0/', {
+    method: 'POST', headers: { Authorization: `Bearer ${token}` },
+    body: new URLSearchParams({ batch: JSON.stringify(paths.map(relative_url => ({ method: 'GET', relative_url }))) }),
+    redirect: 'error', signal: AbortSignal.timeout(60_000),
+  });
+  if (!response.ok) throw new Error(`Meta HTTP ${response.status}`);
+  const results = await response.json();
+  if (!Array.isArray(results) || results.length !== paths.length) throw new Error('Incomplete Meta batch');
+  return results;
+}
 
 function daily(account, data) {
   const rows = new Map();
@@ -31,18 +44,10 @@ async function syncPage(db, account, posts, now) {
   const until = new Date(today + day).toISOString().slice(0, 10);
   const since = new Date(today - 60 * day).toISOString().slice(0, 10);
   const insights = `${account.external_id}/insights?period=day&metric=${Object.keys(metrics).join(',')}&since=${since}&until=${until}`;
-  // Meta limits batch requests to 50 operations. Keep each Page's token and video IDs together.
-  const paths = [insights, ...posts.map(p => `${p.video_id}?fields=${fields}`)];
+  const paths = [insights, `${account.external_id}?fields=followers_count`, ...posts.map(p => `${p.video_id}?fields=${fields}`)];
   let failed = 0;
   for (let start = 0; start < paths.length; start += 50) {
-    const batch = paths.slice(start, start + 50).map(relative_url => ({ method: 'GET', relative_url }));
-    const response = await fetch('https://graph.facebook.com/v27.0/', {
-      method: 'POST', headers: { Authorization: `Bearer ${token}` },
-      body: new URLSearchParams({ batch: JSON.stringify(batch) }), redirect: 'error', signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) throw new Error(`Facebook HTTP ${response.status}`);
-    const results = await response.json();
-    if (!Array.isArray(results) || results.length !== batch.length) throw new Error('Incomplete Facebook batch');
+    const results = await graph(token, paths.slice(start, start + 50));
     const videos = [];
     for (const [i, result] of results.entries()) {
       if (result?.code !== 200) {
@@ -62,7 +67,13 @@ async function syncPage(db, account, posts, now) {
                 (excluded.views, excluded.likes, excluded.followers) or facebook_daily.synced_at < now() - interval '1 day'`;
         continue;
       }
-      const post = posts[start + i - 1];
+      if (start + i === 1) {
+        const followers = count(item.followers_count);
+        if (followers == null) failed++;
+        else await saveFollowers(db, account.id, followers);
+        continue;
+      }
+      const post = posts[start + i - 2];
       if (item.id !== post.video_id || item.from?.id !== account.external_id) {
         failed++;
         continue;
@@ -78,11 +89,10 @@ async function syncPage(db, account, posts, now) {
   console.log(`${account.id}: checked Facebook Page and ${posts.length} videos`);
 }
 
-export async function syncFacebook(source, db, now) {
-  const accounts = await db`select * from accounts where platform = 'facebook' and not disabled and not reconnect`;
-  // Postiz still publishes, so the list of posts comes from its database.
-  const posts = await source`select post_id, integration_id, video_id, published_at from glacier_youtube.facebook_published`;
-  const updates = await videoUpdates(db, 'facebook_videos', posts, now);
+export async function syncFacebook(db, now) {
+  const accounts = await db`select * from accounts
+    where platform = 'facebook' and not disabled and not reconnect and disconnected_at is null`;
+  const updates = await videoUpdates(db, 'facebook', now);
   await db`delete from facebook_daily where not (integration_id = any(${accounts.map(a => a.id)}::text[]))
     or day < current_date - 62 or synced_at < now() - interval '30 days'`;
   for (const account of accounts) {

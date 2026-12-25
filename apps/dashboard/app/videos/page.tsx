@@ -8,9 +8,7 @@ import { Input } from '../../components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { library, UUID, type Video } from '../../lib/data';
 import { ago, clock, compact } from '../../lib/format';
-import { postResults, sampleSettled } from '../../lib/insights';
 import { videoCounters } from '../../lib/native-analytics';
-import { COMMENTS, find, LIKES, value, VIEWS } from '../../lib/postiz';
 import { recentReleases } from '../../lib/posts';
 
 export default function Page({ searchParams }: PageProps<'/videos'>) {
@@ -21,9 +19,9 @@ export default function Page({ searchParams }: PageProps<'/videos'>) {
 
 const LIMIT = 120;
 const STATS = [
-  ['views', Eye, VIEWS],
-  ['likes', Heart, LIKES],
-  ['comments', MessageCircle, COMMENTS],
+  ['views', Eye],
+  ['likes', Heart],
+  ['comments', MessageCircle],
 ] as const;
 type Totals = Record<typeof STATS[number][0], number | null>;
 const STATUSES = { generating: 'Generating', rendered: 'Rendered', drafted: 'Drafted', scheduled: 'Scheduled', published: 'Published', failed: 'Failed' } as const;
@@ -52,29 +50,25 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
   const rank = metric && (!query.status || query.status === 'published');
   const { list, counts, brands } = await library({
     q: query.q, status: query.status as Video['status'] | undefined, brand: query.brand, days: Number(query.days) || undefined, oldest: sort === 'oldest',
-  }, rank ? null : LIMIT, published.map(p => p.id));
+  }, rank ? null : LIMIT);
   const count = [...counts.values()].reduce((a, b) => a + b, 0);
   const shown = query.status ? counts.get(query.status as Video['status']) ?? 0 : count;
   const filtered = !!(query.q || query.status || query.brand || query.days);
   if (!filtered && !count) return <Empty>No videos yet.</Empty>;
 
   const ids = new Set(list.flatMap(v => v.status === 'published' ? v.postiz_post_ids : []));
-  const linked = published.filter(p => ids.has(p.id)).sort((a, b) => Date.parse(b.publishDate) - Date.parse(a.publishDate));
+  const linked = published.filter(p => ids.has(p.id));
   for (const p of linked) ids.delete(p.id);
-  const now = Date.now();
-  const [counters, metrics] = await Promise.all([
-    videoCounters(linked, [...ids]),
-    postResults([...linked.slice(0, 10), ...sampleSettled(linked, now)], now),
-  ]);
+  const counters = await videoCounters(linked, [...ids]);
   const totals = new Map<Video, Totals>();
   for (const video of list) {
     if (video.status !== 'published') continue;
     const sums: Totals = { views: null, likes: null, comments: null };
     for (const id of new Set(video.postiz_post_ids)) {
       const counter = counters.get(id);
-      for (const [key, , patterns] of STATS) {
-        const n = counter?.[key] ?? value(find(metrics.get(id), patterns));
-        if (n != null && Number.isFinite(n)) sums[key] = (sums[key] ?? 0) + n;
+      for (const [key] of STATS) {
+        const n = counter?.[key];
+        if (n != null) sums[key] = (sums[key] ?? 0) + n;
       }
     }
     totals.set(video, sums);

@@ -203,13 +203,13 @@ async function meta(platform, { accountId, token }) {
       recent() {
         return posts(`${accountId}/published_posts`, 'id,created_time,permalink_url,attachments{target{id}}', (post, id) => {
           const url = post.permalink_url || `https://www.facebook.com/${id}`;
-          // A video post has its own post id plus the video id Postiz stores; webhooks may use either.
+          // A video post has its own post id plus the video id our publisher stores; webhooks may use either.
           const target = String(post.attachments?.data?.[0]?.target?.id ?? '');
           return META_ID.test(target) ? { url, aliases: [target, `${accountId}_${target}`].filter(alias => alias !== id) } : { url };
         });
       },
 
-      // Postiz can read Page comments without the separate pages_manage_metadata
+      // Page comments can be read without the separate pages_manage_metadata
       // grant needed to subscribe the Page.
       async *threads(since, postIds) {
         for (const postId of postIds) {

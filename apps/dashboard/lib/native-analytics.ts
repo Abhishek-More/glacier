@@ -7,25 +7,21 @@ export type YouTubeDay = {
   lost: number; shares: number; shorts: number; minutes: number; seconds: number;
 };
 
-export const youtube = (c: Channel) => platform(c.identifier).key === 'youtube';
-export const facebook = (c: Channel) => platform(c.identifier).key === 'facebook';
+const youtube = (c: Channel) => platform(c.identifier).key === 'youtube';
 
-export function nativeVideo(post: Post) {
-  const network = platform(post.integration.providerIdentifier).key;
-  return network === 'youtube' || (network === 'facebook' && /\/(reel|videos|watch)\//.test(post.releaseURL ?? ''));
-}
-
-export type FacebookDay = {
-  id: string; date: string; views: number; likes: number | null; comments: null; followers: number | null;
+/** Facebook has no daily comments. Instagram can leave out any number. */
+export type MetaDay = {
+  id: string; date: string; views: number | null; likes: number | null; comments: number | null; followers: number | null;
 };
 
-export async function facebookHistory(channels: Channel[]) {
-  const ids = channels.filter(facebook).map(c => c.id);
-  if (!ids.length) return new Map<string, FacebookDay[]>();
-  const rows = await settle(read(tx => tx<FacebookDay[]>`
-    select integration_id as id, to_char(day, 'YYYY-MM-DD') as date, views::float8,
-      likes::float8, null as comments, followers::float8
-    from facebook_daily where integration_id in ${tx(ids)} and synced_at > now() - interval '30 days'
+export async function metaHistory(channels: Channel[]) {
+  const ids = channels.filter(c => !youtube(c)).map(c => c.id);
+  if (!ids.length) return new Map<string, MetaDay[]>();
+  const rows = await settle(read(tx => tx<MetaDay[]>`
+    select integration_id as id, to_char(day, 'YYYY-MM-DD') as date, views::float8, likes::float8, comments::float8, followers::float8
+    from (select integration_id, day, views, likes, null::bigint as comments, followers, synced_at from facebook_daily
+      union all select integration_id, day, views, likes, comments, followers, synced_at from instagram_daily) days
+    where integration_id in ${tx(ids)} and synced_at > now() - interval '30 days'
     order by day`));
   return Map.groupBy(rows ?? [], row => row.id);
 }
@@ -36,12 +32,12 @@ export type VideoCounter = {
 };
 
 export async function videoCounters(posts: Post[], outsideWindow: string[] = []) {
-  const byId = new Map(posts.filter(nativeVideo).map(p => [p.id, p]));
+  const byId = new Map(posts.map(p => [p.id, p]));
   if (!byId.size && !outsideWindow.length) return new Map<string, VideoCounter>();
   const rows = await settle(read(tx => tx<VideoCounter[]>`
     select post_id, integration_id, video_id, published_at, checked_at,
       views::float8, likes::float8, comments::float8
-    from (select * from youtube_videos union all select * from facebook_videos) videos
+    from (select * from youtube_videos union all select * from facebook_videos union all select * from instagram_videos) videos
     where post_id in ${tx([...byId.keys(), ...outsideWindow])} and checked_at > now() - interval '30 days'`));
   const counters = new Map<string, VideoCounter>();
   for (const row of rows ?? []) {
@@ -57,8 +53,11 @@ export const nativeSyncs = () => read(async tx => {
   const [accounts, [counters]] = await Promise.all([
     tx<{ id: string; platform: string; synced: Date }[]>`
       select integration_id as id, 'youtube' as platform, max(synced_at) as synced from youtube_daily group by 1
-      union all select integration_id, 'facebook', max(synced_at) from facebook_daily group by 1 order by platform desc, id`,
-    tx<{ checked: Date | null }[]>`select greatest((select max(checked_at) from youtube_videos), (select max(checked_at) from facebook_videos)) as checked`,
+      union all select integration_id, 'facebook', max(synced_at) from facebook_daily group by 1
+      union all select integration_id, 'instagram', max(synced_at) from instagram_daily where views is not null group by 1
+      order by platform desc, id`,
+    tx<{ checked: Date | null }[]>`select greatest((select max(checked_at) from youtube_videos), (select max(checked_at) from facebook_videos),
+      (select max(checked_at) from instagram_videos)) as checked`,
   ]);
   return { accounts: [...accounts], checked: counters.checked };
 });
