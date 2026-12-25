@@ -1,0 +1,241 @@
+---
+title: "Connect Facebook"
+sidebarTitle: "Facebook"
+description: "Make your free Meta app and connect your Facebook Page, one small step at a time."
+---
+
+Meta owns Facebook and Instagram. Before Glacier can post for you, Meta wants you to have your own "app".
+
+The word sounds bigger than it is. Your app is only a page of settings on Meta's website. It's free, there's no coding, and nobody has to install anything. You do this once.
+
+## What to have ready
+
+- **A computer.** Meta's pages are hard to use on a phone.
+- **A Facebook Page you manage.** A personal profile won't work. If you don't have a Page, [create one](https://www.facebook.com/pages/create) first.
+- **Your Facebook password.** Meta asks for it more than once.
+- **Your phone and email.** Meta may send a code to each.
+
+Words in **bold** are what to look for on the screen. Meta changes its pages now and then, so a button may have a slightly different name.
+
+Text you need to paste is in a box with a small copy button in its corner. Press that button instead of typing the text yourself.
+
+<Warning>
+  You will copy a code called the **App secret**. Treat it like a password. Only paste it into Glacier, never send it to anyone, and cover it if you take a screenshot.
+</Warning>
+
+## Make your app
+
+<Steps>
+  <Step title="Open the guide in Glacier">
+    Sign in to Glacier and open [Set up Facebook and Instagram](https://dashboard.glaciersocials.com/channels/meta). Keep it open in its own tab. You will paste two codes there.
+
+    **You should see:** a page with numbered steps. Step 3 has two empty boxes, **App ID** and **App secret**.
+  </Step>
+  <Step title="Open Meta">
+    In a new tab, open [Meta's page for making an app](https://developers.facebook.com/apps/creation/). Log in with the Facebook account that manages your Page.
+
+    If it's your first time, Meta asks you to sign up as a developer. That's only a name for people who have an app. Accept the terms, confirm your phone and email, and pick any job title.
+
+    **You should see:** a form that asks for an app name.
+  </Step>
+  <Step title="Name your app">
+    Type a name you'll recognize, such as "Sunny Bakery posts". Meta doesn't allow "Facebook", "FB" or "Instagram" in the name.
+
+    Add your email and press **Next**.
+
+    **You should see:** a list of things an app can do.
+  </Step>
+  <Step title="Choose what the app is for">
+    On the left, choose **Content management**. Tick **Manage everything on your Page**.
+
+    If you use Instagram, or might later, also tick **Manage messaging & content on Instagram**.
+
+    Press **Next**.
+
+    **You should see:** a question about a business portfolio.
+  </Step>
+  <Step title="Skip the business portfolio">
+    Choose **I don't want to connect a business portfolio yet** and press **Next**. You don't need one.
+  </Step>
+  <Step title="Create the app">
+    Press **Next** again, then **Create app**. Meta asks for your Facebook password.
+
+    **You should see:** your new app, with a menu on the left.
+  </Step>
+</Steps>
+
+## Copy two codes into Glacier
+
+These two codes let Glacier use your app.
+
+<Steps>
+  <Step title="Open your app's basic settings">
+    In Meta's left menu, near the bottom, press **App settings**, then **Basic**.
+
+    **You should see:** **App ID** and **App secret** at the top of the page.
+  </Step>
+  <Step title="Copy the App ID">
+    Copy the number under **App ID**. Paste it into the **App ID** box in Glacier.
+
+    **You should see:** a long number, with no letters or spaces.
+  </Step>
+  <Step title="Copy the App secret">
+    Go back to Meta. Next to **App secret**, press **Show**. Meta asks for your password again.
+
+    Copy the secret and paste it into the **App secret** box in Glacier.
+
+    **You should see:** dots instead of letters in Glacier's box. That's on purpose, so nobody can read it over your shoulder.
+  </Step>
+  <Step title="Save them">
+    In Glacier, press **Save**. Glacier checks the two codes with Meta.
+
+    **You should see:** "Saved. Glacier is using your app", followed by your app's name. If you see a red message instead, look it up in [Connection problems](/connect/connection-problems#messages-when-you-save-your-meta-app).
+  </Step>
+</Steps>
+
+## Finish the basic settings
+
+Go back to Meta's tab. You should still be on **App settings**, **Basic**.
+
+<Steps>
+  <Step title="Add the privacy address">
+    Copy this address and paste it into the box called **Privacy policy URL**:
+
+    ```text Privacy policy URL
+    https://glaciersocials.com/privacy
+    ```
+
+    It tells Meta how Glacier handles your data.
+  </Step>
+  <Step title="Add the data deletion address">
+    Find **User data deletion**. Copy this address and paste it into the box under **Data deletion instructions URL**:
+
+    ```text User data deletion
+    https://glaciersocials.com/data-deletion
+    ```
+  </Step>
+  <Step title="Choose a category">
+    For **Category**, choose **Business and pages**.
+  </Step>
+  <Step title="Save the page">
+    Leave everything else as it is. Press **Save changes** at the bottom.
+
+    **You should see:** both addresses and the category still filled in when you reload the page.
+  </Step>
+</Steps>
+
+## Turn on what Glacier needs
+
+Your app starts with only a few permissions. Now you add the ones that let Glacier post, show comments and count views.
+
+<Steps>
+  <Step title="Open the list of permissions">
+    In Meta's left menu, press **Use cases**. Next to **Manage everything on your Page**, press **Customize**.
+
+    **You should see:** a long list of names with underscores in them, such as `pages_show_list`.
+  </Step>
+  <Step title="Add these five names">
+    Find each name in the list and press **Add** next to it. If Meta warns that it affects other use cases, press **Add** again.
+
+    ```text 1. Post to your Page
+    pages_manage_posts
+    ```
+
+    ```text 2. Reply to comments
+    pages_manage_engagement
+    ```
+
+    ```text 3. Read your Page's posts
+    pages_read_engagement
+    ```
+
+    ```text 4. Read comments
+    pages_read_user_content
+    ```
+
+    ```text 5. Read your numbers
+    read_insights
+    ```
+
+    **You should see:** the button next to each of the five names has changed from **Add** to **Actions**.
+  </Step>
+  <Step title="Using Instagram too? Add its four names now">
+    They're on the [Instagram page](/connect/instagram#turn-on-instagram-in-your-meta-app). Come back here when you've added them.
+
+    If you only want Facebook, skip this step.
+  </Step>
+</Steps>
+
+## Tell Meta where Glacier is
+
+After you sign in on Facebook, Meta sends you back to Glacier. It only does that for addresses you've listed.
+
+<Steps>
+  <Step title="Open the sign-in settings">
+    In Meta's left menu, press **Facebook Login for Business**, then **Settings**.
+
+    **You should see:** a box called **Valid OAuth Redirect URIs**. That's Meta's name for the addresses it may send you back to.
+  </Step>
+  <Step title="Add Glacier's address">
+    Copy this address, paste it into **Valid OAuth Redirect URIs** and press Enter on your keyboard:
+
+    ```text Valid OAuth Redirect URIs
+    https://dashboard.glaciersocials.com/channels/callback/meta
+    ```
+
+    **You should see:** the address turns into a small gray label. If it's still plain text, press Enter again.
+  </Step>
+  <Step title="Save the page">
+    Press **Save Changes** further down the page.
+  </Step>
+</Steps>
+
+If you run your own copy of Glacier, use the address shown in step 6 of your own Glacier's guide instead.
+
+## Publish your app
+
+Until you do this, you're the only person who can see what Glacier posts to your Page.
+
+<Steps>
+  <Step title="Open the Publish page">
+    In Meta's left menu, press **Publish**.
+  </Step>
+  <Step title="Publish it">
+    Press **Publish** in the bottom right corner.
+
+    **You should see:** "Your app was successfully published". If you can't press the button, check the two addresses and the category in your basic settings, then save them again.
+  </Step>
+</Steps>
+
+Meta says the public can use your app now. That doesn't let anyone into your Page or your Glacier account.
+
+<Note>
+  You can ignore **App Review**, **Business verification** and **Become a Tech Provider**, even if Meta keeps showing them. They're for apps that other people sign in to. Yours is only for you.
+</Note>
+
+## Connect your Page
+
+<Steps>
+  <Step title="Start in Glacier">
+    Go back to [Glacier's guide](https://dashboard.glaciersocials.com/channels/meta) and scroll to the last step. Press **Connect Facebook**.
+
+    **You should see:** a Facebook page that asks what your app may do.
+  </Step>
+  <Step title="Choose your Page">
+    Pick the Page you want to post to. Glacier adds every Page you pick here.
+
+    Leave every switch on, then press **Save**.
+  </Step>
+  <Step title="Check that it worked">
+    You come back to Glacier's **Channels** page.
+
+    **You should see:** "Account connected." and your Page in the list, marked **Connected**.
+  </Step>
+</Steps>
+
+If something else happened, look up the message in [Connection problems](/connect/connection-problems).
+
+## Next steps
+
+- [Connect Instagram](/connect/instagram), with the same app
+- [Schedule a video](/use/publish-and-schedule)

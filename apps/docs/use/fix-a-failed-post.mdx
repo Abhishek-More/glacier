@@ -1,0 +1,75 @@
+---
+title: "Fix a failed post"
+description: "Find out why a post failed and send it again without posting it twice."
+---
+
+A failed post only affects one channel. If your video also went to other channels, those posts aren't touched.
+
+## Send it again
+
+<Steps>
+  <Step title="Open the failed post">
+    Open **Publishing**, then the **Failed** tab. Press the three dots next to the post, or its arrow on a phone.
+  </Step>
+  <Step title="Read the reason">
+    It's in red at the bottom of the post's details.
+
+    <Frame>
+      <img width="380" className="mx-auto" src="/images/failed-post.webp" alt="The details of a failed Instagram post, with the reason in red and the buttons Delete, Pick a new time and Retry" />
+    </Frame>
+  </Step>
+  <Step title="Fix the cause, if there is one">
+    For example, reconnect the account if it's signed out. The [list below](#what-the-reason-means) says what to do.
+  </Step>
+  <Step title="Choose what to do">
+    - **Retry** sends it now.
+    - **Pick a new time** schedules it for later.
+    - **Delete** removes the post from Glacier.
+    - **Start over** uploads a new copy. It replaces **Pick a new time** when the upload had already begun.
+  </Step>
+</Steps>
+
+<Warning>
+  Look at the channel before you press **Start over**. If the video is already there, it will be posted twice.
+</Warning>
+
+**Retry** is the safe choice. If the upload had begun, Glacier first asks the platform whether the video already went out.
+
+## What Glacier does by itself
+
+If a platform doesn't answer or has a short problem, Glacier tries again on its own. It tries 6 times over about an hour before it marks the post **Failed**.
+
+It doesn't try again when a platform refuses the video or the account is signed out, because the same thing would happen.
+
+## What the reason means
+
+<AccordionGroup>
+  <Accordion title="This channel is signed out. Reconnect it, then retry.">
+    The platform ended the sign-in. [Reconnect the account](/connect/reconnect-or-disconnect#reconnect-an-account), then press **Retry**.
+  </Accordion>
+  <Accordion title="Glacier wasn't running when this was due, so it didn't go out. Publish it now or pick a new time.">
+    Glacier was more than an hour late, so it didn't post your video at an unexpected time. Press **Retry** to send it now, or pick a new time.
+  </Accordion>
+  <Accordion title="YouTube refused the video, Meta refused the video">
+    The platform's own reason follows this message. Often the video is too long, too short or the wrong shape. Check the [platform limits](/help/limits#platform-limits), fix the video and post it again from **Compose**.
+  </Accordion>
+  <Accordion title="Facebook couldn't use this video, Instagram couldn't use this video">
+    The upload arrived, but the platform couldn't process it. Try **Retry** once. If it fails again, save the video again in your editor as an MP4 and make a new post.
+  </Accordion>
+  <Accordion title="YouTube's daily upload limit is reached. Try again tomorrow.">
+    YouTube limits how many videos can be uploaded in a day. Press **Retry** or pick a new time tomorrow.
+  </Accordion>
+  <Accordion title="The video file is gone. Upload it again.">
+    Glacier no longer has the file. Upload it in **Compose** and make a new post.
+  </Accordion>
+  <Accordion title="The platform never finished this video. Check the channel before retrying.">
+    The platform had the video for a day without finishing it. Look at the channel first. If the video is there, delete the failed post in Glacier. If it isn't, press **Retry**.
+  </Accordion>
+  <Accordion title="Glacier tried 6 times. Retrying checks the platform first.">
+    The platform kept having problems. Wait a while, then press **Retry**.
+  </Accordion>
+</AccordionGroup>
+
+## Hear about it sooner
+
+Glacier can [email you](/use/email-alerts) within 30 minutes when a post fails.

@@ -1,0 +1,103 @@
+---
+title: "Google and Meta apps"
+description: "Create the OAuth clients your own Glacier signs in with."
+---
+
+In the examples, replace `https://glacier.example.com` with your dashboard's address.
+
+## Google
+
+One Google OAuth client covers both signing in and YouTube.
+
+### Choose the kind of app
+
+| | Personal mode | External |
+| --- | --- | --- |
+| Who can sign in | Only the Google account that creates it | You and the people you invite |
+| "Google hasn't verified this app" warning | No | Yes, until Google verifies your app |
+| Limit | One person | [100 people](https://support.google.com/cloud/answer/15549945) before verification |
+
+You can't switch a project from Personal mode to External later. If you plan to [invite people](/self-host/invite-people), choose External.
+
+### Create the client
+
+<Tabs>
+  <Tab title="Personal mode">
+    1. Sign in to Google with the account you set as `ADMIN_EMAIL`.
+    2. Open the [Personal mode onboarding page](https://console.cloud.google.com/auth/overview/personal).
+    3. Choose **Web application**, and add the two redirect addresses below.
+    4. Accept the terms and press **Continue**.
+    5. Copy the **Client ID** and **Client secret**. Google shows the full secret only once.
+  </Tab>
+  <Tab title="External">
+    1. Open the [Google Auth Platform](https://console.cloud.google.com/auth/clients) and create a project if Google asks for one.
+    2. Register your app when Google asks, with the user type **External**.
+    3. Press **Create client** and choose **Web application**.
+    4. Add the two redirect addresses below under **Authorized redirect URIs**, and create the client.
+    5. Copy the client ID and client secret. Google shows the secret only once.
+    6. On the **Audience** page, press **Publish app**. While an app is in testing, [sign-ins expire after seven days](https://support.google.com/cloud/answer/15549945), so YouTube would disconnect every week.
+  </Tab>
+</Tabs>
+
+The two redirect addresses:
+
+```text Signing in
+https://glacier.example.com/auth/callback
+```
+
+```text YouTube
+https://glacier.example.com/channels/callback/google
+```
+
+On localhost, use `http://localhost:3000` in place of the domain. Google allows plain HTTP there.
+
+### Turn on the YouTube APIs
+
+In the same project, enable both:
+
+- [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com), for uploads and comments
+- [YouTube Analytics API](https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com), for analytics
+
+Google allows [100 uploads a day](https://developers.google.com/youtube/v3/docs/videos/insert) per project by default. Everyone on your Glacier shares them.
+
+### Save the keys
+
+```sh deploy/.env
+GOOGLE_CLIENT_ID='your client ID'
+GOOGLE_CLIENT_SECRET='your client secret'
+```
+
+## Meta
+
+You need a domain with HTTPS for this.
+
+Your own Pages and Instagram accounts use a Meta app from the settings file. Follow the same steps as in [Connect Facebook](/connect/facebook), with three differences:
+
+- **Skip saving the codes in the dashboard.** Put them in `deploy/.env` instead:
+
+  ```sh deploy/.env
+  FACEBOOK_APP_ID='your App ID'
+  FACEBOOK_APP_SECRET='your App secret'
+  ```
+
+- **Use your own redirect address** under **Valid OAuth Redirect URIs**:
+
+  ```text Valid OAuth Redirect URIs
+  https://glacier.example.com/channels/callback/meta
+  ```
+
+- **Use your own privacy policy and data deletion pages.** The `glaciersocials.com` pages describe the hosted version, which is run by Glacier Socials LLC. If you invite people, also [add your pages to the settings](/self-host/invite-people#before-you-invite-someone).
+
+For Instagram, also add the [four Instagram permissions](/connect/instagram#turn-on-instagram-in-your-meta-app).
+
+People you invite don't use this app. Each of them makes their own.
+
+## Apply the changes
+
+```sh
+./deploy/setup.sh
+```
+
+Then open **Channels** and connect your accounts.
+
+If Glacier says "Add the platform's app keys and TOKEN_KEY to the dashboard first", the keys for that platform are missing or the dashboard wasn't restarted.

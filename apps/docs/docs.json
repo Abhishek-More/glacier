@@ -1,0 +1,120 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "version": 2,
+  "name": "Glacier",
+  "description": "Schedule videos to YouTube, Facebook and Instagram, answer comments in one inbox and see how your posts perform.",
+  "colors": {
+    "primary": "#2455e6",
+    "light": "#8aa6ff",
+    "dark": "#2455e6"
+  },
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg"
+  },
+  "favicon": "/favicon.svg",
+  "fonts": {
+    "family": "Geist"
+  },
+  "background": {
+    "color": {
+      "light": "#ffffff",
+      "dark": "#111318"
+    }
+  },
+  "icons": {
+    "library": "lucide"
+  },
+  "appearance": {
+    "default": "system"
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "admin@glaciersocials.com",
+        "href": "mailto:admin@glaciersocials.com"
+      }
+    ],
+    "primary": {
+      "type": "button",
+      "label": "Open Glacier",
+      "href": "https://dashboard.glaciersocials.com"
+    }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guide",
+        "groups": [
+          {
+            "group": "Get started",
+            "pages": ["index", "quickstart", "how-glacier-is-organized"]
+          },
+          {
+            "group": "Connect your accounts",
+            "pages": [
+              "connect/before-you-connect",
+              "connect/youtube",
+              "connect/facebook",
+              "connect/instagram",
+              "connect/reconnect-or-disconnect",
+              "connect/connection-problems"
+            ]
+          },
+          {
+            "group": "Use Glacier",
+            "pages": [
+              "use/publish-and-schedule",
+              "use/fix-a-failed-post",
+              "use/brands",
+              "use/comments",
+              "use/analytics",
+              "use/email-alerts",
+              "use/chat-and-ai-apps"
+            ]
+          },
+          {
+            "group": "Help",
+            "pages": ["help/limits", "help/privacy-and-security", "help/faq"]
+          }
+        ]
+      },
+      {
+        "tab": "Self-host",
+        "groups": [
+          {
+            "group": "Set up",
+            "pages": [
+              "self-host/install",
+              "self-host/google-and-meta-apps",
+              "self-host/environment-variables",
+              "self-host/timer",
+              "self-host/vercel"
+            ]
+          },
+          {
+            "group": "Run it",
+            "pages": ["self-host/invite-people", "self-host/update-back-up-stop"]
+          }
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "links": [
+      {
+        "header": "Glacier",
+        "items": [
+          { "label": "Website", "href": "https://glaciersocials.com" },
+          { "label": "Privacy", "href": "https://glaciersocials.com/privacy" },
+          { "label": "Terms", "href": "https://glaciersocials.com/terms" },
+          { "label": "Data deletion", "href": "https://glaciersocials.com/data-deletion" }
+        ]
+      }
+    ],
+    "socials": {
+      "github": "https://github.com/Abhishek-More/glacier"
+    }
+  }
+}

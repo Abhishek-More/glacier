@@ -1,0 +1,80 @@
+---
+title: "Install Glacier"
+sidebarTitle: "Requirements and install"
+description: "What you need to run your own Glacier with Docker, and how to install it."
+---
+
+This runs all of Glacier on one machine with Docker. To use Vercel instead, see [Deploy on Vercel](/self-host/vercel).
+
+## Requirements
+
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose, plus `git` and `openssl`
+- at least 4 GB of memory (8 GB recommended) and 20 GB of free disk space
+- for real use, a domain, with ports 80 and 443 open
+
+You can try it on `http://localhost:3000` without a domain. Some things only work with one:
+
+| | `localhost` | A domain with HTTPS |
+| --- | --- | --- |
+| Signing in with Google, and YouTube | Yes | Yes |
+| Facebook and Instagram | No | Yes |
+| Claude Code | Yes | Yes |
+| Claude on the web, desktop or phone, and ChatGPT | No | Yes |
+
+## Install
+
+<Steps>
+  <Step title="Point your domain at the machine">
+    Add a DNS record for `glacier.` in front of your domain, such as `glacier.example.com`. Skip this to try it on localhost.
+  </Step>
+  <Step title="Run the setup script">
+    ```sh
+    git clone https://github.com/Abhishek-More/glacier && cd glacier && ./deploy/setup.sh
+    ```
+
+    The script asks for:
+
+    - **Your Google account email.** This account owns this Glacier.
+    - **Your domain**, without `glacier.` in front, such as `example.com`. Leave it blank for localhost.
+    - **Your keys** for Google, Meta, OpenAI and Resend. You can leave any of them blank and add them later.
+
+    It saves your answers and newly generated secrets in `deploy/.env`. Then it builds and starts everything. With a domain, it also sets up HTTPS.
+  </Step>
+  <Step title="Open the dashboard">
+    The script prints the address. You see a demo until Google sign-in is set up.
+  </Step>
+  <Step title="Set up your Google and Meta apps">
+    Follow [Google and Meta apps](/self-host/google-and-meta-apps). The script also printed the redirect addresses you need there.
+  </Step>
+  <Step title="Add the keys and restart">
+    Put the keys in `deploy/.env`, then run the script again:
+
+    ```sh
+    ./deploy/setup.sh
+    ```
+
+    It keeps your settings and data. The dashboard now asks you to sign in.
+  </Step>
+</Steps>
+
+<Warning>
+  Back up `deploy/.env`. The database and your connected accounts depend on the secrets in it.
+</Warning>
+
+## Keys you can add
+
+| Key | What it's for | Without it |
+| --- | --- | --- |
+| Google OAuth client | Signing in, and YouTube | You only see the demo. |
+| Meta app | Your own Facebook Pages and Instagram accounts | You can't connect them. |
+| [OpenAI API key](https://platform.openai.com/api-keys) | Loading and answering comments, and the Overview chat | Both are off. |
+| [Resend API key](https://resend.com) | Email alerts | No emails are sent. |
+
+Without a sender address on a domain you verified in Resend, [Resend only delivers](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain) to your own Resend account's address. Set the sender with `ALERT_FROM`.
+
+## After you sign in
+
+The [Guide](/quickstart) explains how to use Glacier. Two things are different for you as the owner:
+
+- You also have the **Videos** and **Costs** pages. **Videos** only lists videos that an older version of Glacier made, so it starts empty.
+- The storage limit and the monthly AI allowance in the Guide don't apply to you. Your chat has its own monthly cap, `CHAT_MONTHLY_USD`.

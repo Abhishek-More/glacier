@@ -1,0 +1,117 @@
+---
+title: "Deploy on Vercel"
+description: "Run the dashboard on Vercel with your own Postgres database and a Cloudflare R2 bucket."
+---
+
+[Docker](/self-host/install) is the simpler way to run Glacier. On Vercel, you bring the database, the video storage and the timer yourself.
+
+You need:
+
+- a fork of [the repository](https://github.com/Abhishek-More/glacier)
+- a Postgres database, version 16 or newer. The Docker setup uses 17.
+- a Cloudflare R2 bucket with [public access](https://developers.cloudflare.com/r2/buckets/public-buckets/), because Vercel has no disk to keep videos on
+- Node.js 24 and pnpm on your computer, to set up the database
+
+## Set up the database
+
+<Steps>
+  <Step title="Add the address">
+    Create `.env` in the root of the repository with your database's direct address, not the pooled one:
+
+    ```sh .env
+    DATABASE_URL_UNPOOLED=postgres://user:password@host/database
+    ```
+  </Step>
+  <Step title="Run the migrations">
+    ```sh
+    pnpm install
+    pnpm migrate
+    ```
+
+    It prints a line for each migration it applies. They create a role called `glacier_app`, so your database user must be allowed to create roles.
+  </Step>
+</Steps>
+
+The repository also has a GitHub Action that runs new migrations when they reach `main`. To use it in your fork, add `DATABASE_URL_UNPOOLED` as a repository secret.
+
+## Deploy the dashboard
+
+<Steps>
+  <Step title="Import your fork">
+    Create a Vercel project from your fork and set **Root Directory** to `apps/dashboard`.
+  </Step>
+  <Step title="Add the environment variables">
+    Set at least these. [Environment variables](/self-host/environment-variables) explains each one.
+
+    ```sh
+    ADMIN_EMAIL
+    AUTH_SECRET
+    TOKEN_KEY
+    CRON_SECRET
+    DATABASE_URL
+    GOOGLE_CLIENT_ID
+    GOOGLE_CLIENT_SECRET
+    CLOUDFLARE_ACCOUNT_ID
+    CLOUDFLARE_ACCESS_KEY
+    CLOUDFLARE_SECRET_ACCESS_KEY
+    CLOUDFLARE_BUCKETNAME
+    CLOUDFLARE_BUCKET_URL
+    ```
+
+    For `DATABASE_URL`, use the pooled address, with the same user that ran the migrations. Make `AUTH_SECRET`, `TOKEN_KEY` and `CRON_SECRET` with `openssl rand -hex 32`, each one separately.
+
+    Add the Meta, OpenAI and Resend keys if you want those features.
+  </Step>
+  <Step title="Deploy and add your redirect addresses">
+    Deploy the project. Then use its address in your [Google and Meta apps](/self-host/google-and-meta-apps).
+  </Step>
+</Steps>
+
+## Start the timer
+
+[The timer](/self-host/timer) starts everything that happens in the background. Which one to use depends on your Vercel plan.
+
+<Tabs>
+  <Tab title="Hobby">
+    Vercel's own timer only runs [once a day](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing) on Hobby. Use a free Cloudflare Worker instead.
+
+    1. In `apps/timer/wrangler.jsonc`, change `GLACIER_URL` to your dashboard's address.
+    2. Deploy it, and give it the same `CRON_SECRET` as the dashboard:
+
+    ```sh
+    cd apps/timer
+    npx wrangler deploy
+    npx wrangler secret put CRON_SECRET
+    ```
+  </Tab>
+  <Tab title="Pro">
+    Add `apps/dashboard/vercel.json` to your fork, then deploy again:
+
+    ```json apps/dashboard/vercel.json
+    {
+      "crons": [
+        { "path": "/cron/publish", "schedule": "* * * * *" },
+        { "path": "/cron/comments", "schedule": "*/15 * * * *" },
+        { "path": "/cron/analytics", "schedule": "5-59/10 * * * *" },
+        { "path": "/cron/costs", "schedule": "17 * * * *" }
+      ]
+    }
+    ```
+
+    Vercel sends `CRON_SECRET` by itself. First comments can take up to 15 minutes this way, because nothing starts the comments job right after a post.
+  </Tab>
+</Tabs>
+
+Check **Settings**, then **System health**. **Publishing** should say **Working** within a few minutes.
+
+## Update
+
+Run the migrations before you deploy a new version:
+
+```sh
+git pull
+pnpm install
+pnpm migrate
+```
+
+Then push to your fork, or deploy again.

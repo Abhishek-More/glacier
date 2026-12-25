@@ -1,0 +1,98 @@
+---
+title: "Environment variables"
+description: "Every setting the dashboard reads, and which ones Docker sets for you."
+---
+
+With Docker, settings live in `deploy/.env`. After a change, run `./deploy/setup.sh` again. On Vercel, set them in your project's environment variables and redeploy.
+
+The **Docker** column says where each value comes from:
+
+- **You:** add it to `deploy/.env`.
+- **Setup:** `setup.sh` asks for it or generates it.
+- **Fixed:** `compose.yaml` sets it. You don't need to do anything.
+
+## Sign-in and security
+
+| Variable | What it does | Docker |
+| --- | --- | --- |
+| `ADMIN_EMAIL` | The Google account that owns this Glacier. Others can only sign in after you invite them. | Setup |
+| `AUTH_SECRET` | Signs the 12-hour sessions and the access of connected AI apps. Changing it ends both. Make one with `openssl rand -hex 32`. | Setup |
+| `TOKEN_KEY` | Encrypts account sign-ins. Must be 64 hex characters: `openssl rand -hex 32`. If you lose it, you have to reconnect every account. | Setup |
+| `CRON_SECRET` | Lets the timer start the background jobs. Use the same value in the timer. | Setup |
+
+Without `ADMIN_EMAIL`, `AUTH_SECRET` and the Google variables, the dashboard only shows the demo.
+
+## Google and Meta
+
+| Variable | What it does | Docker |
+| --- | --- | --- |
+| `GOOGLE_CLIENT_ID` | Google web client, for signing in and YouTube. | Setup |
+| `GOOGLE_CLIENT_SECRET` | The secret of that client. | Setup |
+| `YOUTUBE_CLIENT_ID` | Only if YouTube uses a different Google client than sign-in. That client then needs the YouTube redirect address. | You |
+| `YOUTUBE_CLIENT_SECRET` | The secret of the YouTube client. | You |
+| `FACEBOOK_APP_ID` | Meta app for your own Pages and Instagram accounts. People you invite add their own. | Setup |
+| `FACEBOOK_APP_SECRET` | The secret of that app. | Setup |
+| `PRIVACY_URL` | Your own privacy policy. People you invite copy it into their Meta app. | You |
+| `DATA_DELETION_URL` | Your own page about deleting data, for the same reason. | You |
+
+## Database
+
+| Variable | What it does | Docker |
+| --- | --- | --- |
+| `DATABASE_URL` | Postgres address, signed in as the role that ran the migrations. Use the pooled address if your host has one. Without it, pages are read-only. | Fixed |
+
+## Video storage
+
+Use either a Cloudflare R2 bucket or a folder. If both are set, Glacier uses R2.
+
+| Variable | What it does | Docker |
+| --- | --- | --- |
+| `UPLOAD_DIRECTORY` | Folder for uploaded videos. | Fixed |
+| `MEDIA_URL` | The dashboard's public address plus `/media`. Needed with a folder. | Fixed |
+| `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account. | You |
+| `CLOUDFLARE_ACCESS_KEY` | R2 access key ID. | You |
+| `CLOUDFLARE_SECRET_ACCESS_KEY` | R2 secret access key. | You |
+| `CLOUDFLARE_BUCKETNAME` | Name of the bucket. | You |
+| `CLOUDFLARE_BUCKET_URL` | Public address of the bucket. | You |
+
+## AI and email
+
+| Variable | What it does | Docker |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | Turns on comments and the Overview chat. | Setup |
+| `CHAT_MONTHLY_USD` | Stops your own chat for the month at this amount, in US dollars. The default is 20. | You |
+| `RESEND_API_KEY` | Turns on email alerts. | Setup |
+| `ALERT_FROM` | Sender address on a domain you verified in Resend. Without it, Resend only delivers to your own Resend account's address. | You |
+
+## Costs page
+
+All optional. Each provider shows up on the **Costs** page once its variables are set. R2 costs also need the `CLOUDFLARE_` values above.
+
+| Variable | Provider | Docker |
+| --- | --- | --- |
+| `ELEVENLABS_API_KEY` | ElevenLabs | You |
+| `OPENAI_ADMIN_KEY` | OpenAI | You |
+| `OPENAI_PROJECT_ID` | OpenAI | You |
+| `CLOUDFLARE_ANALYTICS_TOKEN` | Cloudflare R2 | You |
+| `VERCEL_API_TOKEN` | Vercel | You |
+| `VERCEL_TEAM_ID` | Vercel | You |
+| `VERCEL_PROJECT_ID` | Vercel | You |
+| `NEON_API_KEY` | Neon | You |
+| `NEON_PROJECT_ID` | Neon | You |
+| `X_BEARER_TOKEN` | X | You |
+| `COSTS_INBOX` | Receipts, from a mailbox in Resend used only for them | You |
+| `COSTS_SENDERS` | Receipts: which sender addresses to trust, and whether each one is for `domains`, `elevenlabs`, `claude` or `codex` | You |
+
+## Only in `deploy/.env`
+
+`setup.sh` also writes these. The dashboard doesn't read them directly.
+
+| Variable | What it does |
+| --- | --- |
+| `DASHBOARD_URL` | Your dashboard's address, used for HTTPS and `MEDIA_URL`. |
+| `COMPOSE_PROFILES` | `https` with a domain, so the web server that handles HTTPS starts. Blank on localhost. |
+| `POSTGRES_PASSWORD` | Password of the included database. |
+
+<Warning>
+  Don't change `POSTGRES_PASSWORD` after the first start. The database keeps the old one, and Glacier can't connect anymore.
+</Warning>

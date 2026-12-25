@@ -1,0 +1,106 @@
+---
+title: "Chat, Claude and ChatGPT"
+description: "Ask Glacier questions, have it make changes, or use it from your own AI app."
+---
+
+**Overview** is a chat. You can ask about your posts, comments and numbers, or ask Glacier to change something.
+
+<Frame caption="The Overview chat, with sample answers.">
+  <img src="/images/overview.webp" alt="A chat that answers what is going out tomorrow and which accounts did best this month" />
+</Frame>
+
+## What you can ask
+
+- "What's going out tomorrow?"
+- "Which account grew the most this month?"
+- "Move tomorrow's posts to 6 PM."
+- "Go through the comments that need a reply with me."
+- "Add #baking to my Sunny Bakery hashtags."
+
+Times in the chat are in New York time.
+
+## How changes work
+
+When you ask for a change, Glacier shows a card with what will happen. **Nothing changes until you press the button on the card.** Typing "yes" doesn't do it.
+
+You can edit a suggested comment reply on the card before you send it.
+
+## Post a video from the chat
+
+Press the plus button in the message box, or drop your video on the page. You can attach up to 5 MP4 files to a message.
+
+Glacier can't watch your video. Say what it's about, which brand it's for and when it should go out. It then writes a title and caption for you to check on the card.
+
+## What the chat can't do
+
+It can't connect or disconnect accounts, change an account's comment settings, write your approved replies or edit a video.
+
+The chat uses your [monthly AI allowance](/help/limits#monthly-ai-allowance).
+
+## Use Glacier from Claude or ChatGPT
+
+You can ask the same things inside Claude, ChatGPT or another AI app, without opening Glacier.
+
+On **Overview**, press the overlapping logos at the top right to start.
+
+<Tabs>
+  <Tab title="Claude">
+    1. In Glacier's window, press **Open Claude**. Glacier's name and address are already filled in.
+    2. In Claude, press **Add**, then **Connect**.
+    3. You come back to Glacier. Press **Allow**.
+
+    If the form doesn't open, press **Add** in Claude, then **Add custom connector**, and paste this address:
+
+    ```text Glacier's address
+    https://dashboard.glaciersocials.com/mcp
+    ```
+  </Tab>
+  <Tab title="ChatGPT">
+    Do this on a computer.
+
+    1. In Glacier's window, open the **ChatGPT** tab and press **Open ChatGPT**.
+    2. In ChatGPT, press **+**, then **Add custom MCP server**. MCP is the name of the connection AI apps use.
+    3. Name it Glacier and paste the address below.
+    4. Choose **OAuth**, then **Create as a plugin**. ChatGPT asks you to accept a warning first.
+    5. Install it. You come back to Glacier. Press **Allow**.
+
+    ```text Glacier's address
+    https://dashboard.glaciersocials.com/mcp
+    ```
+
+    If you don't see **Add custom MCP server**, your plan may not include it. OpenAI [only promises it](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) on Business, Enterprise and Edu plans, and a workspace admin may have to add it.
+  </Tab>
+  <Tab title="Claude Code">
+    Claude Code is a tool for programmers.
+
+    1. Run this command in your terminal:
+
+    ```sh
+    claude mcp add --scope user --transport http glacier https://dashboard.glaciersocials.com/mcp
+    ```
+
+    2. In Claude Code, type `/mcp` and choose **glacier** to sign in.
+    3. Press **Allow** in Glacier.
+  </Tab>
+  <Tab title="Other apps">
+    Paste this address into any app that supports remote MCP servers with OAuth:
+
+    ```text Glacier's address
+    https://dashboard.glaciersocials.com/mcp
+    ```
+
+    Then press **Allow** in Glacier. Glacier can't check who made these apps, so only allow one you just started connecting yourself.
+  </Tab>
+</Tabs>
+
+You can't upload a video from these apps. Do that in Glacier.
+
+<Warning>
+  Always approve changes yourself. These apps read comments written by strangers, and a comment could try to talk the AI into a change. In Claude, don't set Glacier's changes to be allowed every time. In ChatGPT, set Glacier's permission to **Allow read-only tools**.
+</Warning>
+
+## Disconnect an AI app
+
+Press the overlapping logos again and choose the app's tab. Press **Disconnect**. Its access ends right away.
+
+Access also ends by itself if the app isn't used for 90 days.

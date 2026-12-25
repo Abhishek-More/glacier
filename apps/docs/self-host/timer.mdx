@@ -1,0 +1,47 @@
+---
+title: "The timer and background jobs"
+sidebarTitle: "Timer and background jobs"
+description: "What the timer starts, how to check it and what happens when it stops."
+---
+
+Glacier doesn't do anything by itself between page loads. A timer calls it every minute, and that starts the background jobs. Without the timer, scheduled posts don't go out.
+
+With Docker, `setup.sh` starts the timer for you. On Vercel, you [add it yourself](/self-host/vercel#start-the-timer).
+
+## What runs when
+
+| Job | Address | When |
+| --- | --- | --- |
+| Publish posts, and delete old uploads | `/cron/publish` | Every minute |
+| Comments and email alerts | `/cron/comments` | Every 15 minutes, and right after a post goes out |
+| Analytics | `/cron/analytics` | Every 10 minutes, starting at 5 minutes past the hour |
+| Costs | `/cron/costs` | Once an hour, at 17 minutes past |
+
+Comments need `OPENAI_API_KEY` and `TOKEN_KEY`. Email alerts need `RESEND_API_KEY`. Without its keys, a job skips that work.
+
+## Check that it runs
+
+Open **Settings**, then **System health**. **Publishing** shows when the timer was last seen, and says **Stopped** after about 40 minutes without it.
+
+With Docker, you can also read the timer's log. It only prints problems:
+
+```sh
+cd deploy
+docker compose logs timer
+```
+
+To start a job by hand, send the secret from `deploy/.env`:
+
+```sh
+curl -H "Authorization: Bearer $CRON_SECRET" https://glacier.example.com/cron/publish
+```
+
+| Answer | What it means |
+| --- | --- |
+| `{"idle":true}` | It works, and nothing is due. |
+| `Wrong secret.` | The secret doesn't match the dashboard's `CRON_SECRET`. |
+| `Set CRON_SECRET.` | The dashboard has no `CRON_SECRET`. |
+
+## If the timer was down
+
+Posts that are up to an hour late go out when the timer is back. Later ones are marked **Failed**, so old posts don't all go out at once. You can [retry them or pick a new time](/use/fix-a-failed-post).

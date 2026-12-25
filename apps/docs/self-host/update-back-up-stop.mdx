@@ -1,0 +1,90 @@
+---
+title: "Update, back up and stop"
+description: "Keep a Docker install up to date and your data safe."
+---
+
+These commands are for the [Docker install](/self-host/install). For Vercel, see [its own update steps](/self-host/vercel#update).
+
+## Update
+
+From the repository folder:
+
+```sh
+git pull
+./deploy/setup.sh
+```
+
+This rebuilds Glacier, updates the database and restarts everything. Your settings and data are kept. Back up first.
+
+## Change a setting
+
+Edit `deploy/.env`, then run `./deploy/setup.sh` again.
+
+## Back up
+
+Three things belong in a backup:
+
+<Steps>
+  <Step title="Your settings and secrets">
+    Copy `deploy/.env` somewhere safe. Without its `TOKEN_KEY`, a database backup can't open your connected accounts.
+  </Step>
+  <Step title="The database">
+    ```sh
+    cd deploy
+    docker compose exec -T postgres pg_dump -U glacier --clean --if-exists glacier > glacier.sql
+    ```
+  </Step>
+  <Step title="Uploaded videos">
+    ```sh
+    docker compose cp dashboard:/uploads ./uploads-backup
+    ```
+  </Step>
+</Steps>
+
+Keep these files off the machine, and private. They hold everything in your Glacier.
+
+## Restore
+
+<Steps>
+  <Step title="Install with your old settings">
+    On the new machine, clone the repository and put your saved `.env` in `deploy/`. Then run `./deploy/setup.sh`. It uses your file instead of asking questions.
+
+    Keep the same domain, because posts refer to their videos by address.
+  </Step>
+  <Step title="Load the backup">
+    Put `glacier.sql` and `uploads-backup` in `deploy/`, then run:
+
+    ```sh
+    cd deploy
+    docker compose stop dashboard timer
+    docker compose exec -T postgres psql -U glacier -d glacier < glacier.sql
+    docker compose cp ./uploads-backup/. dashboard:/uploads
+    ```
+
+    This replaces what's in the new database.
+  </Step>
+  <Step title="Start Glacier">
+    ```sh
+    ./setup.sh
+    ```
+
+    Posts that were due more than an hour ago are marked **Failed**, so they don't all go out at once.
+  </Step>
+</Steps>
+
+<Warning>
+  Stop the old machine before you start the new one. Two copies with the same schedule would post everything twice.
+</Warning>
+
+## Stop
+
+```sh
+cd deploy
+docker compose down
+```
+
+Your data is kept. Run `./setup.sh` to start again.
+
+<Warning>
+  Don't add `-v` to this command. It deletes the database and all uploaded videos.
+</Warning>

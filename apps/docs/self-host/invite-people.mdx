@@ -1,0 +1,49 @@
+---
+title: "Invite other people"
+description: "Give someone their own separate space on your Glacier."
+---
+
+Each person you invite gets their own channels, posts, comments and analytics. They never see yours, and other people don't see theirs. In the dashboard, you only see how much each person uses.
+
+## Before you invite someone
+
+- Your Google app has to be **External**. An app in [Personal mode](/self-host/google-and-meta-apps#choose-the-kind-of-app) only works for you.
+- Until Google verifies your app, they see the "Google hasn't verified this app" page when they connect YouTube. [This is how they continue](/connect/youtube#if-google-shows-a-warning).
+- For Facebook and Instagram, Meta asks each person for a privacy policy and a data deletion page. Put the addresses of your own pages in `deploy/.env`, then run `./deploy/setup.sh`. Glacier shows them in its Meta guide:
+
+  ```sh deploy/.env
+  PRIVACY_URL='https://example.com/privacy'
+  DATA_DELETION_URL='https://example.com/data-deletion'
+  ```
+
+## Send an invite
+
+<Steps>
+  <Step title="Add their address">
+    Open **Settings**, then **People**. Type the address of their Google account and press **Invite**.
+  </Step>
+  <Step title="Tell them yourself">
+    Glacier doesn't send an email. Send them your dashboard's address, where they sign in with Google.
+  </Step>
+</Steps>
+
+The list shows whether they've joined, and how many channels, posts, AI and storage they use.
+
+## What they need
+
+- **YouTube:** nothing. They use your Google app.
+- **Facebook and Instagram:** their own free Meta app. Glacier shows them a guide with your address already filled in. You can also send them [Connect Facebook](/connect/facebook), but the addresses there are for the hosted version. They have to use the ones in your own Glacier's guide.
+
+## Their limits
+
+Each person can store 2 GB of uploaded videos and use $3 of AI a month. You can't change these in the dashboard. Their AI use is billed to your OpenAI key.
+
+## Remove someone
+
+In **People**, press the three dots next to the person. If they haven't joined, press **Cancel invite**.
+
+If they have, tick the box and press **Remove and delete everything**.
+
+<Warning>
+  This deletes their accounts, scheduled posts, comments, analytics, chats and uploaded videos from Glacier. It can't be undone. Posts that are already out stay on the platforms.
+</Warning>
