@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { moveToBrand } from '../../lib/brands';
 import { write } from '../../lib/data';
+import { ZONE } from '../../lib/format';
 import { expireDue, syncVideo } from '../../lib/queue';
 import { requireWrite } from '../../lib/studio';
 
@@ -67,6 +68,44 @@ export async function changeBrand(_: string, form: FormData) {
   return '';
 }
 
+const TIME = /^([01]?\d|2[0-3]):[0-5]\d$/;
+const Settings = z.object({
+  niche: z.uuid(),
+  version: z.string().regex(/^\d+$/),
+  brand_name: z.string().trim().min(1, 'Give the brand a name.').max(80, 'Keep the brand name to 80 characters.'),
+  status: z.enum(['active', 'paused']),
+  times: z.string().max(400).transform((text, ctx) => {
+    const list = text.split(/[\s,]+/).filter(Boolean);
+    if (list.some(t => !TIME.test(t)) || list.length > 24) {
+      ctx.addIssue({ code: 'custom', message: 'Use up to 24 posting times.' });
+      return z.NEVER;
+    }
+    return [...new Set(list.map(t => t.padStart(5, '0')))].sort();
+  }),
+  default_caption: z.string().trim().max(1000, 'Keep the default caption to 1,000 characters.'),
+  hashtags: z.string().trim().max(300, 'Keep hashtags to 300 characters.'),
+});
+
+/** Saves a brand's settings. Returns a problem to show, or ''. */
+export async function saveBrand(form: FormData) {
+  const refused = await denied();
+  if (refused) return refused;
+  const parsed = Settings.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return parsed.error.issues[0].message;
+  const s = parsed.data;
+  try {
+    const { count } = await write(tx => tx`update niches set brand_name = ${s.brand_name}, status = ${s.status},
+      publish_times = ${`{${s.times.join(',')}}`}::time[], time_zone = ${ZONE}, default_caption = ${s.default_caption}, hashtags = ${s.hashtags}
+      where id = ${s.niche} and xmin::text = ${s.version}`);
+    if (!count) return 'This brand changed. Reload the page before saving.';
+  } catch (error) {
+    console.error(error);
+    return 'Could not save the brand. Try again.';
+  }
+  revalidatePath('/channels');
+  return '';
+}
+
 /** Cleans up a saved route whose account is gone. */
 export async function forget(_: string, form: FormData) {
   const refused = await denied();
@@ -81,6 +120,5 @@ export async function forget(_: string, form: FormData) {
     return DB_ERROR;
   }
   revalidatePath('/channels');
-  revalidatePath('/automation');
   return '';
 }

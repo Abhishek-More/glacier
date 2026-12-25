@@ -7,7 +7,7 @@ import { Access } from '../../../components/access';
 import { Panel, Unavailable } from '../../../components/bits';
 import { Shell } from '../../../components/shell';
 import { Logo } from '../../../components/nav';
-import { localTimes } from '../../../lib/automation';
+import { localTimes } from '../../../lib/brands';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read, videoDisplayStatus } from '../../../lib/data';
 import { platform, today } from '../../../lib/format';

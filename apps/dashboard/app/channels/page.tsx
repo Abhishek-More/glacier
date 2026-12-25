@@ -4,11 +4,12 @@ import { Avatar, Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Shell } from '../../components/shell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
-import { brands } from '../../lib/comments';
+import { brandSettings } from '../../lib/brands';
 import { read } from '../../lib/data';
 import { ago, compact, platform, today } from '../../lib/format';
 import { channels, posts, settle, type Channel } from '../../lib/posts';
 import { studioAccess } from '../../lib/studio';
+import { Brands } from './brands';
 import { Connect, Forget, Manage } from './manage';
 
 type Saved = { id: string; brand: string; name: string; platform: string };
@@ -37,6 +38,7 @@ function health(channel: Channel): [string, Tone] {
 async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchParams'>) {
   const [access, query] = await Promise.all([studioAccess(), searchParams]);
   const open = access === 'open';
+  const brands = await settle(brandSettings());
   const saved = query.connection === 'saved';
   const note = open && CONNECTION.get(query.connection);
   return <>
@@ -45,17 +47,21 @@ async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchPa
     <Refresh />
     {note && <p role={saved ? 'status' : 'alert'} className={saved ? 'text-muted-foreground' : 'text-destructive'}>{note}</p>}
     <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 lg:mt-1">
-      <Accounts open={open} />
+      <Accounts open={open} brands={brands ?? []} />
     </div>
+    {!!brands?.length && <section aria-labelledby="brands">
+      <h2 id="brands" className="text-lg font-semibold tracking-tight">Brands</h2>
+      <p className="mb-3 text-muted-foreground">Captions, hashtags and posting times that Compose fills in for you.</p>
+      <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"><Brands brands={brands} open={open} /></div>
+    </section>}
   </>;
 }
 
-async function Accounts({ open }: { open: boolean }) {
-  const [connected, recent, saved, options] = await Promise.all([
+async function Accounts({ open, brands }: { open: boolean; brands: { id: string; name: string }[] }) {
+  const [connected, recent, saved] = await Promise.all([
     settle(channels()), settle(posts(today())),
     settle(read(tx => tx<Saved[]>`select c.integration_id as id, n.id as brand, c.platform, coalesce(nullif(n.brand_name, ''), n.name) as name
       from channels c join niches n on n.id = c.niche_id`)),
-    settle(brands()),
   ]);
   if (!connected) return <Unavailable />;
   const list = connected.toSorted((a, b) => a.name.localeCompare(b.name) || a.identifier.localeCompare(b.identifier));
@@ -102,7 +108,7 @@ async function Accounts({ open }: { open: boolean }) {
           <TableCell className="hidden text-right tabular-nums lg:table-cell">{recent ? dates.length : '–'}</TableCell>
           <TableCell className="hidden pl-7 pr-5 text-muted-foreground md:table-cell">{dates.length ? ago(Math.max(...dates)) : recent ? 'None in 30 days' : '–'}</TableCell>
           {open && <TableCell className="w-12 pr-3 md:pr-5">
-            <Manage id={c.id} name={c.name} identifier={c.identifier} queued={posts.filter(p => p.state === 'QUEUE').length} brand={brandOf.get(c.id)?.brand} brands={options ?? []} />
+            <Manage id={c.id} name={c.name} identifier={c.identifier} queued={posts.filter(p => p.state === 'QUEUE').length} brand={brandOf.get(c.id)?.brand} brands={brands} />
           </TableCell>}
         </TableRow>;
       })}

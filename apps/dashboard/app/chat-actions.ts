@@ -6,7 +6,7 @@ import { MAX_REPLY, type ChangeResult, type Decision } from '../lib/chat';
 import { alertSettings, read, write } from '../lib/data';
 import { platform } from '../lib/format';
 import { requireWrite } from '../lib/studio';
-import { saveAutomation, setPaused } from './automation/actions';
+import { saveBrand } from './channels/actions';
 import { moderate, setCommentsPaused } from './comments/actions';
 import { changePost } from './publishing/actions';
 import { publish } from './publishing/new/actions';
@@ -60,12 +60,12 @@ async function run(action: Action): Promise<Outcome> {
       return one(ok, ok ? message : 'Not posted', ok ? action.title : plain(message), '/publishing');
     }
     case 'pause': {
-      const result = await (action.what === 'posting' ? setPaused : setCommentsPaused)(null, form({ paused: String(action.paused) }));
-      return one(!!result?.ok, result?.ok ? result.text : 'This needs another look', result?.ok ? undefined : result?.text, action.what === 'posting' ? '/automation' : '/comments');
+      const result = await setCommentsPaused(null, form({ paused: String(action.paused) }));
+      return one(!!result?.ok, result?.ok ? result.text : 'This needs another look', result?.ok ? undefined : result?.text, '/comments');
     }
     case 'brand': {
-      const result = await saveAutomation(form(action.fields));
-      return one(result!.ok, result!.ok ? `${action.name} updated` : 'This needs another look', result!.text, '/automation');
+      const problem = await saveBrand(form(action.fields));
+      return one(!problem, problem ? 'This needs another look' : `${action.name} updated`, problem || undefined, '/channels');
     }
     case 'alerts': {
       const rules = { ...currentAlerts(await alertSettings()), ...action.rules };

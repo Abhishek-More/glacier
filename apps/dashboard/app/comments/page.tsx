@@ -56,7 +56,7 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
   };
   const names = new Map(live?.map(c => [c.id, c.name]));
   const scoped = list.filter(a => !query.brand || a.brand_id === query.brand).map(a => ({ ...a, name: names.get(a.integration) || a.brand }));
-  const paused = control.comments || control.paused;
+  const { paused } = control;
   return <div className="@container/main flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl">
     <header className="flex h-16 shrink-0 items-center gap-2 border-b px-3 @max-3xl/main:[&:has(~_div_[data-detail-open])]:hidden @3xl/main:gap-4 @3xl/main:px-5">
       <SidebarTrigger className="-ml-1" />
@@ -73,13 +73,11 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
           ...brandList.map(b => ({ value: b.id, label: b.name, href: href({ view: query.view }, { brand: b.id }) })),
         ]} />
       </div>
-      <div className="hidden @3xl/main:block"><PauseComments paused={control.comments} /></div>
+      <div className="hidden @3xl/main:block"><PauseComments paused={paused} /></div>
     </header>
-    {paused && <p className="bg-warning/10 px-5 py-3 text-warning">{control.paused
-      ? <>Sending is stopped in <Link href="/automation" className="underline">Automation</Link>.</>
-      : 'Comment sending is paused for every account.'}</p>}
+    {paused && <p className="bg-warning/10 px-5 py-3 text-warning">Comment sending is paused for every account.</p>}
     <div className="relative grid min-h-0 flex-1 grid-rows-1 @3xl/main:grid-cols-[clamp(330px,36%,480px)_minmax(0,1fr)]">
-      {query.view === 'accounts' ? <Accounts query={query} accounts={scoped} paused={control.comments} />
+      {query.view === 'accounts' ? <Accounts query={query} accounts={scoped} paused={paused} />
         : <Inbox query={query} accounts={scoped} paused={paused} />}
     </div>
   </div>;

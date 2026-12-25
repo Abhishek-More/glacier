@@ -14,6 +14,7 @@ export default {
     // Pages that moved. Old alert emails and bookmarks still point to them.
     return [
       { source: '/system', destination: '/settings', permanent: false },
+      { source: '/automation', destination: '/channels', permanent: false },
       { source: '/pipelines/:path*', destination: '/videos/:path*', permanent: false },
     ];
   },

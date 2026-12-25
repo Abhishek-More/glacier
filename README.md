@@ -86,10 +86,7 @@ The setup script prints the redirect addresses to paste into Google and Meta. Yo
 2. Open **Compose**, upload a video and select the channels you want to post to.
 3. Add your captions and choose **Save as draft**, **Schedule** or **Publish now**.
 
-Comments are off until you turn them on:
-
-1. In **Automation**, give a brand the same name as your account. Then open the account and save it.
-2. In **Comments**, open **Accounts** and set the account to **Live**. It can take 15 minutes to show up there.
+Comments are off until you turn them on. In **Comments**, open **Accounts** and set the account to **Live**. It can take 15 minutes to show up there.
 
 Comments work for YouTube, Facebook and Instagram accounts linked to a Facebook Page.
 

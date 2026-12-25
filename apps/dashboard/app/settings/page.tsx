@@ -157,7 +157,7 @@ function comments(all: Result<typeof accounts>, control: Result<typeof commentCo
   const on = all.filter(a => a.mode !== 'off');
   const last = latest(on.map(a => a.last_poll_at));
   if (!on.length) return { now: 'Replies are turned off for every account', status: 'Off', tone: 'neutral' };
-  if (control.paused || control.comments) return { now: 'No comments are checked or answered', last, status: 'Paused', tone: 'neutral' };
+  if (control.paused) return { now: 'No comments are checked or answered', last, status: 'Paused', tone: 'neutral' };
   const issues = on.filter(a => a.error).map((a): Issue => ({ id: a.channel_id, name: a.brand, platform: a.platform, reason: a.error! }));
   if (issues.length) return { now: `Problems on ${issues.length} of ${plural(on.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
   // The worker polls these every 15 minutes. Instagram comments arrive by callback instead.

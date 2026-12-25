@@ -22,13 +22,13 @@ Glacier links each video to its individual channel posts, comments and performan
 
 ## Operating Context
 
-The operator checks the daily agenda, uploads videos and manages publishing. They can adjust channel automation, review comments and compare results across brands. Real data is private to the operator; signed-out visitors get a read-only demo with sample numbers. It is used on desktop and mobile web.
+The operator checks the daily agenda, uploads videos and manages publishing. They can change brand settings, review comments and compare results across brands. Real data is private to the operator; signed-out visitors get a read-only demo with sample numbers. It is used on desktop and mobile web.
 
 ## Capabilities and Constraints
 
 - A scheduled post is not confirmation of publication. A video shows Published when at least one linked channel confirms a release. Keep individual channel states available.
 - Distinguish a draft awaiting approval, a queued post, a failed post and an unconfirmed submission. An unconfirmed write may already have succeeded. Check before retrying.
-- Automation and suggested posting times use New York time and keep it when the clocks change. Publishing controls use the browser's time zone. Make the time zone clear when scheduling.
+- Suggested posting times use New York time and keep it when the clocks change. Publishing controls use the browser's time zone. Make the time zone clear when scheduling.
 - Platform analytics arrive at different times. Missing counts are not zero. Distinguish lifetime post totals from activity during a reporting period.
 
 ## Brand Commitments

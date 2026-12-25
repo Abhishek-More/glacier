@@ -1,27 +1,9 @@
 'use client';
 
-import { Layers } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useTransition } from 'react';
 import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from './ui/avatar';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
-
-export function BrandFilter({ brands, selected }: { brands: { id: string; name: string }[]; selected: string }) {
-  const router = useRouter();
-  function change(id: string) {
-    const url = new URL(window.location.href);
-    if (id) url.searchParams.set('brand', id);
-    else url.searchParams.delete('brand');
-    router.push(url.pathname + url.search);
-  }
-  return <span className="flex min-w-0 items-center gap-2">
-    <Layers size={17} className="shrink-0 text-muted-foreground" aria-hidden />
-    <NativeSelect aria-label="Filter by brand" className="min-w-0 max-w-40" value={selected} onChange={e => change(e.target.value)}>
-      <NativeSelectOption value="">All brands</NativeSelectOption>
-      {brands.map(b => <NativeSelectOption key={b.id} value={b.id}>{b.name}</NativeSelectOption>)}
-    </NativeSelect>
-  </span>;
-}
 
 /** A select whose options are links: picking one navigates to its href. */
 export function Jump({ label, value, options }: { label: string; value: string; options: { value: string; label: string; href: string }[] }) {

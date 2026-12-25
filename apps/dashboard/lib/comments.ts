@@ -54,8 +54,8 @@ export const BankContent = z.object({
 });
 
 export const commentControl = () => read(async tx => {
-  const [row] = await tx<{ paused: boolean; comments_paused: boolean }[]>`select paused, comments_paused from publication_control`;
-  return { paused: row?.paused ?? false, comments: row?.comments_paused ?? false };
+  const [row] = await tx<{ paused: boolean }[]>`select comments_paused as paused from publication_control`;
+  return { paused: row?.paused ?? false };
 });
 
 /** Viewer comments held for a person, for the Overview. */

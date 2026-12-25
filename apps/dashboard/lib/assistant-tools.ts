@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { loadReport } from '../app/analytics/report';
 import { parseRange } from '../app/analytics/range';
 import type { Offer } from './assistant-changes';
-import { automation } from './automation';
+import { brandSettings } from './brands';
 import { channelLinks } from './channel-mapping';
 import { ALERTS } from './alerts';
 import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
@@ -53,10 +53,10 @@ export class Refs {
 
 /** Brands with their accounts, as the operator might name either. */
 export async function directory() {
-  const [connected, setup] = await Promise.all([settle(channels()), automation()]);
+  const [connected, setup] = await Promise.all([settle(channels()), brandSettings()]);
   const live = connected ?? [];
-  const links = channelLinks(live, setup.brands);
-  return setup.brands.map(b => ({
+  const links = channelLinks(live, setup);
+  return setup.map(b => ({
     id: b.id, name: b.name, niche: b.niche, status: b.status,
     accounts: live.filter(c => links.get(c.id)?.brandId === b.id).map(c => ({ id: c.id, name: c.name, platform: platform(c.identifier).name })),
   }));
@@ -166,7 +166,7 @@ export const TOOLS = {
       const [{ rows, count, total }, control] = await Promise.all([
         inbox({ states: QUEUES[queue], brand: match?.id, q: search ?? undefined, page: 1 }), commentControl(),
       ]);
-      return { total, waiting: count(QUEUES.review), sending_paused: control.paused || control.comments, comments: rows.map(c => {
+      return { total, waiting: count(QUEUES.review), sending_paused: control.paused, comments: rows.map(c => {
         const item = refs.add('comments', commentItem(c));
         return { ref: item.ref, viewer_wrote: c.body.slice(0, 500), video: c.title, brand: c.brand, platform: platform(c.platform).name, time: when(c.occurred_at),
           status: c.state, [c.state === 'review' ? 'suggested_reply' : 'reply']: c.response, link: item.href };
@@ -213,15 +213,15 @@ export const TOOLS = {
       };
     },
   }),
-  read_automation: tool({
-    doing: 'Reading automation settings', did: 'Read automation settings', about: 'Automatic posting: daily New York times, approval, status, default caption, hashtags and accounts per brand, whether posting or comment sending is paused, and which email alerts are on.',
+  read_brands: tool({
+    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual New York posting times and whether its comment replies are on, plus whether comment sending is paused everywhere and which email alerts are on.",
     input: z.object({}),
     async run(_, { brands }) {
-      const [{ brands: setup, paused }, control, alerts] = await Promise.all([automation(), commentControl(), alertSettings()]);
-      return { posting_paused: paused, comment_sending_paused: paused || control.comments,
+      const [setup, control, alerts] = await Promise.all([brandSettings(), commentControl(), alertSettings()]);
+      return { comment_sending_paused: control.paused,
         email_alerts: Object.fromEntries(ALERTS.map(a => [a.key, !!alerts?.[a.key]])), brands: setup.map(b => ({
-        brand: b.name, status: b.status, times: b.times, needs_approval: b.approval_required, default_caption: b.default_caption, hashtags: b.hashtags,
-        accounts: brands.find(d => d.id === b.id)?.accounts.map(a => ({ account: a.name, platform: a.platform, automated: b.channels.some(c => c.id === a.id && c.automated) })),
+        brand: b.name, comment_replies: b.status === 'active' ? 'on' : 'paused', times: b.times, default_caption: b.default_caption, hashtags: b.hashtags,
+        accounts: brands.find(d => d.id === b.id)?.accounts.map(a => ({ account: a.name, platform: a.platform })),
       })) };
     },
   }),

@@ -27,7 +27,7 @@ async function guarded(run: () => Promise<Result>): Promise<Result> {
   }
 }
 
-/** Stops (or resumes) every comment send. Automation pause also stops them. */
+/** Stops (or resumes) every comment send. */
 export async function setCommentsPaused(_: Result, form: FormData): Promise<Result> {
   return guarded(async () => {
     const choice = form.get('paused');
@@ -197,14 +197,14 @@ export async function moderate(form: FormData): Promise<Result> {
     return write(async tx => {
       // Settings and pause are read under lock: a manual reply is only queued while this account is live and nothing is paused.
       const [row] = await tx<{ mode: Mode; paused: boolean; active: boolean }[]>`
-        select s.mode, p.paused or p.comments_paused as paused, n.status = 'active' as active
+        select s.mode, p.comments_paused as paused, n.status = 'active' as active
         from comments c join comment_settings s on s.channel_id = c.channel_id
         join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id cross join publication_control p
         where c.id = ${id} and c.state = 'review' for update of c, s for share of p, n`;
       if (!row) return stale;
       if (row.mode !== 'live') return { ok: false, text: 'This account isn’t live. Turn on live replies in Accounts first.' };
       if (row.paused) return { ok: false, text: 'Comment sending is paused. Resume it before replying.' };
-      if (!row.active) return { ok: false, text: 'This brand is paused. Turn it on in Automation before replying.' };
+      if (!row.active) return { ok: false, text: 'Replies are paused for this brand. Turn them on in Channels first.' };
       const [queued] = await tx<{ version: string }[]>`update comments set state = 'ready', manual = true, response = ${text},
         error = null, updated_at = now() where id = ${id} returning xmin::text as version`;
       return { ok: true, text: move.done, version: queued.version };

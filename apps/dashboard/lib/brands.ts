@@ -1,9 +1,36 @@
 import 'server-only';
 import type postgres from 'postgres';
-import { currentLinks } from './channel-mapping';
+import { currentLinks, savedChannels } from './channel-mapping';
+import { read } from './data';
+import { ZONE } from './format';
 import { currentChannels } from './posts';
 
 type Tx = postgres.TransactionSql;
+
+export type Brand = {
+  id: string;
+  /** Changes with every save, so one editor can't overwrite another's. */
+  version: string;
+  name: string;
+  /** Its first name, which people may still use in chat. */
+  niche: string;
+  /** Paused holds comment replies, not posts or first comments. */
+  status: 'active' | 'paused';
+  /** Usual 'HH:MM' posting times in ZONE, which Compose suggests. */
+  times: string[];
+  default_caption: string;
+  hashtags: string;
+  channels: { id: string; platform: string }[];
+};
+
+/** A niche's (alias n) posting times as today's 'HH:MM' in ZONE. */
+export const localTimes = (tx: Tx) => tx`array(select to_char(((now() at time zone n.time_zone)::date + t)
+  at time zone n.time_zone at time zone ${ZONE}, 'HH24:MI') from unnest(n.publish_times) t order by 1)`;
+
+export const brandSettings = () => read(async tx => [...await tx<Brand[]>`
+  select n.id, n.xmin::text as version, coalesce(nullif(n.brand_name, ''), n.name) as name, n.name as niche, n.status,
+    ${localTimes(tx)} as times, n.default_caption, n.hashtags, ${savedChannels(tx)} as channels
+  from niches n order by 3`]);
 
 /** The brand with this name, made if there is none. */
 async function named(tx: Tx, name: string) {
@@ -32,7 +59,6 @@ export async function moveToBrand(tx: Tx, id: string, to: { id: string } | { nam
   if (!brand) return 'This brand no longer exists. Reload the page.';
   const [old] = await tx<{ niche_id: string }[]>`select niche_id from channels where integration_id = ${id}`;
   if (old?.niche_id === brand) return '';
-  // Automatic posting is a choice made for one brand, so it doesn't move along.
   await tx`insert into channels (niche_id, platform, integration_id, automated) values (${brand}, ${account.platform}, ${id}, false)
     on conflict (integration_id) do update set niche_id = excluded.niche_id, automated = false`;
   // Nothing is lost: a brand with settings, replies, topics or products of its own stays.

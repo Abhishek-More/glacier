@@ -189,7 +189,7 @@ export function worker(sql) {
       from comment_settings s join channels c on c.id = s.channel_id join niches n on n.id = c.niche_id
       join publication_control p on p.workspace_id = n.workspace_id where s.channel_id = any(${connected}::uuid[]) and s.mode <> 'off'
         and (s.limited_until is null or s.limited_until <= now())
-        and not p.paused and not p.comments_paused`;
+        and not p.comments_paused`;
     if (!channels.length) return;
     if (reason !== 'meta') {
       releases = await published(sql);

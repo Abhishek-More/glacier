@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { MAX_CHANNELS, publishableRenders, type PublishInput } from '../app/publishing/new/types';
 import { ALERTS, type AlertSettings } from './alerts';
 import { brandOf, state, text, tool, type Directory } from './assistant-tools';
-import { automation, type Brand } from './automation';
+import { brandSettings, type Brand } from './brands';
 import { MAX_REPLY, type ChangeView, type Upload } from './chat';
 import { commentControl } from './comments';
-import { alertSettings, isStudio, read } from './data';
+import { alertSettings, read } from './data';
 import { platform, today, ZONE } from './format';
 import { captionLimit, postCopy, tagList } from './hashtags';
 import { LEAD_MS, postProblem, type Operation } from './post-rules';
@@ -19,7 +19,7 @@ export type Action =
   | { type: 'posts'; operation: Operation; posts: { id: string; date: string; at?: string; platform: string; title: string; said: string; done?: boolean }[] }
   | { type: 'comment'; id: string; move: 'reply' | 'ignore'; text?: string; version?: string }
   | { type: 'publish'; input: PublishInput; title: string }
-  | { type: 'pause'; what: 'posting' | 'comments'; paused: boolean }
+  | { type: 'pause'; paused: boolean }
   | { type: 'brand'; name: string; fields: Record<string, string> }
   | { type: 'alerts'; rules: Partial<Record<AlertKey, boolean>> };
 export type Offer = { targets: string[]; action: Action; view: ChangeView };
@@ -64,7 +64,7 @@ function step(action: keyof typeof POST_CARDS, post: Post, at: Date | null) {
 }
 
 const commentRow = (id: string) => read(async tx => (await tx<{ state: string; response: string | null; live: boolean; active: boolean; paused: boolean }[]>`
-  select c.state, c.response, s.mode = 'live' as live, n.status = 'active' as active, p.paused or p.comments_paused as paused
+  select c.state, c.response, s.mode = 'live' as live, n.status = 'active' as active, p.comments_paused as paused
   from comments c join comment_settings s on s.channel_id = c.channel_id join channels ch on ch.id = c.channel_id
   join niches n on n.id = ch.niche_id cross join publication_control p where c.id = ${id}`)[0]);
 
@@ -96,13 +96,12 @@ async function nextSlot(brand: Brand, accounts: string[], offered: Set<string>) 
   return new Date(slot);
 }
 
-function brandRows(brand: Brand, next: { status: string | null; times: string[] | null; needs_approval: boolean | null; default_caption: string | null; hashtags: string | null }) {
+function brandRows(brand: Brand, next: { replies: string | null; times: string[] | null; default_caption: string | null; hashtags: string | null }) {
   const times = (list: string[]) => list.map(daily).join(', ') || 'None';
-  const approval = (on: boolean) => on ? 'Needs your approval' : 'Goes out on its own';
+  const replies = (status: string) => status === 'active' ? 'On' : 'Paused';
   return [
-    { label: 'Status', from: brand.status === 'active' ? 'Active' : 'Paused', to: next.status && (next.status === 'active' ? 'Active' : 'Paused') },
+    { label: 'Comment replies', from: replies(brand.status), to: next.replies && replies(next.replies) },
     { label: 'Posting times', from: times(brand.times), to: next.times && times(next.times) },
-    { label: 'New posts', from: approval(brand.approval_required), to: next.needs_approval === null ? null : approval(next.needs_approval) },
     { label: 'Default caption', from: brand.default_caption || 'None', to: next.default_caption === null ? null : next.default_caption || 'None' },
     { label: 'Hashtags', from: brand.hashtags || 'None', to: next.hashtags === null ? null : next.hashtags || 'None' },
   ].filter((row): row is { label: string; from: string; to: string } => row.to !== null && row.to !== row.from);
@@ -203,9 +202,9 @@ export const CHANGE_TOOLS = {
       const owner = brandOf(brands, wanted);
       if (upload && !owner) return { error: `Which brand is this for? Brands: ${names(brands)}.` };
       if (upload && !title?.trim()) return { error: 'Give this video a title. Ask what it is about if you do not know.' };
-      const [render, setup, live] = await Promise.all([upload ? uploadFor(upload, owner!.id) : renderFor(id), automation(), channels()]);
-      const brand = setup.brands.find(b => b.id === render?.brandId);
-      if (!render || !brand) return { error: "This video can't be posted by hand. It isn't finished, automation is handling it, or it was already posted." };
+      const [render, setup, live] = await Promise.all([upload ? uploadFor(upload, owner!.id) : renderFor(id), brandSettings(), channels()]);
+      const brand = setup.find(b => b.id === render?.brandId);
+      if (!render || !brand) return { error: "This video can't be posted from here, or it was already posted." };
       const accounts = brands.find(b => b.id === brand.id)?.accounts.map(a => a.id) ?? [];
       const targets = live.filter(c => accounts.includes(c.id) && ['youtube', 'facebook', 'instagram'].includes(platform(c.identifier).key)
         && !c.disabled && !c.reconnect && !render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier)).slice(0, MAX_CHANNELS);
@@ -242,23 +241,19 @@ export const CHANGE_TOOLS = {
     },
   }),
   pause: tool({
-    doing: 'Checking automation', did: 'Checked automation',
-    about: 'Offers to pause or resume all automatic posting, or all comment sending, for every brand. For one brand use change_brand.',
-    input: z.object({ what: z.enum(['posting', 'comments']), paused: z.boolean() }),
-    async run({ what, paused }, { offer }) {
+    doing: 'Checking comment sending', did: 'Checked comment sending',
+    about: 'Offers to pause or resume all comment sending, for every brand. For one brand use change_brand. Posts can only be held one by one, by moving them to drafts with change_posts.',
+    input: z.object({ paused: z.boolean() }),
+    async run({ paused }, { offer }) {
       const control = await commentControl();
-      const posting = what === 'posting';
-      // It only stops automated posts, which customers don't have, and they have no page to turn it back on.
-      if (posting && !await isStudio()) return { error: 'Only comment sending can be paused here. To hold posts, move them to drafts with change_posts.' };
-      if ((posting ? control.paused : control.comments) === paused) return { error: `That is already ${paused ? 'paused' : 'running'}.` };
+      if (control.paused === paused) return { error: `That is already ${paused ? 'paused' : 'running'}.` };
       const [on, off] = ['On', 'Paused'];
       offer({
-        targets: [`pause:${what}`], action: { type: 'pause', what, paused },
+        targets: ['pause:comments'], action: { type: 'pause', paused },
         view: {
-          rows: [{ label: posting ? 'Automatic posting' : 'Comment sending', from: paused ? on : off, to: paused ? off : on }],
-          confirm: `${paused ? 'Pause' : 'Resume'} ${posting ? 'posting' : 'comment sending'}`, dismiss: 'Keep as is',
-          note: !posting ? paused ? 'Replies you already queued wait until you resume.' : control.paused ? 'Automatic posting is paused too, which also stops comments.' : undefined
-            : paused ? 'Scheduled automatic posts move to drafts, and comment sending stops too.' : 'Posts already moved to drafts stay there until you approve them.',
+          rows: [{ label: 'Comment sending', from: paused ? on : off, to: paused ? off : on }],
+          confirm: `${paused ? 'Pause' : 'Resume'} comment sending`, dismiss: 'Keep as is',
+          note: paused ? 'Replies you already queued wait until you resume.' : undefined,
         },
       });
       return OFFERED;
@@ -266,38 +261,28 @@ export const CHANGE_TOOLS = {
   }),
   change_brand: tool({
     doing: 'Checking the brand', did: 'Checked the brand',
-    about: "Offers to change one brand's automatic posting: status, daily New York times, approval, default caption, hashtags, or whether one account posts automatically. Null leaves a setting as it is.",
+    about: "Offers to change one brand's settings: whether its comment replies are on, its usual New York posting times, default caption and hashtags. The times are only suggested when scheduling; nothing posts by itself. Null leaves a setting as it is.",
     input: z.object({
-      brand: z.string(), status: z.enum(['active', 'paused']).nullable(), times: z.array(z.string()).nullable().describe('Every daily time, HH:MM in 24 hours. Replaces the current list.'),
-      needs_approval: z.boolean().nullable(), default_caption: text('Up to 1,000 characters. Empty clears it.'), hashtags: text('Up to 300 characters. Empty clears them.'),
-      account: z.object({ platform: z.enum(['YouTube', 'Facebook', 'Instagram']), automated: z.boolean() }).nullable(),
+      brand: z.string(), replies: z.enum(['active', 'paused']).nullable(), times: z.array(z.string()).nullable().describe('Every time, HH:MM in 24 hours. Replaces the current list.'),
+      default_caption: text('Up to 1,000 characters. Empty clears it.'), hashtags: text('Up to 300 characters. Empty clears them.'),
     }),
-    async run({ brand: name, account, ...next }, { brands, offer }) {
+    async run({ brand: name, ...next }, { brands, offer }) {
       const match = brandOf(brands, name);
-      const { brands: setup } = await automation();
-      const brand = setup.find(b => b.id === match?.id);
+      const brand = (await brandSettings()).find(b => b.id === match?.id);
       if (!match || !brand) return { error: `No brand called ${name}. Brands: ${names(brands)}.` };
       if (next.times?.some(t => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) || (next.times?.length ?? 0) > 24) return { error: 'Use up to 24 times, each as HH:MM.' };
       if ((next.default_caption?.length ?? 0) > 1000 || (next.hashtags?.length ?? 0) > 300) return { error: 'The default caption or hashtags are too long.' };
       const times = next.times && [...new Set(next.times)].sort();
       const rows = brandRows(brand, { ...next, times });
-      const channel = account && match.accounts.find(a => a.platform === account.platform);
-      if (account && !channel) return { error: `${match.name} has no ${account.platform} account connected.` };
-      const automated = !!channel && brand.channels.some(c => c.id === channel.id && c.automated);
-      if (channel && automated !== account!.automated) rows.push({ label: `Automatic posts to ${channel.platform}`, from: automated ? 'On' : 'Off', to: automated ? 'Off' : 'On' });
       if (!rows.length) return { error: 'It is already set that way.' };
-      const notes = [
-        next.needs_approval && !brand.approval_required && 'Automatic posts already scheduled for this brand move to drafts.',
-        next.status === 'paused' && brand.status === 'active' && 'No comments are answered. Posts already scheduled still go out, with a first comment where that is on.',
-      ].filter(Boolean);
       offer({
         targets: [`brand:${brand.id}`],
         action: { type: 'brand', name: brand.name, fields: {
-          niche: brand.id, version: brand.version, brand_name: brand.brand_name, status: next.status ?? brand.status, times: (times ?? brand.times).join(','),
-          approval: next.needs_approval ?? brand.approval_required ? 'approval' : 'automatic', default_caption: next.default_caption ?? brand.default_caption, hashtags: next.hashtags ?? brand.hashtags,
-          ...(channel && { id: channel.id, ...(account!.automated && { automated: 'on' }) }),
+          niche: brand.id, version: brand.version, brand_name: brand.name, status: next.replies ?? brand.status, times: (times ?? brand.times).join(','),
+          default_caption: next.default_caption ?? brand.default_caption, hashtags: next.hashtags ?? brand.hashtags,
         } },
-        view: { items: [{ title: brand.name, detail: [...new Set(match.accounts.map(a => a.name))].filter(n => n !== brand.name).join(', ') }], rows, confirm: 'Save changes', dismiss: 'Keep as is', note: notes.join(' ') || undefined },
+        view: { items: [{ title: brand.name, detail: [...new Set(match.accounts.map(a => a.name))].filter(n => n !== brand.name).join(', ') }], rows, confirm: 'Save changes', dismiss: 'Keep as is',
+          note: next.replies === 'paused' && brand.status === 'active' ? 'Scheduled posts still go out, with a first comment where that is on.' : undefined },
       });
       return OFFERED;
     },

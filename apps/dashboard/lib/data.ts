@@ -51,7 +51,7 @@ export async function writer() {
 /** Runs `fn` in one transaction limited to the signed-in workspace. Doesn't check where the request came from: call requireWrite() first. */
 export const write = async <T>(fn: (tx: Tx) => Promise<T>) => (await writer())(fn);
 
-/** Whether to show the video library, automation and costs: the operator's own workspace, and the demo of it. Customers only publish. */
+/** Whether to show the video library and costs: the operator's own workspace, and the demo of it. Customers only publish. */
 export const isStudio = cache(async () => await isDemo() || await read(async tx => !!(await tx<{ studio: boolean }[]>`select studio from workspaces`)[0]?.studio));
 
 /** Call first on a page customers don't have. */

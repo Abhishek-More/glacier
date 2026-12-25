@@ -1,6 +1,6 @@
-import { CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Settings, Wallet, Workflow } from 'lucide-react';
+import { CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Settings, Wallet } from 'lucide-react';
 
-/** `studio` links are for the operator's video library, brand settings and costs. Customers don't get them; see isStudio() in lib/data.ts. */
+/** `studio` links are for the operator's video library and costs. Customers don't get them; see isStudio() in lib/data.ts. */
 export const NAV = {
   Workspace: [
     { href: '/', label: 'Overview', icon: LayoutGrid },
@@ -9,7 +9,6 @@ export const NAV = {
   Social: [
     { href: '/publishing', label: 'Publishing', icon: CalendarDays },
     { href: '/channels', label: 'Channels', icon: RadioTower },
-    { href: '/automation', label: 'Automation', icon: Workflow, studio: true },
     { href: '/comments', label: 'Comments', icon: MessageSquare },
   ],
   Insights: [

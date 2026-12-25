@@ -63,7 +63,7 @@ async function decide(sql, channel, job, post) {
 async function send(sql, channel, api, job) {
   let limited;
   await sql.begin(async tx => {
-    const [control] = await tx`select paused, comments_paused from publication_control
+    const [control] = await tx`select comments_paused from publication_control
       where workspace_id = (select workspace_id from niches where id = ${channel.niche_id}) for share`;
     const [s] = await tx`select s.*, n.status from comment_settings s join channels c on c.id = s.channel_id
       join niches n on n.id = c.niche_id where s.channel_id = ${channel.channel_id}
@@ -72,7 +72,7 @@ async function send(sql, channel, api, job) {
     if (job.external_id && !job.manual && !automatic(s, job)) return finish(tx, job, 'review');
     // Pausing a brand holds replies, not first comments.
     const held = job.external_id && s.status !== 'active';
-    if (!control || control.paused || control.comments_paused || held || s.limited_until > new Date()) {
+    if (!control || control.comments_paused || held || s.limited_until > new Date()) {
       return finish(tx, job, job.manual ? 'ready' : 'pending');
     }
     if (!job.manual) {
