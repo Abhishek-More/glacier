@@ -70,7 +70,9 @@ async function send(sql, channel, api, job) {
       and c.niche_id = ${channel.niche_id} and s.account_id = ${channel.account_id} for update of s for share of c, n`;
     if (!eligible(s, job) || s.mode !== 'live') return finish(tx, job, 'ignored', 'Channel settings changed.');
     if (job.external_id && !job.manual && !automatic(s, job)) return finish(tx, job, 'review');
-    if (!control || control.paused || control.comments_paused || s.status !== 'active' || s.limited_until > new Date()) {
+    // Pausing a brand holds replies, not first comments.
+    const held = job.external_id && s.status !== 'active';
+    if (!control || control.paused || control.comments_paused || held || s.limited_until > new Date()) {
       return finish(tx, job, job.manual ? 'ready' : 'pending');
     }
     if (!job.manual) {

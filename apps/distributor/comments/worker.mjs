@@ -45,7 +45,7 @@ async function published(sql) {
 // Returns when every post from the last 30 days was last checked. Facebook takes one request per post,
 // so its older posts wait for a full pass. YouTube lists a whole channel at once.
 async function ingest(sql, s, api, recent, now, lastFull) {
-  if (s.status === 'active' && s.first_enabled && s.first_since) {
+  if (s.first_enabled && s.first_since) {
     for (const post of recent.values()) {
       if (!post.newest || !post.released || !(new Date(post.publishedAt) > s.first_since)) continue;
       await sql`insert into comments (channel_id, post_id, video_id, occurred_at)
@@ -71,8 +71,8 @@ async function ingest(sql, s, api, recent, now, lastFull) {
 
 async function generate(sql) {
   const videos = await sql`select v.id, t.niche_id, coalesce(v.narration, v.script) as narration
-    from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id
-    where n.status = 'active' and coalesce(v.narration, v.script) is not null and v.status <> 'failed'
+    from videos v join tips t on t.id = v.tip_id
+    where coalesce(v.narration, v.script) is not null and v.status <> 'failed'
       and exists (select 1 from channels c join comment_settings s on c.id = s.channel_id
         where c.niche_id = t.niche_id and s.mode <> 'off' and (v.created_at >= s.enabled_at
           or v.status = 'drafted' or v.scheduled_at > now()))
@@ -182,7 +182,7 @@ export function worker(sql) {
         where state = 'sending' and updated_at < now() - interval '10 minutes'`;
       await sql`delete from comments where created_at < now() - interval '30 days'`;
     }
-    // Comments load even while a brand is paused; only sending needs it active.
+    // A paused brand still loads comments and posts first comments; only replies need it active.
     // Every sweep is due: 10 minutes leaves room for jitter, and stops Meta callbacks polling on each event.
     const channels = await sql`select s.*, n.status, n.workspace_id, c.postiz_integration_id, c.platform, c.niche_id,
         c.platform in ('youtube', 'facebook') and
@@ -201,8 +201,7 @@ export function worker(sql) {
     for (const channel of channels) {
       const key = channel.postiz_integration_id;
       const posts = releases.get(key) ?? [];
-      const active = channel.status === 'active';
-      const firstDue = active && channel.first_enabled && reason !== 'meta' && posts.some(p =>
+      const firstDue = channel.first_enabled && reason !== 'meta' && posts.some(p =>
         !checked.has(p.id) && Date.parse(p.publishDate) > +channel.first_since);
       if (!firstDue && !channel.queued && !channel.poll_due) continue;
       try {
@@ -227,16 +226,15 @@ export function worker(sql) {
           recent.set(post.id, { ...post, newest, videoId: release?.videoId ?? null, released: !!release });
         }
         fullPasses.set(channel.channel_id, await ingest(sql, channel, api, recent, now, fullPasses.get(channel.channel_id)));
-        if (active) for (const id of matched) checked.add(id);
+        for (const id of matched) checked.add(id);
         // Don't keep looking for older releases that have already left the window.
         const newest = [...recent.values()].filter(p => p.newest);
-        if (active && newest.length === 5) {
+        if (newest.length === 5) {
           const oldest = Math.min(...newest.map(p => Date.parse(p.publishedAt)));
           for (const p of posts) if (Date.parse(p.publishDate) < oldest) checked.add(p.id);
         }
         const jobs = await sql`select * from comments where channel_id = ${channel.channel_id}
-          and state in ('pending','ready') and (external_id is not null or ${active})
-          order by external_id is not null, created_at limit 100`;
+          and state in ('pending','ready') order by external_id is not null, created_at limit 100`;
         let failed = false;
         for (const job of jobs) {
           try {

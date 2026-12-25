@@ -319,7 +319,7 @@ export const CHANGE_TOOLS = {
       if (!rows.length) return { error: 'It is already set that way.' };
       const notes = [
         next.needs_approval && !brand.approval_required && 'Automatic posts already scheduled for this brand move to drafts.',
-        next.status === 'paused' && brand.status === 'active' && 'No new videos are made and no comments are answered. Posts already scheduled still go out.',
+        next.status === 'paused' && brand.status === 'active' && 'No new videos are made and no comments are answered. Posts already scheduled still go out, with a first comment where that is on.',
       ].filter(Boolean);
       offer({
         targets: [`brand:${brand.id}`],
