@@ -21,7 +21,8 @@ const SIGN_IN: Record<Platform, { provider: Provider; scopes: string[] }> = {
     'https://www.googleapis.com/auth/youtube.force-ssl', 'https://www.googleapis.com/auth/yt-analytics.readonly',
   ] },
   facebook: { provider: 'meta', scopes: [
-    'pages_show_list', 'business_management', 'pages_manage_posts', 'pages_manage_engagement', 'pages_read_engagement', 'read_insights',
+    'pages_show_list', 'business_management', 'pages_manage_posts', 'pages_manage_engagement', 'pages_read_engagement', 'pages_read_user_content',
+    'read_insights',
   ] },
   instagram: { provider: 'meta', scopes: [
     'instagram_basic', 'instagram_content_publish', 'instagram_manage_comments', 'instagram_manage_insights',
