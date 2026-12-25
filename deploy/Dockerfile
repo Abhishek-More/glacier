@@ -7,8 +7,10 @@ RUN corepack enable
 FROM node AS build
 COPY apps/dashboard/package.json apps/dashboard/
 COPY packages/accounts/package.json packages/accounts/
+COPY packages/publisher/package.json packages/publisher/
 RUN pnpm install --filter @glacier/dashboard... --frozen-lockfile
 COPY packages/accounts/*.ts packages/accounts/
+COPY packages/publisher/*.ts packages/publisher/
 COPY apps/dashboard apps/dashboard
 RUN cd apps/dashboard && NEXT_STANDALONE=1 NEXT_TELEMETRY_DISABLED=1 pnpm build
 

@@ -1,0 +1,112 @@
+import { randomUUID } from 'node:crypto';
+import { accessToken, SignInEnded, type Account, type Platform } from '@glacier/accounts';
+import type postgres from 'postgres';
+import { facebook, instagram } from './meta.ts';
+import { Refused, SignedOut, type Job, type Release, type Upload } from './platform.ts';
+import { youtube } from './youtube.ts';
+
+const PLATFORMS: Record<Platform, (job: Job) => Promise<Release>> = { youtube, facebook, instagram };
+// Retries after 2, 4, 8, 16 and 32 minutes, then a person decides.
+const ATTEMPTS = 6;
+// ponytail: five at once keeps a run inside its time; the rest go out on the next minute.
+const BATCH = 5;
+
+type Post = {
+  id: string; account_id: string; title: string; caption: string; visibility: Job['visibility']; media_url: string;
+  upload: Upload | null; upload_started_at: Date | null; attempts: number;
+};
+export type Summary = { published: number; waiting: number; failed: number };
+
+/** When a run next has something to do, or null. Runs before then can be skipped. */
+export async function nextDue(sql: postgres.Sql): Promise<Date | null> {
+  const [{ at }] = await sql<{ at: Date | null }[]>`
+    select min(greatest(case when state = 'queued' then publish_at else next_at end, claimed_until)) as at
+    from posts where state in ('queued', 'publishing')`;
+  return at;
+}
+
+/**
+ * Publishes what is due and carries on with posts a platform is still processing. Safe to call at any time and more than
+ * once: each post belongs to one run, and a crashed run's posts are picked up when its claim ends.
+ * `ms` is how long this run may take; claims outlast it.
+ */
+export async function publishDue(sql: postgres.Sql, ms: number): Promise<Summary> {
+  // After a long outage a burst of old posts would be worse than none, so a person picks new times.
+  const missed = await sql`
+    update posts set state = 'failed', updated_at = now(),
+      error = 'Glacier wasn’t running when this was due, so it didn’t go out. Publish it now or pick a new time.'
+    where state = 'queued' and publish_at < now() - interval '1 hour'`;
+  const claim = randomUUID();
+  const posts = await sql<Post[]>`
+    update posts set state = 'publishing', claim = ${claim}, claimed_until = now() + ${ms + 60_000} * interval '1 millisecond', updated_at = now()
+    where id in (
+      select id from posts
+      where case when state = 'queued' then publish_at else coalesce(next_at, publish_at) end <= now()
+        and state in ('queued', 'publishing') and (claimed_until is null or claimed_until < now())
+      -- Longest waiting first, so posts a platform keeps processing take turns with new ones.
+      order by case when state = 'queued' then publish_at else coalesce(next_at, publish_at) end limit ${BATCH} for update skip locked)
+    returning id, account_id, title, caption, visibility, media_url, upload, upload_started_at, attempts`;
+  const signal = AbortSignal.timeout(ms);
+  // One post losing the database must not cut the others short. Its claim ends and the next run asks the platform.
+  const results = await Promise.allSettled(posts.map(post => publish(sql, post, claim, signal)));
+  const summary: Summary = { published: 0, waiting: 0, failed: missed.count };
+  for (const result of results) {
+    if (result.status === 'rejected') console.error('Could not record a post:', result.reason);
+    summary[result.status === 'fulfilled' ? result.value : 'waiting']++;
+  }
+  return summary;
+}
+
+async function publish(sql: postgres.Sql, post: Post, claim: string, signal: AbortSignal): Promise<'published' | 'waiting' | 'failed'> {
+  // Every write checks the claim, so a run that lost its post can't change it.
+  const mine = () => sql`id = ${post.id} and claim = ${claim}`;
+  const release = () => sql`claim = null, claimed_until = null, updated_at = now()`;
+  const fail = async (error: string, cleared: boolean) => {
+    await sql`update posts set state = 'failed', error = ${error.slice(0, 500)}, next_at = null, ${release()}
+      ${cleared ? sql`, upload = null, upload_started_at = null` : sql``} where ${mine()}`;
+    return 'failed' as const;
+  };
+  // Asked to go live by an earlier run, so it may be live whatever goes wrong now.
+  const asked = !!post.upload?.asked;
+  let startedAt = post.upload_started_at;
+  const [account] = await sql<Account[]>`select * from accounts where id = ${post.account_id}`;
+  try {
+    if (account.disabled && !asked) return await fail('This channel is disabled. Turn it back on, then retry.', false);
+    if (account.reconnect) return await fail(`This channel is signed out. Reconnect it, then retry.${asked ? ' The post may already be live; retrying checks first.' : ''}`, false);
+    const done = await PLATFORMS[account.platform]({
+      account: account.external_id, token: await accessToken(sql, account), title: post.title, caption: post.caption,
+      visibility: post.visibility, mediaUrl: post.media_url, upload: post.upload, startedAt: post.upload_started_at, signal,
+      async save(upload) {
+        startedAt = new Date();
+        const { count } = await sql`update posts set upload = ${sql.json(upload)}, upload_started_at = ${startedAt}, updated_at = now() where ${mine()}`;
+        if (!count) throw new Error('Another run took over this post');
+      },
+    });
+    if (!done) {
+      // Meta finishes a reel within minutes. After a day it won't, and only a person can tell what happened.
+      if (startedAt && Date.now() - startedAt.getTime() > 86_400_000) {
+        return await fail('The platform never finished this video. Check the channel before retrying.', false);
+      }
+      await sql`update posts set next_at = now() + interval '30 seconds', ${release()} where ${mine()}`;
+      return 'waiting';
+    }
+    await sql`update posts set state = 'published', release_id = ${done.id}, release_url = ${done.url}, published_at = now(),
+      error = null, next_at = null, ${release()} where ${mine()}`;
+    return 'published';
+  } catch (error) {
+    if (error instanceof Refused && (error.failed || !asked)) return fail(error.message, true);
+    if (error instanceof SignedOut || error instanceof SignInEnded) {
+      // Only the sign-in this run used: someone may have reconnected meanwhile.
+      await sql`update accounts set reconnect = true, updated_at = now()
+        where id = ${account.id} and coalesce(refresh_token, access_token) = ${account.refresh_token ?? account.access_token}`;
+      return fail(`${error.message} Reconnect the channel, then retry.`, false);
+    }
+    // Anything else is unclear, so the handle stays: the next attempt asks the platform what happened before sending again.
+    const { name, message } = error as Error;
+    console.error('Publishing', post.id, 'failed:', name, message);
+    if (post.attempts + 1 >= ATTEMPTS) return fail(`${message}. Glacier tried ${ATTEMPTS} times. Retrying checks the platform first.`, false);
+    await sql`update posts set attempts = attempts + 1, error = ${message.slice(0, 500)},
+      next_at = now() + ${2 ** (post.attempts + 1)} * interval '1 minute', ${release()} where ${mine()}`;
+    return 'waiting';
+  }
+}

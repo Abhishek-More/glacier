@@ -1,0 +1,18 @@
+{
+  "name": "@glacier/publisher",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "exports": "./index.ts",
+  "dependencies": {
+    "@glacier/accounts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "postgres": "^4.3.0",
+    "typescript": "^7.1.2"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

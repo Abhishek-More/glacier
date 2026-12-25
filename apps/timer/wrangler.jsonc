@@ -1,0 +1,10 @@
+// Deploy from this folder: set GLACIER_URL to your dashboard, then `npx wrangler deploy` and `npx wrangler secret put CRON_SECRET`
+// with the same value as the dashboard's.
+{
+  "name": "glacier-timer",
+  "main": "index.js",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": false,
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": { "GLACIER_URL": "https://dashboard.glaciersocials.com" }
+}

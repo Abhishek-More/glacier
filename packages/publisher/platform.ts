@@ -1,0 +1,65 @@
+/** What a platform file needs to publish one post. */
+export type Job = {
+  /** The account's id on the platform. */
+  account: string;
+  token: string;
+  title: string;
+  caption: string;
+  visibility: 'public' | 'unlisted' | 'private';
+  mediaUrl: string;
+  /** The handle saved by an earlier run, or null when this post never started. */
+  upload: Upload | null;
+  startedAt: Date | null;
+  /** Stores the handle. Throws if another run owns the post now, so call it before the step it protects. */
+  save(upload: Upload): Promise<void>;
+  /** Ends when this run is almost out of time. */
+  signal: AbortSignal;
+};
+export type Upload = {
+  id: string; size?: number; uploaded?: true;
+  /** Saved just before asking the platform to go live. From then on the post may be live. */
+  asked?: true;
+  /** The platform said yes to going live. */
+  sent?: true;
+};
+/** Published, or null while the platform is still working on it. */
+export type Release = { id: string | null; url: string | null } | null;
+
+/**
+ * The platform refused, and trying the same thing again won't help. Once a post has been asked to go live, a refused request
+ * says nothing about whether it did; only `failed`, the platform's own verdict on this upload, does.
+ */
+export class Refused extends Error {
+  failed = false;
+}
+export const uploadFailed = (message: string) => Object.assign(new Refused(message), { failed: true });
+/** The sign-in no longer works. */
+export class SignedOut extends Error {}
+
+/** One API call: 20 seconds, never past the end of the run. */
+export const call = (url: string, init: RequestInit, signal: AbortSignal) =>
+  fetch(url, { redirect: 'error', ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) });
+
+export async function mediaSize(url: string, signal: AbortSignal): Promise<number> {
+  const response = await call(url, { method: 'HEAD' }, signal);
+  if (response.status === 404) throw new Refused('The video file is gone. Upload it again.');
+  const size = Number(response.headers.get('content-length'));
+  if (!response.ok || !size) throw new Error(`Could not read the video file (${response.status})`);
+  return size;
+}
+
+/**
+ * Sends the video from byte `from`, straight from storage to the platform without holding it in memory. Sending the bytes
+ * ourselves also works when the platform couldn't reach our storage, such as a private install.
+ */
+export async function sendMedia(job: Job, target: string, init: RequestInit & { headers: Record<string, string> }, size: number, from: number) {
+  const media = await fetch(job.mediaUrl, { headers: from ? { Range: `bytes=${from}-` } : {}, signal: job.signal });
+  if (media.status !== (from ? 206 : 200) || !media.body) {
+    await media.body?.cancel();
+    throw new Error(`Could not read the video file (${media.status})`);
+  }
+  return fetch(target, {
+    redirect: 'error', ...init, headers: { ...init.headers, 'Content-Length': String(size - from) },
+    body: media.body, duplex: 'half', signal: job.signal,
+  } as RequestInit);
+}

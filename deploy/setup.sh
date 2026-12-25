@@ -71,6 +71,8 @@ POSTIZ_WEBHOOK_SECRET='$(secret)'
 META_VERIFY_TOKEN='$(secret)'
 # Encrypts account sign-ins. Losing it means reconnecting every account.
 TOKEN_KEY='$(secret)'
+# Lets the timer, and nobody else, start the publisher.
+CRON_SECRET='$(secret)'
 EOF
   mv .env.new .env
 fi
@@ -80,6 +82,10 @@ if ! grep -q '^TOKEN_KEY=' .env; then
   key=$(secret) # On its own line so a failed openssl stops here instead of saving a blank key.
   # The leading newline keeps this off the last line if the file doesn't end with one.
   printf "\n# Encrypts account sign-ins. Losing it means reconnecting every account.\nTOKEN_KEY='%s'\n" "$key" >> .env
+fi
+if ! grep -q '^CRON_SECRET=' .env; then
+  key=$(secret)
+  printf "\n# Lets the timer, and nobody else, start the publisher.\nCRON_SECRET='%s'\n" "$key" >> .env
 fi
 
 docker compose up -d --build --remove-orphans

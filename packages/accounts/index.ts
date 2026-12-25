@@ -17,6 +17,9 @@ export type Account = Owner & {
   imported_at: Date | null;
 };
 
+/** Only connecting the account again helps. */
+export class SignInEnded extends Error {}
+
 type Field = 'access' | 'refresh';
 
 function key(): Buffer {
@@ -87,7 +90,7 @@ export async function saveAccount(sql: postgres.Sql, input: Owner & {
 export async function accessToken(sql: postgres.Sql, account: Account): Promise<string> {
   const { id, access_token, access_expires_at, refresh_token } = account;
   if (access_token && (!access_expires_at || access_expires_at.getTime() - Date.now() > 120_000)) return unseal(access_token, account, 'access');
-  if (account.platform !== 'youtube' || !refresh_token) throw new Error('Sign-in expired. Reconnect this account.');
+  if (account.platform !== 'youtube' || !refresh_token) throw new SignInEnded('This sign-in expired.');
 
   const client = googleClient();
   if (!client) throw new Error('Set YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET');
@@ -102,7 +105,7 @@ export async function accessToken(sql: postgres.Sql, account: Account): Promise<
   // Both updates match on the refresh token we used, so a reconnect that happened meanwhile wins.
   if (result?.error === 'invalid_grant') {
     await sql`update accounts set reconnect = true, updated_at = now() where id = ${id} and refresh_token = ${refresh_token}`;
-    throw new Error('Google ended this sign-in. Reconnect this account.');
+    throw new SignInEnded('Google ended this sign-in.');
   }
   if (!response.ok || !result?.access_token || !result.expires_in) throw new Error(`YouTube sign-in renewal failed: HTTP ${response.status}`);
   await sql`

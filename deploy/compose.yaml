@@ -26,6 +26,7 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       AUTH_SECRET: ${AUTH_SECRET}
       TOKEN_KEY: ${TOKEN_KEY}
+      CRON_SECRET: ${CRON_SECRET}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
@@ -37,6 +38,17 @@ services:
       interval: 5s
       timeout: 5s
       start_period: 30s
+
+  # Starts the publisher every minute. Without it, scheduled posts don't go out.
+  timer:
+    <<: *service
+    command: >-
+      sh -c 'while :; do wget -q -T 290 -O /dev/null --header "Authorization: Bearer $$CRON_SECRET" http://dashboard:3000/cron/publish
+      || echo "Publisher did not answer"; sleep 60; done'
+    depends_on:
+      dashboard: { condition: service_healthy }
+    environment:
+      CRON_SECRET: ${CRON_SECRET}
 
   # Writes, renders and schedules videos.
   worker:
