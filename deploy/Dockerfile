@@ -6,7 +6,9 @@ RUN corepack enable
 
 FROM node AS build
 COPY apps/dashboard/package.json apps/dashboard/
-RUN pnpm install --filter @glacier/dashboard --frozen-lockfile
+COPY packages/accounts/package.json packages/accounts/
+RUN pnpm install --filter @glacier/dashboard... --frozen-lockfile
+COPY packages/accounts/*.ts packages/accounts/
 COPY apps/dashboard apps/dashboard
 RUN cd apps/dashboard && NEXT_STANDALONE=1 NEXT_TELEMETRY_DISABLED=1 pnpm build
 
@@ -22,7 +24,9 @@ CMD ["node", "apps/dashboard/server.js"]
 FROM node AS services
 RUN apk add --no-cache postgresql17-client
 COPY apps/distributor/package.json apps/distributor/
-RUN pnpm install --filter @glacier/distributor --prod --frozen-lockfile
+COPY packages/accounts/package.json packages/accounts/
+RUN pnpm install --filter @glacier/distributor... --prod --frozen-lockfile
+COPY packages/accounts/*.ts packages/accounts/
 COPY apps/distributor apps/distributor
 # migrate.ts reads ../db and only needs the postgres package installed above.
 COPY apps/generator/src/migrate.ts apps/distributor/src/

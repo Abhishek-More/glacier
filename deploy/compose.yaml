@@ -25,8 +25,11 @@ services:
       POSTIZ_PUBLIC_URL: ${POSTIZ_PUBLIC_URL}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       AUTH_SECRET: ${AUTH_SECRET}
+      TOKEN_KEY: ${TOKEN_KEY}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       CHAT_MONTHLY_USD: ${CHAT_MONTHLY_USD:-20}
     healthcheck:
@@ -53,14 +56,16 @@ services:
       - renders:/glacier/apps/generator/out
       - logins:/home/node
 
-  # First comments, replies and email alerts. Without an OpenAI key it skips comments.
+  # First comments, replies and email alerts, plus copying accounts from Postiz every 15 minutes.
+  # Without an OpenAI key only the comments and replies are off.
   comments:
     <<: *service
-    command: sh -c '[ -n "$$OPENAI_API_KEY" ] || unset POSTIZ_READER_URL; exec node comments/server.mjs'
+    command: node comments/server.mjs
     environment:
       <<: *glacier
       PORT: 3000
       POSTIZ_READER_URL: postgres://glacier_comments:${READER_PASSWORD}@postgres:5432/postiz
+      TOKEN_KEY: ${TOKEN_KEY}
       POSTIZ_WEBHOOK_SECRET: ${POSTIZ_WEBHOOK_SECRET}
       META_VERIFY_TOKEN: ${META_VERIFY_TOKEN}
       FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
@@ -77,11 +82,12 @@ services:
     environment:
       <<: *glacier
       POSTIZ_READER_URL: postgres://glacier_youtube:${READER_PASSWORD}@postgres:5432/postiz
+      TOKEN_KEY: ${TOKEN_KEY}
       YOUTUBE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       YOUTUBE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
 
-  # Migrations, the Postiz account and API key. Exits when done.
+  # Migrations, the Postiz account and API key, and a first copy of its accounts. Exits when done.
   bootstrap:
     <<: *service
     restart: 'no'
@@ -94,6 +100,7 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       POSTIZ_ADMIN_PASSWORD: ${POSTIZ_ADMIN_PASSWORD}
       READER_PASSWORD: ${READER_PASSWORD}
+      TOKEN_KEY: ${TOKEN_KEY}
 
   # Account connections, the calendar and publishing.
   postiz:

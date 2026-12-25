@@ -1,3 +1,4 @@
+import { accessToken } from '@glacier/accounts';
 import { count, saveVideos, videoUpdates } from './video-counters.mjs';
 
 const day = 86_400_000;
@@ -24,18 +25,19 @@ function daily(account, data) {
 }
 
 async function syncPage(db, account, posts, now) {
-  if (!account.token || !/^\d+$/.test(account.page_id)) throw new Error('Check Facebook Page connection');
+  if (!/^\d+$/.test(account.external_id)) throw new Error('Invalid Facebook Page');
+  const token = await accessToken(db, account);
   const today = Date.parse(pacific.format(now));
   const until = new Date(today + day).toISOString().slice(0, 10);
   const since = new Date(today - 60 * day).toISOString().slice(0, 10);
-  const insights = `${account.page_id}/insights?period=day&metric=${Object.keys(metrics).join(',')}&since=${since}&until=${until}`;
+  const insights = `${account.external_id}/insights?period=day&metric=${Object.keys(metrics).join(',')}&since=${since}&until=${until}`;
   // Meta limits batch requests to 50 operations. Keep each Page's token and video IDs together.
   const paths = [insights, ...posts.map(p => `${p.video_id}?fields=${fields}`)];
   let failed = 0;
   for (let start = 0; start < paths.length; start += 50) {
     const batch = paths.slice(start, start + 50).map(relative_url => ({ method: 'GET', relative_url }));
     const response = await fetch('https://graph.facebook.com/v27.0/', {
-      method: 'POST', headers: { Authorization: `Bearer ${account.token}` },
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
       body: new URLSearchParams({ batch: JSON.stringify(batch) }), redirect: 'error', signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) throw new Error(`Facebook HTTP ${response.status}`);
@@ -61,7 +63,7 @@ async function syncPage(db, account, posts, now) {
         continue;
       }
       const post = posts[start + i - 1];
-      if (item.id !== post.video_id || item.from?.id !== account.page_id) {
+      if (item.id !== post.video_id || item.from?.id !== account.external_id) {
         failed++;
         continue;
       }
@@ -77,7 +79,8 @@ async function syncPage(db, account, posts, now) {
 }
 
 export async function syncFacebook(source, db, now) {
-  const accounts = await source`select id, page_id, token from glacier_youtube.facebook_pages`;
+  const accounts = await db`select * from accounts where platform = 'facebook' and not disabled and not reconnect`;
+  // Postiz still publishes, so the list of posts comes from its database.
   const posts = await source`select post_id, integration_id, video_id, published_at from glacier_youtube.facebook_published`;
   const updates = await videoUpdates(db, 'facebook_videos', posts, now);
   await db`delete from facebook_daily where not (integration_id = any(${accounts.map(a => a.id)}::text[]))

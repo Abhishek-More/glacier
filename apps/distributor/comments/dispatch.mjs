@@ -138,7 +138,7 @@ export async function dispatch(sql, channel, api, job, recent) {
         return finish(sql, job, 'review', 'Viewer edited or removed the comment.');
       }
     }
-    if (!await api.stillConnected()) throw new Error('Postiz authorization changed before send');
+    if (!await api.stillConnected()) throw new Error('Account sign-in changed before send');
   }
   const [claimed] = await sql`update comments set intent = ${choice.intent}, response = ${choice.text},
       state = ${channel.mode === 'shadow' ? 'shadow' : 'sending'}, updated_at = now(), error = null

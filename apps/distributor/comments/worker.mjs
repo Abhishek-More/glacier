@@ -1,5 +1,5 @@
-import { renewYouTube } from '../google.mjs';
-import { integrations, publishedPosts } from '../postiz.mjs';
+import { accessToken } from '@glacier/accounts';
+import { publishedPosts } from '../postiz.mjs';
 import { provider } from './providers.mjs';
 import { draftBank, suggestReply } from './ai.mjs';
 import { dispatch } from './dispatch.mjs';
@@ -122,32 +122,32 @@ async function suggest(sql, declined) {
   }
 }
 
-const connectionError = 'Check the Postiz connection, comment permissions and account mapping.';
+const connectionError = 'Check the account connection, comment permissions and account mapping.';
+// The second is the old wording, still saved on some channels.
+const connectionErrors = [connectionError, 'Check the Postiz connection, comment permissions and account mapping.'];
 
-// Never reuse an authorization across runs or substitute another account after a reconnect.
-async function grant(reader, channel) {
-  const [row] = await reader`select account_id as "accountId", token, renewal from glacier_comments.connections
-    where id = ${channel.postiz_integration_id} and platform = ${channel.platform}`;
-  if (!row || (channel.account_id && channel.account_id !== row.accountId)) return null;
-  return row.token || row.renewal ? row : null;
+// Read the account again for every run, and never substitute another one after a reconnect.
+async function linked(sql, channel) {
+  const [account] = await sql`select * from accounts
+    where id = ${channel.postiz_integration_id} and platform = ${channel.platform} and not disabled and not reconnect
+      and (${channel.account_id}::text is null or external_id = ${channel.account_id})`;
+  return account;
 }
 
-// YouTube access lasts an hour and Postiz only renews it to post, so exchange our own in between.
-async function connection(reader, channel) {
-  const row = await grant(reader, channel);
-  return row && { ...row, token: row.token || await renewYouTube(row.renewal) };
-}
+// YouTube access lasts an hour, so accessToken renews and stores it when needed. Page tokens don't expire.
+const connect = async (sql, account) =>
+  provider(account.platform, { accountId: account.external_id, token: await accessToken(sql, account) });
 
-async function registered(sql, reader) {
-  const live = await integrations();
+// The sealed sign-in that only changes when someone reconnects, unlike YouTube's hourly access token.
+const lasting = account => account.platform === 'youtube' ? account.refresh_token : account.access_token;
+
+async function registered(sql) {
   const channels = await sql`select c.id, c.platform, c.postiz_integration_id, s.account_id, s.error
     from channels c left join comment_settings s on s.channel_id = c.id`;
   const connected = [];
   for (const c of channels) {
-    const key = c.postiz_integration_id;
-    const link = live.find(i => i.id === key && !i.disabled && !i.reconnectSuggested && i.identifier === c.platform);
-    const found = link && await grant(reader, c);
-    if (!found) {
+    const account = await linked(sql, c);
+    if (!account) {
       if (c.account_id && c.error !== connectionError) {
         await sql`update comment_settings set error = ${connectionError} where channel_id = ${c.id}`;
       }
@@ -155,15 +155,15 @@ async function registered(sql, reader) {
     }
     if (!c.account_id) {
       try {
-        await provider(c.platform, await connection(reader, c));
+        await connect(sql, account);
       } catch (error) {
-        console.error('Could not verify native account for integration', key, error.status, error.code);
+        console.error('Could not verify native account for integration', account.id, error.status, error.code);
         continue;
       }
-      await sql`insert into comment_settings (channel_id, account_id) values (${c.id}, ${found.accountId}) on conflict do nothing`;
+      await sql`insert into comment_settings (channel_id, account_id) values (${c.id}, ${account.external_id}) on conflict do nothing`;
     }
-    if (c.error === connectionError) {
-      await sql`update comment_settings set error = null where channel_id = ${c.id} and error = ${connectionError}`;
+    if (connectionErrors.includes(c.error)) {
+      await sql`update comment_settings set error = null where channel_id = ${c.id} and error = ${c.error}`;
     }
     connected.push(c.id);
   }
@@ -172,7 +172,7 @@ async function registered(sql, reader) {
 
 // One Railway replica. Cold start and the 15-minute sweep reconcile missed publish
 // notifications; ordinary Meta callbacks reuse that snapshot, not a Postiz call per comment.
-export function worker(sql, reader) {
+export function worker(sql) {
   let connected = [], releases = new Map();
   const checked = new Set();
   const fullPasses = new Map(); // ponytail: in memory, so a restart rereads 30 days of comments once.
@@ -181,7 +181,7 @@ export function worker(sql, reader) {
     const sweep = reason === 'sweep';
     if (sweep) {
       connected = [];
-      connected = await registered(sql, reader);
+      connected = await registered(sql);
       await sql`update comments set state = 'unknown', error = 'Interrupted send. Check the platform.', updated_at = now()
         where state = 'sending' and updated_at < now() - interval '10 minutes'`;
       await sql`delete from comments where created_at < now() - interval '30 days'`;
@@ -210,16 +210,16 @@ export function worker(sql, reader) {
         !checked.has(p.id) && Date.parse(p.publishDate) > +channel.first_since);
       if (!firstDue && !channel.queued && !channel.poll_due) continue;
       try {
-        const config = await connection(reader, channel);
-        if (!config) {
+        const account = await linked(sql, channel);
+        if (!account) {
           await sql`update comment_settings set error = ${connectionError} where channel_id = ${channel.channel_id}`;
           continue;
         }
-        const api = await provider(channel.platform, config);
-        // A slow batch can outlive a disconnect or a Postiz token rotation. A token we exchanged stays valid through both renewals.
+        const api = await connect(sql, account);
+        // A slow batch can outlive a disconnect or a new sign-in. A routine YouTube renewal is neither.
         api.stillConnected = async () => {
-          const current = await grant(reader, channel);
-          return !!current && (!!config.renewal || current.token === config.token);
+          const current = await linked(sql, channel);
+          return !!current && lasting(current) === lasting(account);
         };
         const now = new Date();
         const recent = new Map();

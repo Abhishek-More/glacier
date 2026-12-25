@@ -12,6 +12,17 @@ import { Connect, FinishConnection, Forget, Manage } from './manage';
 
 type Saved = { id: string; name: string; platform: string };
 
+/** How a sign-in through /channels/connect ended. */
+const CONNECTION = new Map<unknown, string>([
+  ['saved', 'Account saved in Glacier. Posts still go out through Postiz for now.'],
+  ['cancelled', 'Sign-in was cancelled.'],
+  ['expired', 'That sign-in expired. Try again.'],
+  ['permissions', 'Glacier needs every permission it asks for. Try again and leave them all on.'],
+  ['none', 'No channel or Page came back from that sign-in.'],
+  ['setup', 'Add the platform’s app keys and TOKEN_KEY to the dashboard first.'],
+  ['failed', 'The platform couldn’t complete the sign-in. Try again.'],
+]);
+
 export default function Page({ searchParams }: PageProps<'/channels'>) {
   return <Shell section="/channels"><Channels searchParams={searchParams} /></Shell>;
 }
@@ -26,10 +37,13 @@ async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchPa
   const [access, query] = await Promise.all([studioAccess(), searchParams]);
   const open = access === 'open';
   if (open && query.connected === '1') return <FinishConnection />;
+  const saved = query.connection === 'saved';
+  const note = open && CONNECTION.get(query.connection);
   return <>
     {open && <div className="flex justify-end"><Connect /></div>}
     <Access />
     <Refresh active={false} />
+    {note && <p role={saved ? 'status' : 'alert'} className={saved ? 'text-muted-foreground' : 'text-destructive'}>{note}</p>}
     <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 lg:mt-1">
       <Accounts open={open} />
     </div>

@@ -7,7 +7,8 @@ select 'create role glacier_comments login connection limit 4'
 create schema if not exists glacier_comments;
 revoke all on schema glacier_comments from public;
 
--- Expose only explicitly included connections, never a user login or unrelated workspace.
+-- Both views expose only explicitly included connections, never a user login or unrelated workspace.
+-- `connections` serves comments services deployed before Glacier kept its own accounts.
 -- Postiz v2.30.0 renews YouTube grants on demand. Permit an ephemeral exchange only
 -- when the current access token is about to expire.
 create or replace view glacier_comments.connections with (security_barrier = true) as
@@ -24,4 +25,21 @@ create or replace view glacier_comments.connections with (security_barrier = tru
 revoke all on glacier_comments.connections from public;
 grant usage on schema glacier_comments to glacier_comments;
 grant select on glacier_comments.connections to glacier_comments;
+
+-- Hands over the lasting sign-ins on purpose, so Glacier can take over from Postiz: import-accounts.mjs
+-- copies them into Glacier, encrypted. Disabled and signed-out accounts are included so their state carries
+-- over too. This view goes away with Postiz.
+create or replace view glacier_comments.accounts with (security_barrier = true) as
+  select id, "providerIdentifier" as platform, "internalId" as external_id, name,
+    coalesce(profile, '') as username, coalesce(picture, '') as picture,
+    case when s.value not like 'enc:%' then nullif(s.value, '') end as secret,
+    disabled, "refreshNeeded" as reconnect
+  from public."Integration"
+    cross join lateral (select case when "providerIdentifier" = 'youtube' then "refreshToken" else token end as value) s
+  where "organizationId" = :'org' and (:'integrations' = '*' or id = any(string_to_array(:'integrations', ',')))
+    and "providerIdentifier" in ('facebook','instagram','youtube')
+    and "deletedAt" is null and not "inBetweenSteps"
+    and "internalId" <> '';
+revoke all on glacier_comments.accounts from public;
+grant select on glacier_comments.accounts to glacier_comments;
 commit;

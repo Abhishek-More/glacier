@@ -19,6 +19,8 @@
 !/apps/distributor/package.json
 !/packages
 /packages/*
+!/packages/accounts
+/packages/accounts/node_modules
 !/packages/voiceover
 /packages/voiceover/*
 !/packages/voiceover/package.json

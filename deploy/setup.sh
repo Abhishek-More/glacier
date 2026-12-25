@@ -69,8 +69,17 @@ AUTH_SECRET='$(secret)'
 POSTIZ_API_KEY='$(secret)'
 POSTIZ_WEBHOOK_SECRET='$(secret)'
 META_VERIFY_TOKEN='$(secret)'
+# Encrypts account sign-ins. Losing it means reconnecting every account.
+TOKEN_KEY='$(secret)'
 EOF
   mv .env.new .env
+fi
+
+# Installs from before accounts were stored in Glacier have no TOKEN_KEY. An existing one is never touched.
+if ! grep -q '^TOKEN_KEY=' .env; then
+  key=$(secret) # On its own line so a failed openssl stops here instead of saving a blank key.
+  # The leading newline keeps this off the last line if the file doesn't end with one.
+  printf "\n# Encrypts account sign-ins. Losing it means reconnecting every account.\nTOKEN_KEY='%s'\n" "$key" >> .env
 fi
 
 docker compose up -d --build --remove-orphans

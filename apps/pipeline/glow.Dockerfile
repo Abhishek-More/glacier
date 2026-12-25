@@ -19,6 +19,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/pipeline/package.json apps/pipeline/
 COPY apps/generator/package.json apps/generator/
 COPY apps/distributor/package.json apps/distributor/
+# Only so the lockfile install finds it; the worker never imports it.
+COPY packages/accounts/package.json packages/accounts/
 COPY packages/claude/package.json packages/claude/
 COPY packages/quality-checks/package.json packages/quality-checks/
 COPY packages/scriptwriter/package.json packages/scriptwriter/

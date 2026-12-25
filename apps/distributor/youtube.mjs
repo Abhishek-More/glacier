@@ -1,13 +1,13 @@
 import postgres from 'postgres';
-import { renewYouTube } from './google.mjs';
+import { accessToken } from '@glacier/accounts';
 import { counters, saveVideos, videoUpdates } from './video-counters.mjs';
 import { syncFacebook } from './facebook.mjs';
 
 const metrics = 'views,estimatedMinutesWatched,averageViewDuration,likes,comments,shares,subscribersGained,subscribersLost';
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
 
-async function report({ channel_id, token }, startDate, endDate, dimensions, metrics) {
-  const query = new URLSearchParams({ ids: `channel==${channel_id}`, startDate, endDate,
+async function report({ external_id, token }, startDate, endDate, dimensions, metrics) {
+  const query = new URLSearchParams({ ids: `channel==${external_id}`, startDate, endDate,
     dimensions, metrics, sort: dimensions });
   const columns = `${dimensions},${metrics}`;
   const rows = [];
@@ -36,8 +36,8 @@ async function report({ channel_id, token }, startDate, endDate, dimensions, met
 }
 
 async function access(account) {
-  if (!/^UC[\w-]{22}$/.test(account.channel_id)) throw new Error('Invalid YouTube channel');
-  return account.token || renewYouTube(account.renewal);
+  if (!/^UC[\w-]{22}$/.test(account.external_id)) throw new Error('Invalid YouTube channel');
+  return accessToken(db, account);
 }
 
 async function history(account) {
@@ -58,14 +58,22 @@ const { POSTIZ_READER_URL, DATABASE_URL } = process.env;
 if (!POSTIZ_READER_URL || !DATABASE_URL) throw new Error('Set POSTIZ_READER_URL and DATABASE_URL');
 const source = postgres(POSTIZ_READER_URL, { max: 1, connect_timeout: 10 });
 const db = postgres(DATABASE_URL, { max: 1, connect_timeout: 10 });
-try {
+
+async function sync() {
+  // The cleanups below drop history for unknown accounts, so an empty table would wipe all of it.
+  const [imported] = await db`select 1 from accounts limit 1`;
+  if (!imported) {
+    console.log('No accounts imported yet');
+    return;
+  }
   const now = Date.now();
   // Keep the daily report at 17:15 UTC, catching up on the next tick if needed.
   const cutoff = new Date(now);
   cutoff.setUTCHours(17, 15, 0, 0);
   if (+cutoff > now) cutoff.setUTCDate(cutoff.getUTCDate() - 1);
   const [accounts, posts, synced] = await Promise.all([
-    source`select id, channel_id, token, renewal from glacier_youtube.connections`,
+    db`select * from accounts where platform = 'youtube' and not disabled and not reconnect`,
+    // Postiz still publishes, so the list of posts comes from its database.
     source`select post_id, integration_id, video_id, published_at from glacier_youtube.published`,
     db`select distinct integration_id from youtube_daily where synced_at >= ${cutoff}`,
   ]);
@@ -85,7 +93,7 @@ try {
     }
     if (batch) {
       try {
-        const videos = await counters(batch, account.channel_id, account.token);
+        const videos = await counters(batch, account.external_id, account.token);
         await saveVideos(db, 'youtube_videos', videos);
         console.log(`${account.id}: checked ${videos.length} YouTube videos`);
       } catch (error) {
@@ -108,6 +116,10 @@ try {
     }
   }
   await syncFacebook(source, db, now);
+}
+
+try {
+  await sync();
 } finally {
   await Promise.all([source.end(), db.end()]);
 }

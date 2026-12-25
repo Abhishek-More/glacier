@@ -36,4 +36,8 @@ postiz -v password="$READER_PASSWORD" <<'SQL'
 alter role glacier_comments password :'password';
 alter role glacier_youtube password :'password';
 SQL
+
+# Copied before the hourly analytics sync starts, so an upgraded install has accounts for its first run.
+# A new install has none yet, which is fine: the comments service copies again every 15 minutes.
+POSTIZ_READER_URL="$POSTIZ_DATABASE_URL" node import-accounts.mjs
 echo 'Glacier is ready'

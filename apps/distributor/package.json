@@ -11,9 +11,10 @@
     "comments": "node comments/server.mjs",
     "costs": "node --env-file-if-exists=../../.env costs/sync.mjs",
     "draft": "node --env-file=.env cli.mjs draft",
-    "lint": "node --check cli.mjs && node --check postiz.mjs && for f in comments/*.mjs costs/*.mjs; do node --check \"$f\" || exit 1; done"
+    "lint": "for f in *.mjs comments/*.mjs costs/*.mjs; do node --check \"$f\" || exit 1; done"
   },
   "dependencies": {
+    "@glacier/accounts": "workspace:*",
     "postgres": "^4.3.0"
   }
 }

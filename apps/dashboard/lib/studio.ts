@@ -22,7 +22,7 @@ const OAUTH = 'glacier-oauth';
 const PROFILE = 'glacier-profile';
 const MAX_AGE = 12 * 3600;
 // Secure follows the origin, so Vercel (https) and local production QA on http://127.0.0.1 both work.
-const cookie = (origin: string) => ({ httpOnly: true, secure: origin.startsWith('https:'), sameSite: 'lax', path: '/' } as const);
+export const cookie = (origin: string) => ({ httpOnly: true, secure: origin.startsWith('https:'), sameSite: 'lax', path: '/' } as const);
 
 /** Whether pages show their controls, demo included. Not an auth check: requireWrite() decides who may change anything. */
 export const studioAccess = async (): Promise<'open' | 'disabled'> => process.env.DATABASE_URL ? 'open' : 'disabled';
