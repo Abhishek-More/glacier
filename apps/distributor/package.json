@@ -3,9 +3,6 @@
   "private": true,
   "type": "module",
   "engines": { "node": "24.x" },
-  "exports": {
-    ".": { "types": "./index.d.mts", "default": "./posts.mjs" }
-  },
   "scripts": {
     "channels": "node --env-file-if-exists=../../.env --env-file-if-exists=.env cli.mjs channels",
     "comments": "node comments/server.mjs",

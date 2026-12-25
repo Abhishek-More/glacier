@@ -5,7 +5,7 @@ import { currentChannels } from './posts';
 
 type Tx = postgres.TransactionSql;
 
-/** The brand with this name, made if there is none. Its slug is only for the pipeline, which works from the operator's own brands. */
+/** The brand with this name, made if there is none. */
 async function named(tx: Tx, name: string) {
   const [known] = await tx<{ id: string }[]>`select id from niches where lower(coalesce(nullif(brand_name, ''), name)) = ${name.toLowerCase()} order by created_at limit 1`;
   if (known) return known.id;

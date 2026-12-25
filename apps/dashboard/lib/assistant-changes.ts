@@ -12,7 +12,6 @@ import { captionLimit, postCopy, tagList } from './hashtags';
 import { LEAD_MS, postProblem, type Operation } from './post-rules';
 import { channels, posts, type Post } from './posts';
 import { instant, openSlots } from './slots';
-import { studioData } from './studio';
 
 type AlertKey = (typeof ALERTS)[number]['key'];
 /** What a card, or a change offered over /mcp, does when it's confirmed. Stored in chat_changes, run by app/chat-actions.ts through each page's own action. */
@@ -20,7 +19,6 @@ export type Action =
   | { type: 'posts'; operation: Operation; posts: { id: string; date: string; at?: string; platform: string; title: string; said: string; done?: boolean }[] }
   | { type: 'comment'; id: string; move: 'reply' | 'ignore'; text?: string; version?: string }
   | { type: 'publish'; input: PublishInput; title: string }
-  | { type: 'script'; operation: 'write' | 'rewrite' | 'render' | 'retry'; id: string; brief: string; title: string }
   | { type: 'pause'; what: 'posting' | 'comments'; paused: boolean }
   | { type: 'brand'; name: string; fields: Record<string, string> }
   | { type: 'alerts'; rules: Partial<Record<AlertKey, boolean>> };
@@ -71,18 +69,18 @@ const commentRow = (id: string) => read(async tx => (await tx<{ state: string; r
   join niches n on n.id = ch.niche_id cross join publication_control p where c.id = ${id}`)[0]);
 
 type Render = {
-  title: string; caption: string; brandId: string; preview: string | null; ready: boolean; postedTo: string[];
+  title: string; caption: string; brandId: string; preview: string; postedTo: string[];
 };
 const renderFor = (id: string) => read(async tx => (await tx<Render[]>`
   select coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, coalesce(v.script->>'caption', v.narration->>'caption', '') as caption,
-    t.niche_id as "brandId", v.preview_url as preview, v.preview_url is not null as ready,
+    t.niche_id as "brandId", v.preview_url as preview,
     coalesce(d."postedTo", '{}') as "postedTo"
   from ${publishableRenders(tx)} and v.id = ${id}`)[0]);
 
 /** An uploaded file in the shape of a render. It belongs to no brand, and only its own posts count against it. */
 async function uploadFor({ url }: Upload, brandId: string): Promise<Render> {
   const sent = await read(async tx => tx<{ id: string }[]>`select account_id as id from posts where media_url = ${url}`);
-  return { title: '', caption: '', brandId, preview: url, ready: true, postedTo: sent.map(d => d.id) };
+  return { title: '', caption: '', brandId, preview: url, postedTo: sent.map(d => d.id) };
 }
 
 /** The next free posting time for a brand, as the composer suggests it. */
@@ -90,7 +88,7 @@ async function nextSlot(brand: Brand, accounts: string[], offered: Set<string>) 
   const data = await posts(today());
   const ids = new Set(accounts);
   const slot = openSlots({
-    times: brand.times, automated: brand.status === 'active' && brand.channels.some(c => c.automated), now: Date.now(),
+    times: brand.times, now: Date.now(),
     taken: data.filter(p => ids.has(p.integration.id)).map(p => Date.parse(p.publishDate)),
   }).find(at => !offered.has(`${brand.id} ${at}`));
   if (!slot) return null;
@@ -208,7 +206,6 @@ export const CHANGE_TOOLS = {
       const [render, setup, live] = await Promise.all([upload ? uploadFor(upload, owner!.id) : renderFor(id), automation(), channels()]);
       const brand = setup.brands.find(b => b.id === render?.brandId);
       if (!render || !brand) return { error: "This video can't be posted by hand. It isn't finished, automation is handling it, or it was already posted." };
-      if (!render.ready) return { error: `This video has to be uploaded before it can be posted. The operator can do that in [the composer](/publishing/new?video=${id}).` };
       const accounts = brands.find(b => b.id === brand.id)?.accounts.map(a => a.id) ?? [];
       const targets = live.filter(c => accounts.includes(c.id) && ['youtube', 'facebook', 'instagram'].includes(platform(c.identifier).key)
         && !c.disabled && !c.reconnect && !render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier)).slice(0, MAX_CHANNELS);
@@ -242,34 +239,6 @@ export const CHANGE_TOOLS = {
         },
       });
       return { ...OFFERED, time: when === 'now' ? 'now' : `${date.format(at)}, ${clock.format(at)}`, accounts: targets.map(c => `${c.name} on ${platform(c.identifier).name}`), title: name };
-    },
-  }),
-  make_video: tool({
-    doing: 'Checking the topic', did: 'Checked the topic',
-    about: 'Offers one step of making a video, using an id from list_topics: write_script for a topic, then generate_video once the script is ready. rewrite_script and retry_video repeat a step that failed.',
-    input: z.object({ step: z.enum(['write_script', 'rewrite_script', 'generate_video', 'retry_video']), id: z.string(), brief: text('Directions for write_script, up to 500 characters.') }),
-    async run({ step: wanted, id, brief }, { offer }) {
-      const { tips, drafts, online } = await studioData();
-      const worker = online ? undefined : "The Mac that makes videos is offline, so this waits until it's back.";
-      if (wanted === 'write_script') {
-        const topic = tips.find(t => t.id === id);
-        if (!topic) return { error: 'Unknown topic. Use list_topics first.' };
-        if (brief && brief.length > 500) return { error: 'Keep the brief to 500 characters.' };
-        offer({ targets: [`topic:${id}`], action: { type: 'script', operation: 'write', id, brief: brief ?? '', title: topic.mistake },
-          view: { items: [{ title: topic.mistake, detail: topic.niche }], text: brief || undefined, confirm: 'Write script', dismiss: 'Not now', note: worker } });
-        return OFFERED;
-      }
-      const draft = drafts.find(d => d.id === id);
-      if (!draft?.eligible) return { error: 'Unknown script, or its topic is no longer available. Use list_topics first.' };
-      const ok = { rewrite_script: draft.error && !draft.narration && !draft.video_id, generate_video: draft.narration && !draft.video_id, retry_video: draft.video_status === 'failed' }[wanted];
-      if (!ok) return { error: "This script isn't at that step. Check its status with list_topics." };
-      offer({
-        targets: [`script:${id}`],
-        action: { type: 'script', operation: ({ rewrite_script: 'rewrite', generate_video: 'render', retry_video: 'retry' } as const)[wanted], id, brief: '', title: draft.narration?.title ?? draft.mistake },
-        view: { items: [{ title: draft.narration?.title ?? draft.mistake, detail: draft.niche }], text: draft.narration?.beats.map(b => b.narration).join('\n'),
-          confirm: { rewrite_script: 'Write it again', generate_video: 'Generate video', retry_video: 'Try again' }[wanted], dismiss: 'Not now', note: worker },
-      });
-      return OFFERED;
     },
   }),
   pause: tool({
@@ -319,7 +288,7 @@ export const CHANGE_TOOLS = {
       if (!rows.length) return { error: 'It is already set that way.' };
       const notes = [
         next.needs_approval && !brand.approval_required && 'Automatic posts already scheduled for this brand move to drafts.',
-        next.status === 'paused' && brand.status === 'active' && 'No new videos are made and no comments are answered. Posts already scheduled still go out, with a first comment where that is on.',
+        next.status === 'paused' && brand.status === 'active' && 'No comments are answered. Posts already scheduled still go out, with a first comment where that is on.',
       ].filter(Boolean);
       offer({
         targets: [`brand:${brand.id}`],

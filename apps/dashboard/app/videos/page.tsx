@@ -1,9 +1,8 @@
-import { Eye, Heart, MessageCircle, Plus, Search } from 'lucide-react';
+import { Eye, Heart, MessageCircle, Search } from 'lucide-react';
 import Link from 'next/link';
 import { Empty, VideoStatus } from '../../components/bits';
 import { Jump, Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
-import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { library, studioPage, UUID, type Video } from '../../lib/data';
@@ -12,9 +11,7 @@ import { videoCounters } from '../../lib/native-analytics';
 import { recentReleases } from '../../lib/posts';
 
 export default function Page({ searchParams }: PageProps<'/videos'>) {
-  return <Shell title="Video library" section="/videos" header={
-    <Button nativeButton={false} render={<Link href="/videos/new" />}><Plus aria-hidden />New video</Button>
-  }><Library searchParams={searchParams} /></Shell>;
+  return <Shell title="Video library" section="/videos"><Library searchParams={searchParams} /></Shell>;
 }
 
 const LIMIT = 120;
@@ -24,7 +21,7 @@ const STATS = [
   ['comments', MessageCircle],
 ] as const;
 type Totals = Record<typeof STATS[number][0], number | null>;
-const STATUSES = { generating: 'Generating', rendered: 'Rendered', drafted: 'Drafted', scheduled: 'Scheduled', published: 'Published', failed: 'Failed' } as const;
+const STATUSES = { rendered: 'Rendered', drafted: 'Drafted', scheduled: 'Scheduled', published: 'Published' } as const;
 const DAYS = { 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days' } as const;
 type Query = { q?: string; status?: string; brand?: string; days?: string; sort?: string };
 
@@ -102,7 +99,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
   const scope = [query.q && `match “${query.q}”`, brand && `in ${brand}`, query.days && `from the ${DAYS[Number(query.days) as keyof typeof DAYS].toLowerCase()}`]
     .filter(Boolean).join(' ');
   return <>
-    <Refresh active={list.some(v => v.status === 'generating')} />
+    <Refresh />
     <Tabs value={query.status ?? 'all'}>
       <TabsList variant="line" aria-label="Video status"
         className="w-full justify-start gap-5 overflow-x-auto border-b px-0 [scrollbar-width:none] group-data-horizontal/tabs:h-11 *:flex-none *:px-0 *:after:bg-primary *:data-active:text-primary">
@@ -150,7 +147,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
               {v.preview_url
                 ? <video src={`${v.preview_url}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
                 : <span className="flex size-full items-center justify-center p-4 text-center text-[13px] text-white/60">
-                    {v.status === 'generating' ? `${v.stage ?? 'Generating'}…` : v.status === 'failed' ? 'Generation failed' : 'Preview appears once uploaded'}
+                    No preview
                   </span>}
               {v.duration_seconds != null && (
                 <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 font-mono text-xs text-white">{clock(v.duration_seconds)}</span>

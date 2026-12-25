@@ -1,4 +1,4 @@
-import { CalendarDays, ChartLine, Clapperboard, Database, MessageSquare, RadioTower, Wallet, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ChartLine, Database, MessageSquare, RadioTower, Wallet, type LucideIcon } from 'lucide-react';
 import { io } from 'next/cache';
 import { headers } from 'next/headers';
 import Link from 'next/link';
@@ -10,7 +10,7 @@ import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
 import { accounts, commentControl } from '../../lib/comments';
 import { costs } from '../../lib/costs';
-import { alertSettings, health, isOnline, isStudio, owner } from '../../lib/data';
+import { alertSettings, health, isStudio, owner } from '../../lib/data';
 import { ago, platform, today } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
 import { managesPeople, people } from '../../lib/people';
@@ -80,7 +80,6 @@ async function Health() {
     settle(nativeSyncs()), settle(costs()), studioAccess(), settle(isStudio()),
   ]);
   const services: [string, LucideIcon, string | null, Check][] = [
-    ['Generator', Clapperboard, '/videos', generator(db)],
     ['Publishing', CalendarDays, '/publishing', publishing(clock, feed)],
     ['Channels', RadioTower, '/channels', social(connected, access === 'open')],
     ['Comments', MessageSquare, '/comments', comments(replies, control)],
@@ -90,9 +89,9 @@ async function Health() {
       : { now: 'Queries are failing', status: 'Unreachable', tone: 'danger' }],
   ];
   // Customers only see what their own posts depend on.
-  const shown = studio !== false ? services : services.filter(([name]) => name !== 'Generator' && name !== 'Costs' && name !== 'Database');
+  const shown = studio !== false ? services : services.filter(([name]) => name !== 'Costs' && name !== 'Database');
   return <Shell section="/settings" header={<Checked at={Date.now()} />}>
-    <Refresh active={false} />
+    <Refresh />
     <Views view="health" />
     <div>
       <div aria-hidden className={cn(GRID, 'hidden border-b pb-2.5 font-medium text-muted-foreground')}>
@@ -133,17 +132,6 @@ async function Health() {
       </ul>
     </div>
   </Shell>;
-}
-
-function generator(db: Result<typeof health>): Check {
-  if (!db) return unknown(NO_DATABASE);
-  const last = db.lastSeen;
-  const problems = [db.stalled && `${db.stalled} stalled`, db.failed && `${db.failed} failed`].filter(p => !!p);
-  // Cloud runs send no heartbeat, so videos can still be made, and fail, while this worker is off.
-  if (!isOnline(last)) return { now: `The local video worker is not running${problems.length ? `. Videos: ${problems.join(', ')}` : ''}`, last, status: 'Offline', tone: 'danger' };
-  const now = `${plural(db.rendered, 'video')} rendered in the last 24 hours${db.running ? `, ${db.running} running now` : ''}`;
-  if (problems.length) return { now, last, status: problems.join(', '), tone: 'warning' };
-  return working(now, last);
 }
 
 function publishing(clock: Result<typeof timer>, feed: Result<typeof posts>): Check {

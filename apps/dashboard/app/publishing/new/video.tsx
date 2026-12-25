@@ -1,9 +1,7 @@
 import {
-  Check, ChevronLeft, ChevronRight, Clapperboard, Film, Heart, LoaderCircle, MessageCircle, Play, Search, Send, Share2, ThumbsUp, Upload,
+  Check, ChevronLeft, ChevronRight, Clapperboard, Heart, MessageCircle, Play, Search, Send, Share2, ThumbsUp, Upload,
 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import { useRef, useState, useTransition } from 'react';
-import { Refresh } from '../../../components/client';
+import { useRef, useState } from 'react';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,7 +10,6 @@ import { Progress } from '@/components/ui/progress';
 import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
 import { clock, platform } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
-import { requestPreview } from './actions';
 import type { Brand, Render } from './types';
 import { MAX_UPLOAD_BYTES, uploadVideo } from './upload';
 
@@ -62,11 +59,11 @@ export function Library({ brands, renders, source, onPick, uploading, onUploadin
       {!!renders.length && !filtered.length && <p role="status" className="py-5 text-muted-foreground">No matching videos.</p>}
       {filtered.slice(offset, offset + 4).map(r => {
         const active = source?.kind === 'video' && r.id === source.id;
-        const status = !r.ready ? 'Needs preview' : r.postedTo.length ? `${r.status} · ${r.postedTo.length} channels` : '';
+        const status = r.postedTo.length ? `${r.status} · ${r.postedTo.length} channels` : '';
         return <button key={r.id} aria-pressed={active} disabled={uploading} onClick={() => { setError(''); onPick({ kind: 'video', id: r.id }); }}
           className={cn('flex min-h-[82px] w-full cursor-pointer items-center gap-3 border-b px-2 text-left last:border-transparent hover:bg-muted/60 disabled:opacity-60 sm:min-h-[86px] sm:gap-4 sm:px-4', active && 'rounded-[11px] border-transparent bg-tint/50 ring-[1.5px] ring-primary ring-inset')}>
           <span className="grid h-[54px] w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground sm:w-[86px]">
-            {r.ready && r.preview ? <video aria-hidden src={`${r.preview}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" /> : <Film size={20} />}
+            <video aria-hidden src={`${r.preview}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
           </span>
           <span className="min-w-0 flex-1"><span className="block truncate font-[560] sm:text-base" title={r.title}>{r.title}</span>
             <span className="mt-1 block truncate text-[13px] text-muted-foreground sm:text-sm">{brands.find(b => b.id === r.brandId)?.name}{status && ` · ${status}`}</span>
@@ -120,23 +117,12 @@ function Overlay({ preview: { key, name, title, text } }: { preview: Preview }) 
 }
 
 export function Media({ source, render, preview }: { source: Source | null; render?: Render; preview?: Preview }) {
-  const router = useRouter();
   const player = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
   const [metadata, setMetadata] = useState('');
-  const [pending, start] = useTransition();
-  const src = source?.kind === 'upload' ? source.url : render?.ready ? render.preview : null;
-  const awaiting = render && !render.ready && !render.previewError && render.requested;
-  function request(id: string) {
-    start(async () => {
-      const message = await requestPreview(id).catch(() => 'Could not request the preview. Try again.');
-      setError(message);
-      if (!message) start(() => router.refresh());
-    });
-  }
+  const src = source?.kind === 'upload' ? source.url : render?.preview;
   return <aside aria-label="Video preview" className="flex flex-col items-center justify-center gap-3 border-b bg-sidebar p-4 lg:sticky lg:top-[76px] lg:h-[calc(100dvh-76px)] lg:gap-5 lg:border-r lg:border-b-0 lg:p-8">
-    {awaiting && <Refresh active />}
     {src && preview && <RadioGroup variant="pills" aria-label="Preview as" className="w-auto" value={preview.key} onValueChange={key => preview.onChange(String(key))}>
       {preview.keys.map(key => <RadioGroupPill key={key} value={key}><PlatformIcon identifier={key} size={18} />{platform(key).name}</RadioGroupPill>)}
     </RadioGroup>}
@@ -155,12 +141,9 @@ export function Media({ source, render, preview }: { source: Source | null; rend
       </>}
     </div>
       : <div className="flex max-w-[340px] flex-col items-center gap-3 text-center text-muted-foreground" aria-live="polite">
-          {awaiting ? <LoaderCircle className="animate-spin" /> : <Clapperboard size={32} />}
-          {render && <p className="font-semibold text-foreground">{render.title}</p>}
-          {!source ? 'Choose a video to preview it here.' : render?.previewError ? 'The preview upload failed.' : awaiting ? 'The worker is uploading the preview…' : 'Upload a preview to watch and post this render.'}
-          {render && !awaiting && <Button variant="outline" disabled={pending} onClick={() => request(render.id)}>{pending ? 'Requesting…' : render.previewError ? 'Retry upload' : 'Upload preview'}</Button>}
+          <Clapperboard size={32} />Choose a video to preview it here.
         </div>}
     {metadata && <p className="text-sm text-muted-foreground">{metadata}{source?.kind === 'upload' && ` · ${(source.bytes / 1048576).toFixed(1)} MB`}</p>}
-    {(error || render?.previewError) && <p role="alert" className="max-w-full text-center text-sm wrap-anywhere text-destructive">{error || render?.previewError}</p>}
+    {error && <p role="alert" className="max-w-full text-center text-sm wrap-anywhere text-destructive">{error}</p>}
   </aside>;
 }

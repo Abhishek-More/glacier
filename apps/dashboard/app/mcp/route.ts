@@ -16,11 +16,11 @@ import { decide } from '../chat-actions';
 // The chat's tools for Claude, ChatGPT and other AI apps, over MCP. Every request carries the access the app got at /auth/token and stands alone.
 export const maxDuration = 300;
 
-const INSTRUCTIONS = `Glacier runs several short-form video brands for one operator. It writes and renders videos, schedules them to YouTube, Facebook and Instagram, and collects viewer comments, analytics and costs.
+const INSTRUCTIONS = `Glacier runs several short-form video brands for one operator. It schedules their videos to YouTube, Facebook and Instagram, and collects viewer comments, analytics and costs.
 
 Answer from the tools, and never guess a number, time, title or status. If a tool fails, say what you couldn't check. Missing analytics are unreported, not zero. Times are New York time, and each result says what time it is now. read_automation lists the brands.
 
-Changing things: change_posts, answer_comment, post_video, make_video, pause, change_brand and change_alerts only prepare a change. Each returns a label and a preview. Tell the operator what will change, then call confirm_change to do it. Only prepare what the operator asked for, and never say a change is done until confirm_change says so. To revise a change, prepare it again. Call post_video for one video at a time, so each gets its own free time.
+Changing things: change_posts, answer_comment, post_video, pause, change_brand and change_alerts only prepare a change. Each returns a label and a preview. Tell the operator what will change, then call confirm_change to do it. Only prepare what the operator asked for, and never say a change is done until confirm_change says so. To revise a change, prepare it again. Call post_video for one video at a time, so each gets its own free time.
 
 Refs such as video:... name an item. Copy them exactly, and don't show them to the operator. Videos can't be attached here. The operator can upload one in the dashboard.
 

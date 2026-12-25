@@ -40,9 +40,9 @@ function UnavailableComposer({ children }: { children?: React.ReactNode }) {
 
 const composerData = (wanted: string | null) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
-    tx<(Brand & { active: boolean; times: string[]; channels: { id: string; platform: string; automated: boolean }[] })[]>`
+    tx<(Brand & { times: string[]; channels: { id: string; platform: string }[] })[]>`
       select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
-        n.status = 'active' as active, ${localTimes(tx)} as times, ${savedChannels(tx)} as channels from niches n order by 2`,
+        ${localTimes(tx)} as times, ${savedChannels(tx)} as channels from niches n order by 2`,
     tx<Product[]>`select p.id, p.niche_id as "brandId", p.name, p.category, coalesce(nullif(btrim(p.affiliate_url), ''), p.url) as link,
         nullif(btrim(p.affiliate_url), '') is not null as affiliate,
         coalesce(array_agg(tp.tip_id) filter (where tp.tip_id is not null), '{}') as "tipIds"
@@ -51,8 +51,6 @@ const composerData = (wanted: string | null) => read(async tx => {
     tx<Render[]>`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title,
         coalesce(v.script->>'caption', v.narration->>'caption', '') as caption, t.mistake as tip, t.id as "tipId",
         t.niche_id as "brandId", ${videoDisplayStatus(tx)} as status, v.duration_seconds as duration, v.preview_url as preview,
-        v.preview_url is not null as ready,
-        v.preview_requested_at is not null as requested, v.preview_error as "previewError",
         coalesce(d."postedTo", '{}') as "postedTo"
       from ${publishableRenders(tx)}
       order by v.id = ${wanted} desc nulls last, v.rendered_at desc limit 50`,
@@ -86,7 +84,7 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   const now = Date.now();
   // Without the calendar there is no telling which times are free.
   const slots = !feed ? {} : Object.fromEntries(data.brands.map(b => [b.id, openSlots({
-    times: b.times, automated: b.active && b.channels.some(c => c.automated), now,
+    times: b.times, now,
     taken: feed.filter(p => links.get(p.integration.id)?.brandId === b.id).map(p => Date.parse(p.publishDate)),
   })]));
   return <Composer {...data} slots={slots} destinations={destinations} preselect={wanted} initialDate={initialDate} logo={<Logo />} timerStopped={!!clock?.stopped} lockable={studioNeedsLogin() && !await isDemo()} />;

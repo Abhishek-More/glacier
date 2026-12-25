@@ -5,9 +5,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "voiceover": "node --env-file-if-exists=.env packages/voiceover/index.ts",
-    "pipeline": "pnpm --filter @glacier/pipeline start",
-    "pipeline:timer": "sh apps/pipeline/launchd.sh",
+    "migrate": "pnpm --filter @glacier/database migrate",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck"
   },

@@ -7,21 +7,13 @@ import type { AlertSettings } from './alerts';
 import { demoDb, systemDb } from './db';
 import { ADMIN, isDemo, signedIn } from './session';
 
-export type Stage = { name: string; at: string };
 export type Video = {
   id: string;
   title: string | null;
   tip: string;
   niche: string;
-  // Automated runs stay 'generating' through quality checks and scheduling, then end 'scheduled' or 'failed'.
-  status: 'generating' | 'rendered' | 'drafted' | 'scheduled' | 'published' | 'failed';
-  stage: string | null;
-  progress: number | null;
-  stages: Stage[];
-  error: string | null;
+  status: 'rendered' | 'drafted' | 'scheduled' | 'published';
   created_at: Date;
-  updated_at: Date;
-  rendered_at: Date | null;
   duration_seconds: number | null;
   preview_url: string | null;
   post_ids: string[];
@@ -59,7 +51,7 @@ export async function writer() {
 /** Runs `fn` in one transaction limited to the signed-in workspace. Doesn't check where the request came from: call requireWrite() first. */
 export const write = async <T>(fn: (tx: Tx) => Promise<T>) => (await writer())(fn);
 
-/** Whether to show making videos, automation and costs: the operator's own workspace, and the demo of it. Customers only publish. */
+/** Whether to show the video library, automation and costs: the operator's own workspace, and the demo of it. Customers only publish. */
 export const isStudio = cache(async () => await isDemo() || await read(async tx => !!(await tx<{ studio: boolean }[]>`select studio from workspaces`)[0]?.studio));
 
 /** Call first on a page customers don't have. */
@@ -78,12 +70,9 @@ export const videoDisplayStatus = (tx: Tx) => tx`case
   when exists (select 1 from posts where id = any(v.post_ids) and state = 'published') then 'published' else v.status end`;
 
 const videos = (tx: Tx, status = tx`v.status`) => tx`
-  select v.id, coalesce(v.script->>'title', v.narration->>'title') as title, t.mistake as tip, n.name as niche, ${status} as status, v.stage, v.progress, v.stages,
-    v.error, v.created_at, v.updated_at, v.rendered_at, v.duration_seconds, v.preview_url, v.post_ids
+  select v.id, coalesce(v.script->>'title', v.narration->>'title') as title, t.mistake as tip, n.name as niche, ${status} as status,
+    v.created_at, v.duration_seconds, v.preview_url, v.post_ids
   from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id`;
-
-const HEARTBEAT_MS = 20 * 60_000;
-export const isOnline = (lastSeen: Date | null) => !!lastSeen && Date.now() - lastSeen.getTime() < HEARTBEAT_MS;
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -131,15 +120,6 @@ export const alertSettings = () => read(tx => tx<AlertSettings[]>`select * from 
 
 export const health = () => read(async tx => {
   const started = performance.now();
-  const [[counts], [beat]] = await Promise.all([
-    tx<{ running: number; stalled: number; failed: number; rendered: number }[]>`
-      select count(*) filter (where status = 'generating')::int as running,
-        count(*) filter (where status = 'generating' and updated_at < now() -
-          (case when stage = 'Queued' then interval '20 minutes' else interval '10 minutes' end))::int as stalled,
-        count(*) filter (where status = 'failed' and updated_at > now() - interval '24 hours')::int as failed,
-        count(*) filter (where rendered_at > now() - interval '24 hours')::int as rendered
-      from videos`,
-    tx<{ last_seen: Date }[]>`select last_seen from generator_health`,
-  ]);
-  return { ...counts, lastSeen: beat?.last_seen ?? null, latency: Math.round(performance.now() - started) };
+  await tx`select 1`;
+  return { latency: Math.round(performance.now() - started) };
 });

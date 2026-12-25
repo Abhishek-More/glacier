@@ -1,19 +1,16 @@
-import { ArrowLeft, Check, Clock3, ExternalLink, FileText, Film, Images, LayoutGrid, MessageSquareText, Send, Timer, Video, X } from 'lucide-react';
+import { ArrowLeft, Clock3, ExternalLink, FileText, Film, Images, LayoutGrid, MessageSquareText, Send, Video, X } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ChannelCell, Empty, Status, VideoStatus, elapsed, runEnd } from '../../../components/bits';
+import { ChannelCell, Empty, Status, VideoStatus } from '../../../components/bits';
 import { LocalTime, Refresh } from '../../../components/client';
 import { Shell } from '../../../components/shell';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { video as getVideo, read, studioPage, type Script, type Visual } from '../../../lib/data';
 import { studioAccess } from '../../../lib/studio';
 import { publishableRenders } from '../../publishing/new/types';
 import { clock, compact, today } from '../../../lib/format';
-import { cn } from '../../../lib/utils';
 import { POST_STATE, posts, released, settle } from '../../../lib/posts';
 import { videoCounters } from '../../../lib/native-analytics';
 
@@ -44,13 +41,11 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const linked = scheduled?.filter(p => v.post_ids.includes(p.id)) ?? [];
   const published = linked.filter(released);
   const counters = await videoCounters(published, linked.filter(p => !released(p)).map(p => p.id));
-  const end = runEnd(v);
   const title = v.title ?? v.tip;
-  const showRun = !v.script || v.status === 'generating' || v.status === 'failed';
 
   return (
     <div className="mx-auto w-full max-w-6xl">
-      <Refresh active={v.status === 'generating'} />
+      <Refresh />
       <div className="mb-3 flex flex-wrap items-center gap-2 @max-xs/main:[&_svg]:hidden @3xl/main:mb-7">
         <Link href="/videos" className="mr-auto flex items-center gap-2 py-2 font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeft size={16} aria-hidden />All videos
@@ -80,12 +75,6 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           </div>
           <h2 className="text-[21px] leading-tight font-semibold tracking-tight text-balance @3xl/main:text-2xl @4xl/main:text-3xl">{title}</h2>
           {title !== v.tip && <p className="text-[13px] leading-4.5 text-muted-foreground @3xl/main:text-sm @3xl/main:leading-relaxed">{v.tip}</p>}
-          {v.error && (
-            <Alert variant="destructive">
-              <AlertTitle>Failed{v.stage ? ` during ${v.stage}` : ''}</AlertTitle>
-              <AlertDescription><pre className="font-mono text-xs leading-5 whitespace-pre-wrap">{v.error}</pre></AlertDescription>
-            </Alert>
-          )}
         </div>
 
         <div className="mx-auto w-full overflow-hidden rounded-xl shadow-lg ring-1 ring-black/5 @max-3xl/main:has-[video]:max-w-[clamp(160px,24.5svh,285px)] @3xl/main:sticky @3xl/main:top-6 @3xl/main:col-start-1 @3xl/main:row-span-2 @3xl/main:row-start-1 @3xl/main:rounded-2xl">
@@ -93,30 +82,23 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
             ? <video src={v.preview_url} aria-label={title} controls playsInline preload="metadata" className="aspect-[9/16] w-full bg-black object-contain" />
             : <div className="flex flex-col items-center justify-center gap-4 bg-linear-to-br from-slate-800 to-slate-950 px-6 py-10 text-center text-slate-300 @3xl/main:aspect-[9/16]">
                 <Film size={28} strokeWidth={1.5} aria-hidden />
-                <p className="max-w-56 text-pretty">
-                  {v.status === 'failed' ? 'No preview. The run failed before uploading'
-                    : v.stage === 'Queued' ? 'Waiting for the worker'
-                    : v.status === 'rendered' ? 'Rendered on the worker. No upload or publishing requested.'
-                    : v.status === 'generating' && !v.rendered_at ? 'Rendering on the worker'
-                    : 'The preview appears once the video is uploaded'}
-                </p>
+                <p>No preview</p>
               </div>}
         </div>
 
-        <Tabs defaultValue={showRun ? 'run' : 'overview'} className="min-w-0 gap-3 @3xl/main:gap-5">
+        <Tabs defaultValue={v.script ? 'overview' : 'posts'} className="min-w-0 gap-3 @3xl/main:gap-5">
           <TabsList variant="line" aria-label="Video details" className="w-full justify-start gap-4 border-b px-0 group-data-horizontal/tabs:h-11 *:flex-none *:px-0 *:after:bg-primary *:data-active:text-primary @max-xs/main:[&_svg]:hidden @lg/main:gap-7">
             {v.script && <TabsTrigger value="overview"><LayoutGrid size={16} aria-hidden />Overview</TabsTrigger>}
             <TabsTrigger value="posts">
               <Images size={16} aria-hidden />Posts
               <span className="rounded-md bg-muted px-1.5 text-xs tabular-nums">{v.post_ids.length}</span>
             </TabsTrigger>
-            <TabsTrigger value="run"><Timer size={16} aria-hidden />Run details</TabsTrigger>
           </TabsList>
 
           {v.script && <TabsContent value="overview"><ScriptOverview script={v.script} /></TabsContent>}
 
           <TabsContent value="posts" className="space-y-3">
-            {!v.post_ids.length ? <Empty>No posts. Studio runs stop after video generation and quality checks.</Empty>
+            {!v.post_ids.length ? <Empty>No posts.</Empty>
               : !scheduled ? <Empty>Posts can't be loaded right now.</Empty>
               : !linked.length ? <Empty>These posts are more than 30 days away.</Empty>
               : linked.map(post => {
@@ -145,39 +127,6 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                   </div>
                 );
               })}
-          </TabsContent>
-
-          <TabsContent value="run" className="space-y-6">
-            <dl className="flex flex-wrap gap-x-8 gap-y-3 rounded-xl bg-muted/70 p-4 text-[13px] [&_dt]:mb-1 [&_dt]:text-muted-foreground">
-              <div><dt>Started</dt><dd><LocalTime value={v.created_at} /></dd></div>
-              <div><dt>Rendered</dt><dd>{v.rendered_at ? <LocalTime value={v.rendered_at} /> : '–'}</dd></div>
-              <div><dt>Total time</dt><dd className="tabular-nums">{clock(elapsed(v))}</dd></div>
-            </dl>
-            <h3 className="font-semibold">Run timeline</h3>
-            {v.stages.length ? <ol>
-              {v.stages.map((stage, i) => {
-                const next = v.stages[i + 1];
-                const current = !next && v.status === 'generating';
-                const failed = !next && v.status === 'failed';
-                const seconds = ((next ? Date.parse(next.at) : end) - Date.parse(stage.at)) / 1000;
-                return (
-                  <li key={stage.name + stage.at} className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 gap-y-2 pb-5 last:pb-0 not-last:before:absolute not-last:before:top-6 not-last:before:bottom-0 not-last:before:left-3 not-last:before:w-px not-last:before:bg-border">
-                    <span aria-hidden className={cn('relative grid size-6 place-items-center rounded-full ring-4 ring-background', failed ? 'bg-destructive/10 text-destructive' : current ? 'bg-tint' : 'bg-success/10 text-success')}>
-                      {failed ? <X size={14} /> : current ? <span className="size-2 animate-pulse rounded-full bg-primary" /> : <Check size={14} />}
-                    </span>
-                    <div>
-                      <p className="font-medium">{stage.name}{failed && ' (failed)'}</p>
-                      <p className="text-xs text-muted-foreground"><LocalTime value={stage.at} /></p>
-                    </div>
-                    <span className="font-mono text-xs leading-5 text-muted-foreground">{next || current || failed ? clock(seconds) : ''}</span>
-                    {current && v.progress != null && v.progress < 100 && <div className="col-start-2 col-end-4 flex items-center gap-3">
-                      <Progress value={v.progress} aria-label={stage.name} className="flex-1" /><span className="font-mono text-xs">{v.progress}%</span>
-                    </div>}
-                  </li>
-                );
-              })}
-            </ol> : <Empty>No stage history. This run predates stage tracking.</Empty>}
-            <p className="border-t pt-4 text-xs text-muted-foreground">Run ID <code className="ml-1 select-all">{v.id}</code></p>
           </TabsContent>
         </Tabs>
       </div>

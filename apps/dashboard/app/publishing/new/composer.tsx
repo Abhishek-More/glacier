@@ -18,7 +18,7 @@ import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
 import { platform, ZONE } from '../../../lib/format';
 import { captionLimit as limit, postCopy, tagList } from '../../../lib/hashtags';
 import { cn } from '../../../lib/utils';
-import { lockStudio } from '../../videos/new/actions';
+import { signOut } from '../../auth/actions';
 import { publish, type Result } from './actions';
 import { account, ChannelPicker } from './channel-picker';
 import { Hashtags } from './hashtags';
@@ -55,7 +55,7 @@ export function Composer(props: Props) {
 }
 
 function Form({ brands, destinations, products, renders, slots, preselect, initialDate, logo, lockable, timerStopped, restart }: Props & { restart: () => void }) {
-  const initial = preselect ? renders.find(r => r.id === preselect) : renders.find(r => r.ready) ?? renders[0];
+  const initial = preselect ? renders.find(r => r.id === preselect) : renders[0];
   const [source, setSource] = useState<Source | null>(initial ? { kind: 'video', id: initial.id } : null);
   const [uploading, setUploading] = useState(false);
   const [brandKey, setBrandKey] = useState(initial?.brandId ?? '');
@@ -85,8 +85,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
   const render = source?.kind === 'video' ? renders.find(r => r.id === source.id) : undefined;
   const title = source?.kind === 'upload' ? source.name : render?.title;
   const videoProblem = !source ? preselect ? 'That video is not available for manual publishing. Choose another video.' : 'Choose a video or upload an MP4.'
-    : source.kind === 'video' && !render ? 'This video is no longer available.'
-    : render && !render.ready ? 'Upload the preview to continue.' : '';
+    : source.kind === 'video' && !render ? 'This video is no longer available.' : '';
   const brand = brands.find(b => b.id === brandKey);
   const channels = destinations.filter(d => (d.brandId ?? NONE) === brandKey);
   // After a successful send the page refreshes with these channels in postedTo; the receipt still lists them.
@@ -197,7 +196,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
         </li>)}
       </ol>
       <div className="flex items-center justify-end gap-4 text-sm font-medium text-muted-foreground sm:w-[200px]">
-        {lockable && <form action={lockStudio}><Button type="submit" variant="ghost" disabled={sending} aria-label="Sign out"><LogOut /><span className="hidden lg:inline">Sign out</span></Button></form>}
+        {lockable && <form action={signOut}><Button type="submit" variant="ghost" disabled={sending} aria-label="Sign out"><LogOut /><span className="hidden lg:inline">Sign out</span></Button></form>}
         <Button variant="ghost" nativeButton={false} aria-label="Close" render={<Link href="/publishing" />}><span className="hidden sm:inline">Close</span><X /></Button>
       </div>
     </header>
@@ -223,7 +222,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
             </NativeSelect>}
           </div>
           {step === 0 && <>
-            <p className="-mt-4 text-base text-muted-foreground">{renders.length ? 'Pick a render from your library or upload a finished MP4.' : 'Upload a finished MP4.'}</p>
+            <p className="-mt-4 text-base text-muted-foreground">{renders.length ? 'Pick a video from your library or upload a finished MP4.' : 'Upload a finished MP4.'}</p>
             <Library brands={brands} renders={renders} source={source} onPick={pick} uploading={uploading} onUploading={setUploading} />
           </>}
           {step === 1 && <>

@@ -3,7 +3,7 @@ name: Migrate database
 on:
   push:
     branches: [main]
-    paths: ['apps/generator/db/**', 'apps/generator/src/migrate.ts']
+    paths: ['packages/database/db/**', 'packages/database/src/migrate.ts']
   workflow_dispatch:
 
 # One run at a time; migrate.ts has no lock of its own.
@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter @glacier/generator --prod --ignore-scripts
-      - run: pnpm --filter @glacier/generator db:migrate
+      - run: pnpm install --frozen-lockfile --filter @glacier/database --prod --ignore-scripts
+      - run: pnpm --filter @glacier/database migrate
         env:
           DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}

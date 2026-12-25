@@ -9,7 +9,7 @@ import { isStudio } from '../lib/data';
 import { isDemo } from '../lib/session';
 import './globals.css';
 
-export const metadata = { title: 'Glacier', description: 'Video production and publishing monitor' };
+export const metadata = { title: 'Glacier', description: 'Social media manager' };
 
 // Runs before the first paint, so a dark page never flashes white. components/theme.tsx keeps it up to date.
 const THEME = `try{var t=localStorage.getItem('theme')}catch{}

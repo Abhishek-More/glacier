@@ -1,21 +1,10 @@
 import 'server-only';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
-import { isOnline, read, type Beat, type Script } from './data';
 import { systemDb } from './db';
 import { ADMIN, isDemo, SESSION, sessionToken, studioNeedsLogin, viaMcp } from './session';
 
-export type Tip = { id: string; niche: string; mistake: string; fix: string };
-export type Draft = {
-  id: string; tip_id: string; niche: string; mistake: string; brief: string; created_at: Date; started_at: Date | null;
-  error: string | null; narration: (Omit<Script, 'beats'> & { beats: Beat[] }) | null;
-  video_id: string | null; video_status: string | null; video_stage: string | null; video_error: string | null; eligible: boolean;
-};
-
-export const STUDIO = '/videos/new';
 const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = process.env;
 const OAUTH = 'glacier-oauth';
 // Display only (sidebar footer), readable by the browser; access is decided by SESSION alone.
@@ -147,31 +136,4 @@ export async function closeSession() {
   const jar = await cookies();
   jar.set(SESSION, '', { ...cookie(origin), maxAge: 0 });
   jar.set(PROFILE, '', { ...cookie(origin), httpOnly: false, maxAge: 0 });
-}
-
-/** On the Mac, start the studio worker directly instead of keeping Neon awake with a permanent listener. Throws if it can't start. */
-export async function wakeStudio(): Promise<void> {
-  if (process.env.GLACIER_LOCAL_STUDIO !== '1') return;
-  // Distributor env carries the R2 credentials for preview uploads.
-  const worker = spawn(process.execPath, ['--env-file-if-exists=../../.env', '--env-file-if-exists=../distributor/.env', 'index.ts', 'studio'], {
-    cwd: '../pipeline', detached: true, stdio: ['ignore', 'inherit', 'inherit'],
-  });
-  await once(worker, 'spawn');
-  worker.unref();
-}
-
-export async function studioData() {
-  return read(async tx => {
-    const [tips, drafts, [health]] = await Promise.all([
-      tx<Tip[]>`select t.id, n.name as niche, t.mistake, t.fix from tips t join niches n on n.id = t.niche_id
-        where n.status = 'active' and t.status = 'approved' order by n.name, t.mistake`,
-      tx<Draft[]>`select r.id, r.tip_id, n.name as niche, t.mistake, r.brief, r.created_at, r.started_at, r.error, r.narration,
-          r.video_id, v.status as video_status, v.stage as video_stage, v.error as video_error,
-          n.status = 'active' and t.status = 'approved' as eligible
-        from script_requests r join tips t on t.id = r.tip_id join niches n on n.id = t.niche_id
-        left join videos v on v.id = r.video_id order by r.created_at desc`,
-      tx<{last_seen: Date}[]>`select last_seen from generator_health`,
-    ]);
-    return { tips: [...tips], drafts: [...drafts], online: isOnline(health?.last_seen ?? null) };
-  });
 }

@@ -16,7 +16,7 @@ async function Analytics({ searchParams }: Pick<PageProps<'/analytics'>, 'search
   const report = await loadReport(parseRange(await searchParams, day), day);
   if (!report) return <Unavailable />;
   return <>
-    <Refresh active={false} />
+    <Refresh />
     <Overview report={report} today={day} />
     <Breakdowns report={report} />
   </>;

@@ -11,7 +11,6 @@ import { moderate, setCommentsPaused } from './comments/actions';
 import { changePost } from './publishing/actions';
 import { publish } from './publishing/new/actions';
 import { changeAlerts } from './settings/actions';
-import { createScript, generateVideo, retryScript, retryVideo } from './videos/new/actions';
 
 /** `action` comes back changed when a second try should do less, or an undo becomes possible. */
 type Outcome = { results: ChangeResult[]; action: Action };
@@ -46,11 +45,6 @@ async function changePosts(action: Action & { type: 'posts' }): Promise<Outcome>
   return { results, action: { ...action, posts: posts.map(({ message: _, ...post }) => post) } };
 }
 
-const SCRIPT = {
-  write: { run: createScript, said: 'Writing the script' }, rewrite: { run: retryScript, said: 'Writing the script again' },
-  render: { run: generateVideo, said: 'Making the video' }, retry: { run: retryVideo, said: 'Making the video again' },
-};
-
 /** Runs a confirmed change through the same action its page uses, so every check there applies here. */
 async function run(action: Action): Promise<Outcome> {
   const one = (ok: boolean, text: string, detail?: string, href?: string, next = action): Outcome => ({ results: [{ ok, text, detail, href }], action: next });
@@ -64,11 +58,6 @@ async function run(action: Action): Promise<Outcome> {
     case 'publish': {
       const { ok, message } = await publish(action.input);
       return one(ok, ok ? message : 'Not posted', ok ? action.title : plain(message), '/publishing');
-    }
-    case 'script': {
-      const { run: start, said } = SCRIPT[action.operation];
-      const problem = await start('', form({ [action.operation === 'write' ? 'tipId' : 'id']: action.id, brief: action.brief }));
-      return one(!problem, problem ? 'Not started' : said, problem || action.title, '/videos/new');
     }
     case 'pause': {
       const result = await (action.what === 'posting' ? setPaused : setCommentsPaused)(null, form({ paused: String(action.paused) }));

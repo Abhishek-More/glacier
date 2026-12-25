@@ -60,7 +60,6 @@ export async function tick(ms: number) {
 export const syncVideo = (tx: postgres.TransactionSql, videoId: string, stage: string) => tx`
   update videos v set post_ids = p.ids, stage = ${stage}, updated_at = now(),
     stages = v.stages || jsonb_build_array(jsonb_build_object('name', ${stage}::text, 'at', now())),
-    -- A pipeline video keeps its slot and submission_started_at, so a cancelled one is never made or posted again.
     status = case when v.status not in ('rendered', 'drafted', 'scheduled') then v.status
       when p.queued then 'scheduled' when p.draft then 'drafted' when p.ids = '{}' then 'rendered' else v.status end
   from (select coalesce(array_agg(id order by created_at, id), '{}') as ids, coalesce(bool_or(state in ('queued', 'publishing')), false) as queued,

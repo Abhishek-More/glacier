@@ -25,12 +25,12 @@ export type Destination = {
 };
 export type Product = { id: string; brandId: string; name: string; category: string; link: string; affiliate: boolean; tipIds: string[] };
 /**
- * A finished render made outside the automated pipeline. `ready` means its video is uploaded.
+ * An uploaded video from the library that automation didn't post.
  * `postedTo` holds the channels that already have a post of it, drafts included.
  */
 export type Render = {
   id: string; title: string; caption: string; tip: string; tipId: string; brandId: string; status: string; duration: number | null;
-  preview: string | null; ready: boolean; requested: boolean; previewError: string | null; postedTo: string[];
+  preview: string; postedTo: string[];
 };
 
 /**
@@ -39,4 +39,4 @@ export type Render = {
  */
 export const publishableRenders = (tx: postgres.TransactionSql) => tx`videos v join tips t on t.id = v.tip_id
   left join lateral (select array_agg(p.account_id) as "postedTo" from posts p where p.video_id = v.id) d on true
-  where v.pipeline_niche_id is null and v.rendered_at is not null and v.status in ('rendered', 'drafted', 'scheduled', 'published')`;
+  where v.pipeline_niche_id is null and v.preview_url is not null and v.status in ('rendered', 'drafted', 'scheduled', 'published')`;

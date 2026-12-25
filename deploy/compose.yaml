@@ -52,25 +52,6 @@ services:
     environment:
       CRON_SECRET: ${CRON_SECRET}
 
-  # Writes, renders and schedules videos.
-  worker:
-    <<: *service
-    build: { context: .., dockerfile: apps/pipeline/glow.Dockerfile, target: worker }
-    image: glacier-worker
-    shm_size: 1gb
-    environment:
-      <<: *glacier
-      DATABASE_URL_UNPOOLED: postgres://glacier:${POSTGRES_PASSWORD}@postgres:5432/glacier
-      CLOUD_PILOT_DAYS: 36500
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      VOICE_PROVIDER: elevenlabs
-      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
-      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-nPczCjzI2devNBz1zWls}
-    volumes:
-      - renders:/glacier/apps/generator/out
-      - uploads:/uploads
-      - logins:/home/node
-
   # First comments, replies and email alerts.
   # Without an OpenAI key only the comments and replies are off.
   comments:
@@ -98,7 +79,6 @@ services:
       TOKEN_KEY: ${TOKEN_KEY}
       YOUTUBE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       YOUTUBE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
 
   # Database migrations. Exits when done.
   bootstrap:
@@ -149,6 +129,4 @@ configs:
 volumes:
   postgres:
   uploads:
-  renders:
-  logins:
   caddy:

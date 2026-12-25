@@ -9,10 +9,9 @@ import { ALERTS } from './alerts';
 import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
 import { accounts, commentControl, inbox, QUEUES, type Comment } from './comments';
 import { costs } from './costs';
-import { alertSettings, health, isOnline, isStudio, library, postVideos, video, type Video } from './data';
+import { alertSettings, library, postVideos, video, type Video } from './data';
 import { platform, today, ZONE } from './format';
 import { channels, excerpt, POST_STATE, posts, settle, type Post } from './posts';
-import { studioData } from './studio';
 
 const MAX_ROWS = 40;
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });
@@ -131,9 +130,9 @@ export const TOOLS = {
   }),
   list_videos: tool({
     doing: 'Looking through your videos', did: 'Looked through your videos',
-    about: 'Generated videos, newest first, with counts per status.',
+    about: 'Videos in the library, newest first, with counts per status.',
     input: z.object({
-      status: z.enum(['generating', 'rendered', 'drafted', 'scheduled', 'published', 'failed']).nullable(),
+      status: z.enum(['rendered', 'drafted', 'scheduled', 'published']).nullable(),
       brand: BRAND, search: text('Words in the title or topic. Null for any.'), limit: z.number().int().describe('1 to 40'),
     }),
     async run({ status, brand, search, limit }, { refs, brands }) {
@@ -143,20 +142,18 @@ export const TOOLS = {
         Math.max(1, Math.min(limit, MAX_ROWS)));
       return { counts: Object.fromEntries(counts), videos: list.map(v => {
         const item = refs.add('videos', videoItem(v));
-        return { ref: item.ref, title: item.title, topic: v.tip, brand: v.niche, status: v.status, created: when(v.created_at), link: item.href,
-          ...(v.status === 'generating' && { stage: v.stage, progress: v.progress }), ...(v.error && { error: v.error.slice(0, 200) }) };
+        return { ref: item.ref, title: item.title, topic: v.tip, brand: v.niche, status: v.status, created: when(v.created_at), link: item.href };
       }) };
     },
   }),
   read_video: tool({
-    doing: 'Reading the script', did: 'Read the script', about: 'One video in full: script, caption, stages and any error.',
+    doing: 'Reading the script', did: 'Read the script', about: 'One video in full: script and caption.',
     input: z.object({ ref: z.string().describe('A video ref from list_videos.') }),
     async run({ ref }, { refs }) {
       const found = await refs.find(ref);
       const row = found?.kind === 'videos' ? await video(found.item.id) : null;
       if (!row) return { error: 'Unknown video. Use list_videos first.' };
-      return { title: row.title, topic: row.tip, brand: row.niche, status: row.status, error: row.error, seconds: row.duration_seconds,
-        stages: row.stages.map(s => `${s.name}, ${when(s.at)}`), hook: row.script?.hook, caption: row.script?.caption, script: row.script?.beats.map(b => b.narration) };
+      return { title: row.title, topic: row.tip, brand: row.niche, status: row.status, seconds: row.duration_seconds, hook: row.script?.hook, caption: row.script?.caption, script: row.script?.beats.map(b => b.narration) };
     },
   }),
   list_comments: tool({
@@ -206,12 +203,11 @@ export const TOOLS = {
     },
   }),
   read_health: tool({
-    doing: 'Checking connections', did: 'Checked connections', about: 'Whether the video generator, social accounts and comment checks are working.',
+    doing: 'Checking connections', did: 'Checked connections', about: 'Whether the social accounts and comment checks are working.',
     input: z.object({}),
     async run() {
-      const [db, connected, replies, studio] = await Promise.all([settle(health()), settle(channels()), settle(accounts()), isStudio()]);
+      const [connected, replies] = await Promise.all([settle(channels()), settle(accounts())]);
       return {
-        generator: !studio ? undefined : db ? { local_worker_online: isOnline(db.lastSeen), running: db.running, stalled: db.stalled, failed_last_24h: db.failed, rendered_last_24h: db.rendered } : 'unknown',
         accounts: connected?.map(c => ({ account: c.name, platform: platform(c.identifier).name, status: c.disabled ? 'turned off' : c.reconnect ? 'needs reconnecting' : 'connected' })) ?? 'unknown',
         comment_checks: replies?.filter(a => a.mode !== 'off').map(a => ({ brand: a.brand, platform: platform(a.platform).name, last_checked: a.last_poll_at && when(a.last_poll_at), error: a.error })) ?? 'unknown',
       };
@@ -227,21 +223,6 @@ export const TOOLS = {
         brand: b.name, status: b.status, times: b.times, needs_approval: b.approval_required, default_caption: b.default_caption, hashtags: b.hashtags,
         accounts: brands.find(d => d.id === b.id)?.accounts.map(a => ({ account: a.name, platform: a.platform, automated: b.channels.some(c => c.id === a.id && c.automated) })),
       })) };
-    },
-  }),
-  list_topics: tool({
-    doing: 'Looking through topics', did: 'Looked through topics', about: 'Approved topics for new videos, and scripts already requested by hand, with their ids for make_video. Topics come from the topic library; new ones cannot be added from the dashboard.',
-    input: z.object({ search: text('Words in the topic. Null for any.'), brand: BRAND }),
-    async run({ search, brand }, { brands }) {
-      const match = brandOf(brands, brand);
-      if (brand && !match) return { error: `No brand called ${brand}.` };
-      const { tips, drafts } = await studioData();
-      const all = tips.filter(t => !match || t.niche === match.niche);
-      const exact = all.filter(t => !search || has(t.mistake, search) || has(t.fix, search));
-      const found = exact.length ? exact : all;
-      return { total: found.length, ...(!exact.length && all.length && { note: 'No topic has those exact words. These are the others; pick the closest or say none fit.' }), topics: found.slice(0, MAX_ROWS).map(t => ({ id: t.id, brand: t.niche, topic: t.mistake, fix: t.fix })),
-        requested_scripts: drafts.slice(0, 10).map(d => ({ id: d.id, topic: d.mistake, brand: d.niche, status: d.error ? 'script failed' : d.video_status ? `video ${d.video_status}` : d.narration ? 'script ready' : 'writing',
-          error: d.error ?? d.video_error, title: d.narration?.title, script: d.narration?.beats.map(b => b.narration).join(' '), requested: when(d.created_at) })) };
     },
   }),
 };

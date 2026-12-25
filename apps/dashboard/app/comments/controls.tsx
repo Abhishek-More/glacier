@@ -129,7 +129,7 @@ function Composer({ selected: { draft, account, platform, channel, live }, pendi
   const [typed, setTyped] = useState<string | null>(null);
   const text = typed ?? draft;
   return <div className="shrink-0 space-y-3 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] @3xl/main:px-8 @3xl/main:pb-6">
-    {!typed && <Refresh active={false} />}
+    {!typed && <Refresh />}
     {!live && <p className="text-muted-foreground">Replies need a live account, an active brand and sending turned on. <Link className="text-primary" href={`/comments?view=accounts&edit=${channel}`}>Check account</Link></p>}
     <div className="flex items-center gap-2.5 text-muted-foreground">
       <Reply size={18} /><span className="shrink-0">Reply as</span>

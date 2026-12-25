@@ -1,4 +1,4 @@
-# Build context: repo root. Targets: dashboard, services. The worker is apps/pipeline/glow.Dockerfile.
+# Build context: repo root. Targets: dashboard, services.
 FROM node:24-alpine AS node
 WORKDIR /glacier
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -37,8 +37,8 @@ COPY packages/accounts/*.ts packages/accounts/
 COPY packages/storage/*.ts packages/storage/
 COPY apps/distributor apps/distributor
 # migrate.ts reads ../db and only needs the postgres package installed above.
-COPY apps/generator/src/migrate.ts apps/distributor/src/
-COPY apps/generator/db apps/distributor/db
+COPY packages/database/src/migrate.ts apps/distributor/src/
+COPY packages/database/db apps/distributor/db
 COPY deploy/bootstrap.sh apps/distributor/
 WORKDIR /glacier/apps/distributor
 USER node

@@ -108,7 +108,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
   const next = rows[index + 1] && select(rows[index + 1].id, index + 1 < shown.length ? page : page + 1);
   return <>
     <section aria-label="Inbox" className={cn('flex min-w-0 flex-col @3xl/main:border-r', open && '@max-3xl/main:hidden')}>
-      {current?.state !== 'review' && <Refresh active={false} />}
+      {current?.state !== 'review' && <Refresh />}
       <div className="flex h-16 shrink-0 items-center gap-2 border-b px-5">
         <form action="/comments" role="search" className="flex min-w-0 flex-1 items-center gap-2.5 text-muted-foreground focus-within:text-primary">
           <button type="submit" aria-label="Search"><Search size={20} /></button>

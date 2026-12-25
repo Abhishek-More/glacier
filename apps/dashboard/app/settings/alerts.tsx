@@ -25,7 +25,7 @@ export function Alerts({ settings, email, studio }: { settings: AlertSettings | 
         {settings?.error && <p className="mt-1 wrap-anywhere text-destructive">The last check ran into a problem: {settings.error}</p>}
       </div>
       <ul className="divide-y px-5 @xl/main:px-6">
-        {ALERTS.filter(a => studio || a.key !== 'video_failed').map(a => <li key={a.key}>
+        {ALERTS.map(a => <li key={a.key}>
           <label className="flex cursor-pointer items-center justify-between gap-5 py-3.5">
             <span><span className="block text-[15px] font-semibold">{a.label}</span><span className="block text-[13px] text-muted-foreground">{a.detail}</span></span>
             <Switch name={a.key} aria-label={a.label} defaultChecked={settings?.[a.key] ?? a.on} />

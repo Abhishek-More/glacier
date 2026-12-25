@@ -15,7 +15,7 @@ import { allow } from '../../connect-actions';
 
 const ACCESS = [
   { icon: Search, title: 'Look things up', detail: 'Posts, videos, comments, analytics and costs' },
-  { icon: PencilLine, title: 'Make changes', detail: 'Publish, move and cancel posts, answer comments, make videos and change automation' },
+  { icon: PencilLine, title: 'Make changes', detail: 'Publish, move and cancel posts, answer comments and change settings' },
 ];
 
 /** Where an AI app sends someone to say yes. */

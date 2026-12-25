@@ -7,14 +7,11 @@ import { write } from '../../../lib/data';
 import { platform, ZONE } from '../../../lib/format';
 import { currentChannels } from '../../../lib/posts';
 import { expireDue, syncVideo } from '../../../lib/queue';
-import { requireWrite, wakeStudio } from '../../../lib/studio';
+import { requireWrite } from '../../../lib/studio';
 import { MAX_CHANNELS, type PublishInput } from './types';
 
 export type Result = { message: string; ok: boolean };
-type VideoRow = {
-  status: string; pipeline_niche_id: string | null; preview_url: string | null; preview_requested_at: Date | null;
-  preview_error: string | null; leased: boolean; niche_id: string;
-};
+type VideoRow = { status: string; pipeline_niche_id: string | null; preview_url: string | null; niche_id: string };
 
 const PLATFORMS = ['youtube', 'facebook', 'instagram'];
 
@@ -37,14 +34,9 @@ const Input = z.strictObject({
 // A video may go to more accounts later; the queue itself refuses a second post on the same one.
 function videoProblem(row: VideoRow | undefined, brandId: string | null) {
   if (!row) return 'This video no longer exists.';
-  if (row.pipeline_niche_id) return 'This is an automated pipeline video; automation publishes it.';
-  if (row.leased) return 'This video is being distributed by another process. Try again in a few minutes.';
+  if (row.pipeline_niche_id) return 'Automation already posted this video.';
   if (!['rendered', 'drafted', 'scheduled', 'published'].includes(row.status)) return `This video is ${row.status}, not rendered.`;
-  if (!row.preview_url) {
-    return row.preview_error ? `The preview upload failed: ${row.preview_error}`
-      : row.preview_requested_at ? 'The preview is still uploading. Try again when it is ready.'
-      : 'Upload the preview first.';
-  }
+  if (!row.preview_url) return 'This video was never uploaded. Upload its file instead.';
   if (brandId && row.niche_id !== brandId) return 'This video belongs to another brand.';
   return null;
 }
@@ -92,8 +84,7 @@ async function add(tx: postgres.TransactionSql, { requestId, source, brandId, ty
   let media: string;
   const videoId = 'videoId' in source ? source.videoId : null;
   if ('videoId' in source) {
-    const [row] = await tx<VideoRow[]>`select v.status, v.pipeline_niche_id, v.preview_url, v.preview_requested_at, v.preview_error,
-        coalesce(v.distribution_lease_until > now(), false) as leased, t.niche_id
+    const [row] = await tx<VideoRow[]>`select v.status, v.pipeline_niche_id, v.preview_url, t.niche_id
       from videos v join tips t on t.id = v.tip_id where v.id = ${source.videoId} for update of v`;
     const problem = videoProblem(row, brandId);
     if (problem) throw new Refuse(problem);
@@ -131,36 +122,4 @@ async function add(tx: postgres.TransactionSql, { requestId, source, brandId, ty
     throw new Refuse(`This video already has a post on ${taken.join(', ')}. Nothing was added.`);
   }
   if (videoId) await syncVideo(tx, videoId, type === 'draft' ? 'Drafted' : 'Scheduled');
-}
-
-/** Asks the studio worker to upload a manual render's preview. Returns '' on success. */
-export async function requestPreview(videoId: string): Promise<string> {
-  try {
-    await requireWrite();
-  } catch (error) {
-    return (error as Error).message;
-  }
-  if (!z.uuid().safeParse(videoId).success) return 'Choose a valid video.';
-  try {
-    const problem = await write(async tx => {
-      // NOTIFY is delivered on commit only, and RETURNING skips ineligible rows.
-      const { count } = await tx`update videos set preview_requested_at = now(), preview_error = null
-        where id = ${videoId} and pipeline_niche_id is null and status = 'rendered' and cardinality(post_ids) = 0
-          and submission_started_at is null and preview_url is null
-        returning pg_notify('glacier_studio', '')`;
-      if (count) return null;
-      const [ready] = await tx`select 1 from videos where id = ${videoId} and preview_url is not null`;
-      return ready ? '' : 'Only unposted manual renders can get a preview.';
-    });
-    if (problem !== null) return problem;
-  } catch (error) {
-    console.error(error);
-    return 'Could not request the preview. Check the dashboard database permissions and migrations.';
-  }
-  try {
-    await wakeStudio();
-  } catch {
-    return 'Preview requested, but the local worker could not start. Run pnpm pipeline studio.';
-  }
-  return '';
 }

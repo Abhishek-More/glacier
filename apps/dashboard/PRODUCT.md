@@ -16,13 +16,13 @@ Glacier helps the operator keep each brand publishing on schedule. They should b
 
 ## Positioning
 
-The operator can ask for any of this in plain words on Overview, which is a chat that looks things up across every page. It can also offer changes to posts, comment replies, videos, automation and alerts, and post a video the operator attaches. Each one is a card, and nothing happens until the operator presses its button.
+The operator can ask for any of this in plain words on Overview, which is a chat that looks things up across every page. It can also offer changes to posts, comment replies, brand settings and alerts, and post a video the operator attaches. Each one is a card, and nothing happens until the operator presses its button.
 
-Glacier links the production run and video to its individual channel posts, comments, performance and costs. A video can succeed on one channel while another channel is still queued or needs intervention.
+Glacier links each video to its individual channel posts, comments and performance. It doesn't make videos; the operator uploads finished ones. A video can succeed on one channel while another channel is still queued or needs intervention.
 
 ## Operating Context
 
-The operator checks the daily agenda, follows videos in progress, reviews videos and manages publishing. They can adjust channel automation, review comments and compare results across brands. Real data is private to the operator; signed-out visitors get a read-only demo with sample numbers. It is used on desktop and mobile web.
+The operator checks the daily agenda, uploads videos and manages publishing. They can adjust channel automation, review comments and compare results across brands. Real data is private to the operator; signed-out visitors get a read-only demo with sample numbers. It is used on desktop and mobile web.
 
 ## Capabilities and Constraints
 

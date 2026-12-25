@@ -1,17 +1,17 @@
 {
-  "name": "@glacier/quality-checks",
+  "name": "@glacier/database",
   "private": true,
   "type": "module",
   "engines": { "node": "24.x" },
-  "exports": "./index.ts",
+  "scripts": {
+    "migrate": "node --env-file-if-exists=../../.env src/migrate.ts",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
-    "@glacier/claude": "workspace:*"
+    "postgres": "^4.3.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
-  },
-  "scripts": {
-    "typecheck": "tsc --noEmit"
   }
 }

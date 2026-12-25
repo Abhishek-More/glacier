@@ -49,17 +49,12 @@ export function Unavailable() {
   return <Empty>This can't be loaded right now. See <Link href="/settings?view=health" className="text-primary">System health</Link>.</Empty>;
 }
 
-const isStalled = (v: Video) => v.status === 'generating' && Date.now() - v.updated_at.getTime() > (v.stage === 'Queued' ? 20 : 10) * 60_000;
-
 export function videoStatus(video: Video): [string, Tone] {
-  if (isStalled(video)) return ['Stalled', 'warning'];
   switch (video.status) {
-    case 'generating': return [video.stage ?? 'Generating', 'accent'];
     case 'rendered': return ['Rendered', 'neutral'];
     case 'drafted': return ['Drafted', 'accent'];
     case 'scheduled': return ['Scheduled', 'success'];
     case 'published': return ['Published', 'success'];
-    case 'failed': return ['Failed', 'danger'];
   }
 }
 
@@ -67,16 +62,6 @@ export function VideoStatus({ video }: { video: Video }) {
   const [label, tone] = videoStatus(video);
   return <Status tone={tone}>{label}</Status>;
 }
-
-// When the run stopped: now while running (post-render stages included), the failure time, else the last stage.
-export function runEnd(video: Video) {
-  if (video.status === 'generating') return Date.now();
-  if (video.status === 'failed') return video.updated_at.getTime();
-  const last = video.stages.at(-1);
-  return last ? Date.parse(last.at) : (video.rendered_at ?? video.updated_at).getTime();
-}
-
-export const elapsed = (video: Video) => (runEnd(video) - video.created_at.getTime()) / 1000;
 
 export function ChannelCell({ name, picture, identifier, detail }: { name: string; picture?: string; identifier: string; detail?: string }) {
   return (

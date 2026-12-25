@@ -32,8 +32,8 @@ export function Jump({ label, value, options }: { label: string; value: string; 
   </NativeSelect>;
 }
 
-// Re-renders the server components: every 3s while a video is generating, otherwise every 30s.
-export function Refresh({ active }: { active: boolean }) {
+/** Re-renders the server components every 30s. */
+export function Refresh() {
   const router = useRouter();
   const [pending, start] = useTransition();
   useEffect(() => {
@@ -42,13 +42,13 @@ export function Refresh({ active }: { active: boolean }) {
       // Sample data has nothing new to fetch, and public visitors shouldn't keep the database awake.
       if (!document.hidden && !document.querySelector('[data-demo]')) start(() => router.refresh());
     };
-    const interval = setInterval(refresh, active ? 3000 : 30_000);
+    const interval = setInterval(refresh, 30_000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [router, active, pending]);
+  }, [router, pending]);
   return null;
 }
 

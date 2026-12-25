@@ -30,8 +30,7 @@ if [ ! -f .env ]; then
   ask GOOGLE_CLIENT_SECRET 'Google OAuth client secret'
   ask FACEBOOK_APP_ID 'Meta app ID (Facebook and Instagram)'
   ask FACEBOOK_APP_SECRET 'Meta app secret'
-  ask OPENAI_API_KEY 'OpenAI API key (scripts, checks, comment replies and chat)'
-  ask ELEVENLABS_API_KEY 'ElevenLabs API key (voice)'
+  ask OPENAI_API_KEY 'OpenAI API key (comment replies and chat)'
   ask RESEND_API_KEY 'Resend API key (email alerts)'
   if [ -n "$DOMAIN" ]; then
     dashboard="https://glacier.$DOMAIN" profile=https
@@ -49,7 +48,6 @@ GOOGLE_CLIENT_SECRET='$GOOGLE_CLIENT_SECRET'
 FACEBOOK_APP_ID='$FACEBOOK_APP_ID'
 FACEBOOK_APP_SECRET='$FACEBOOK_APP_SECRET'
 OPENAI_API_KEY='$OPENAI_API_KEY'
-ELEVENLABS_API_KEY='$ELEVENLABS_API_KEY'
 RESEND_API_KEY='$RESEND_API_KEY'
 # Sender on a domain verified in Resend. Blank only delivers to your own Resend account's address.
 ALERT_FROM=''
@@ -90,9 +88,6 @@ In your Meta app:
   $dashboard/channels/callback/meta
   Webhook $dashboard/meta, verify token META_VERIFY_TOKEN in deploy/.env
 
-Then sign in, connect accounts in Channels, and pick channels and times in Automation.
+Then sign in, connect accounts in Channels and upload a video in Compose.
 To use Glacier from Claude, ChatGPT or another AI app, press the overlapping logos on the Overview page.
-To write scripts from the dashboard, sign the worker in once, from the deploy folder:
-  docker compose exec worker claude auth login
-  docker compose exec worker codex login --device-auth
 EOF

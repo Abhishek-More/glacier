@@ -117,20 +117,13 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
         });
       }
       if (settings.queue_low) {
-        // Automated brands make each video shortly before its slot, so an empty calendar is normal. They run out of topics.
-        const brands = await sql`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, cardinality(n.publish_times) as daily,
-            array_agg(c.integration_id) as channels, bool_or(c.automated) and cardinality(n.publish_times) > 0 as automated,
-            (select count(*)::int from tips t where t.niche_id = n.id and (t.status = 'approved' or (n.cloud_pilot_start is not null and t.status = 'draft'))
-              and not exists (select 1 from videos v where v.tip_id = t.id and (v.pipeline_niche_id is not null
-                or v.status in ('drafted', 'scheduled', 'published') or v.submission_started_at is not null))) as topics
+        const brands = await sql`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, array_agg(c.integration_id) as channels
           from niches n join channels c on c.niche_id = n.id where n.status = 'active' group by n.id`;
         const low = brands.flatMap(b => {
           const own = posts.filter(p => b.channels.includes(p.account_id));
-          const key = `queue:${b.id}`;
-          if (b.automated) return b.topics >= 2 * b.daily ? [] : { key, title: b.name, detail: `${plural(b.topics, 'topic')} left for ${plural(b.daily, 'post')} a day.` };
           // A brand that stopped posting two weeks ago is resting, not running out.
           if (!own.some(p => p.publish_at <= now) || own.some(p => p.state === 'queued' && p.publish_at > now)) return [];
-          return { key, title: b.name, detail: 'Nothing is scheduled for the next 2 days.' };
+          return { key: `queue:${b.id}`, title: b.name, detail: 'Nothing is scheduled for the next 2 days.' };
         });
         await cleared('queue:', low);
         await alert(low, {
@@ -138,16 +131,6 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
           action: 'Compose a post', path: () => '/publishing/new',
         });
       }
-    },
-    async videos() {
-      if (!settings.video_failed) return;
-      const failed = await sql`select v.id, v.updated_at, v.error, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title,
-          coalesce(nullif(n.brand_name, ''), n.name) as brand
-        from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id where v.status = 'failed' and v.updated_at > ${since}`;
-      await alert(failed.map(v => ({ key: `video:${v.id}:${+v.updated_at}`, id: v.id, title: v.title, detail: `${v.brand}. ${plain(v.error ?? '') || 'No reason was recorded.'}` })), {
-        subject: items => items.length === 1 ? 'A video failed to finish' : `${items.length} videos failed to finish`,
-        action: 'Open the video', path: items => items.length === 1 ? `/videos/${items[0].id}` : '/videos?status=failed',
-      });
     },
     async comments() {
       if (!settings.comments_waiting) return;

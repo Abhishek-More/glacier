@@ -95,7 +95,7 @@ Comments work for YouTube, Facebook and Instagram accounts linked to a Facebook 
 
 ### Use it from Claude, ChatGPT or another AI app
 
-Ask your AI app about your schedule, comments and numbers, or have it move posts, answer comments, make videos and change automation, without opening the dashboard. It shows you each change before running it.
+Ask your AI app about your schedule, comments and numbers, or have it move posts, answer comments and change settings, without opening the dashboard. It shows you each change before running it.
 
 Once Google sign-in is set up, open **Overview** and press the overlapping logos at the top:
 

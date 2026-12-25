@@ -42,7 +42,7 @@ async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchPa
   return <>
     {open && <div className="flex justify-end"><Connect /></div>}
     <Access />
-    <Refresh active={false} />
+    <Refresh />
     {note && <p role={saved ? 'status' : 'alert'} className={saved ? 'text-muted-foreground' : 'text-destructive'}>{note}</p>}
     <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 lg:mt-1">
       <Accounts open={open} />

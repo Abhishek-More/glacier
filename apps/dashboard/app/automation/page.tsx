@@ -50,7 +50,7 @@ async function Automation({ searchParams }: Pick<PageProps<'/automation'>, 'sear
   </>;
   return (
     <Shell section="/automation" header={header}>
-      <Refresh active={false} />
+      <Refresh />
       <AutomationList rows={rows} brands={data.brands} scope={scope?.id} access={access} paused={data.paused} />
       <p className="flex items-start gap-2 text-muted-foreground"><Clock size={16} className="mt-0.5 shrink-0" aria-hidden />
         {drifting.length

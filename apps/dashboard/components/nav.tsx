@@ -1,6 +1,6 @@
 import { CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Settings, Wallet, Workflow } from 'lucide-react';
 
-/** `studio` links are for making videos and what that costs. Customers don't get them; see isStudio() in lib/data.ts. */
+/** `studio` links are for the operator's video library, brand settings and costs. Customers don't get them; see isStudio() in lib/data.ts. */
 export const NAV = {
   Workspace: [
     { href: '/', label: 'Overview', icon: LayoutGrid },

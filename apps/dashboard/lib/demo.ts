@@ -2,7 +2,7 @@ import 'server-only';
 import { read } from './data';
 import type { Channel, Post } from './posts';
 
-// Channels and posts for signed-out visitors. These tables exist only in the demo schema (apps/generator/db/023_demo.sql),
+// Channels and posts for signed-out visitors. These tables exist only in the demo schema (packages/database/db/023_demo.sql),
 // which read() selects for them.
 
 export const demoChannels = () => read(tx => tx<Channel[]>`

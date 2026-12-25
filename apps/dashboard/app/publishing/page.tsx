@@ -81,7 +81,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
     const match = recent?.find(p => p.id === post);
     const detail = match && item(match);
     return <Shell section="/publishing">
-      <Refresh active={false} />
+      <Refresh />
       <Panel title="Post details" action={<Link href="/publishing">All posts</Link>}>
         {!recent ? <Unavailable /> : !detail ? <Empty>This post is gone, or more than 30 days away.</Empty> :
           <ul className="px-5"><PostRow items={[detail]}><PostActions item={detail} open={open} /></PostRow></ul>}
@@ -97,7 +97,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   </>;
   return (
     <Shell section="/publishing" header={header}>
-      <Refresh active={false} />
+      <Refresh />
       <Access />
       {clock?.stopped && <TimerStopped />}
       <Calendar day={day} first={first} end={end} now={Date.now()} items={items}
