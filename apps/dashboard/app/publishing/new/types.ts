@@ -13,12 +13,14 @@ export type PublishInput = {
   requestId: string;
   source: { videoId: string } | { uploadId: string };
   brandId: string | null;
+  /** Told to Instagram, which may label the post. */
+  madeWithAi: boolean;
   type: 'draft' | 'now' | 'schedule';
   date: string;
   destinations: { id: string; title: string; caption: string; hashtags: string; visibility: Visibility }[];
 };
 
-export type Brand = { id: string; name: string; defaultCaption: string; hashtags: string; disclosure: string };
+export type Brand = { id: string; name: string; defaultCaption: string; hashtags: string; disclosure: string; madeWithAi: boolean };
 /** A connected channel; brandId is null if neither a saved route nor a unique name matches. */
 export type Destination = {
   id: string; name: string; profile: string; identifier: string; brandId: string | null; disabled: boolean; reconnect: boolean;

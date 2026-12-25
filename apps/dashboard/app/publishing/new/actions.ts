@@ -20,6 +20,8 @@ const Input = z.strictObject({
   requestId: z.uuid(),
   source: z.union([z.strictObject({ videoId: z.uuid() }), z.strictObject({ uploadId: z.uuid() })]),
   brandId: z.uuid().nullable(),
+  // Chat cards from before this was asked don't have it. Every post was marked then.
+  madeWithAi: z.boolean().default(true),
   type: z.enum(['draft', 'now', 'schedule']),
   date: z.iso.datetime(),
   destinations: z.array(z.strictObject({
@@ -55,7 +57,7 @@ export async function publish(input: PublishInput): Promise<Result> {
   }
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'Check the post details.' };
-  const { requestId, source, brandId, type, destinations } = parsed.data;
+  const { requestId, source, brandId, madeWithAi, type, destinations } = parsed.data;
   if (new Set(destinations.map(d => d.id)).size !== destinations.length) return { ok: false, message: 'Each channel can be chosen once.' };
   const now = Date.now();
   const at = type === 'now' ? new Date(now) : new Date(parsed.data.date);
@@ -64,7 +66,7 @@ export async function publish(input: PublishInput): Promise<Result> {
   }
 
   try {
-    await write(tx => add(tx, { requestId, source, brandId, type, destinations }, at));
+    await write(tx => add(tx, { requestId, source, brandId, madeWithAi, type, destinations }, at));
   } catch (error) {
     if (error instanceof Refuse) return { ok: false, message: error.message };
     console.error(error);
@@ -80,7 +82,7 @@ export async function publish(input: PublishInput): Promise<Result> {
   };
 }
 
-async function add(tx: postgres.TransactionSql, { requestId, source, brandId, type, destinations }: Omit<PublishInput, 'date'>, at: Date) {
+async function add(tx: postgres.TransactionSql, { requestId, source, brandId, madeWithAi, type, destinations }: Omit<PublishInput, 'date'>, at: Date) {
   let media: string;
   const videoId = 'videoId' in source ? source.videoId : null;
   if ('videoId' in source) {
@@ -110,7 +112,8 @@ async function add(tx: postgres.TransactionSql, { requestId, source, brandId, ty
     const hashtags = d.hashtags.split(/[\s,]+/).filter(Boolean).map(t => t.startsWith('#') ? t : `#${t}`).join(' ');
     return {
       account_id: d.id, video_id: videoId, request_id: requestId, state: type === 'draft' ? 'draft' : 'queued', publish_at: at,
-      title: d.title, caption: [d.caption, hashtags].filter(Boolean).join('\n\n'), visibility: key === 'youtube' ? d.visibility : 'public', media_url: media,
+      title: d.title, caption: [d.caption, hashtags].filter(Boolean).join('\n\n'), visibility: key === 'youtube' ? d.visibility : 'public',
+      made_with_ai: madeWithAi, media_url: media,
     };
   });
   // Waits for a copy of this request that is still saving, then skips what it added.

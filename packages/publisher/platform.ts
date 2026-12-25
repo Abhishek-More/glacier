@@ -8,6 +8,8 @@ export type Job = {
   title: string;
   caption: string;
   visibility: 'public' | 'unlisted' | 'private';
+  /** Told to Instagram, which may label the post. */
+  madeWithAi: boolean;
   mediaUrl: string;
   /** The handle saved by an earlier run, or null when this post never started. */
   upload: Upload | null;

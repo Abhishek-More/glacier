@@ -7,7 +7,7 @@ import { Access } from '../../../components/access';
 import { Panel, Unavailable } from '../../../components/bits';
 import { Shell } from '../../../components/shell';
 import { Logo } from '../../../components/nav';
-import { localTimes } from '../../../lib/brands';
+import { lastMadeWithAi, localTimes } from '../../../lib/brands';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read, videoDisplayStatus } from '../../../lib/data';
 import { platform, today } from '../../../lib/format';
@@ -42,7 +42,7 @@ const composerData = (wanted: string | null) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
     tx<(Brand & { times: string[]; channels: { id: string; platform: string }[] })[]>`
       select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
-        ${localTimes(tx)} as times, ${savedChannels(tx)} as channels from niches n order by 2`,
+        ${lastMadeWithAi(tx)} as "madeWithAi", ${localTimes(tx)} as times, ${savedChannels(tx)} as channels from niches n order by 2`,
     tx<Product[]>`select p.id, p.niche_id as "brandId", p.name, p.category, coalesce(nullif(btrim(p.affiliate_url), ''), p.url) as link,
         nullif(btrim(p.affiliate_url), '') is not null as affiliate,
         coalesce(array_agg(tp.tip_id) filter (where tp.tip_id is not null), '{}') as "tipIds"

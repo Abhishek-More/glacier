@@ -64,6 +64,8 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
   const [selected, setSelected] = useState(() => defaults(initial?.brandId ?? ''));
   const [productIds, setProductIds] = useState<string[]>([]);
   const [edits, setEdits] = useState<Record<string, Partial<Fields>>>({});
+  // null: whatever the brand's last Instagram post said.
+  const [ai, setAi] = useState<boolean | null>(null);
   const [tab, setTab] = useState(SHARED);
   const [shown, setShown] = useState('');
   const [step, setStep] = useState(0);
@@ -102,6 +104,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
     return { channel, key, fields, caption, hashtags, text: [caption, hashtags].filter(Boolean).join('\n\n') };
   });
   const platforms = [...new Map(posts.map(p => [p.key, p])).values()];
+  const madeWithAi = ai ?? brand?.madeWithAi ?? false;
   const problems: string[] = [];
   if (!brandKey) problems.push('Choose a brand.');
   else if (!posts.length) problems.push('Choose at least one channel.');
@@ -135,6 +138,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
     setSelected(defaults(id));
     setSlot(initialDate ? null : undefined);
     setProductIds([]);
+    setAi(null);
     setTab(SHARED);
     setEdits({});
   }
@@ -158,7 +162,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
       submitted.current = {
         requestId: crypto.randomUUID(), type: mode, date: (scheduled ?? new Date()).toISOString(),
         source: source.kind === 'video' ? { videoId: source.id } : { uploadId: source.id },
-        brandId: brandKey === NONE ? null : brandKey,
+        brandId: brandKey === NONE ? null : brandKey, madeWithAi,
         destinations: posts.map(({ channel, key, fields, caption, hashtags }) => ({
           id: channel.id, title: fields.title.trim(), caption, hashtags,
           visibility: key === 'youtube' ? fields.visibility : 'public',
@@ -237,6 +241,11 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
             <Editor fields={fields} active={active} platforms={platforms} customized={!!edits[current]}
               onChange={change => setEdits(all => ({ ...all, [current]: { ...all[current], ...change } }))}
               reset={() => setEdits(({ [current]: _, ...rest }) => rest)} />
+            {platforms.some(p => p.key === 'instagram') && (!active || active.key === 'instagram') && <Label className="items-start font-normal">
+              <Checkbox className="mt-0.5" checked={madeWithAi} onCheckedChange={setAi} />
+              <span><span className="block font-[570]">Made with AI</span>
+                <span className={hint}>Glacier tells Instagram, which may show a label on the post.</span></span>
+            </Label>}
             {brand && <Products key={brand.id} products={products.filter(p => p.brandId === brand.id)} tipId={render?.tipId} selected={productIds}
               onToggle={id => setProductIds(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])} />}
           </>}
@@ -294,7 +303,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <PlatformIcon identifier={key} size={26} /><span className="w-[90px] text-base font-semibold">{platform(key).name}</span>
                 <span className="min-w-0 flex-1 truncate text-muted-foreground" title={channel.name}>{account(channel)}</span>
-                <span className={done ? 'font-medium text-success' : hint}>{done ? { schedule: 'Scheduled', draft: 'Draft', now: 'Publishing' }[mode] : VISIBILITY[fields.visibility]}</span>
+                <span className={done ? 'font-medium text-success' : hint}>{done ? { schedule: 'Scheduled', draft: 'Draft', now: 'Publishing' }[mode] : `${VISIBILITY[fields.visibility]}${key === 'instagram' && madeWithAi ? ' · Made with AI' : ''}`}</span>
               </div>
               {!done && <div className="space-y-2 leading-[23px] wrap-anywhere sm:pl-[38px]">
                 {key !== 'instagram' && fields.title.trim() && <p className="font-semibold">{fields.title.trim()}</p>}

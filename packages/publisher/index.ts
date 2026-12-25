@@ -19,7 +19,7 @@ function readable(url: string) {
 }
 
 type Post = {
-  id: string; account_id: string; title: string; caption: string; visibility: Job['visibility']; media_url: string;
+  id: string; account_id: string; title: string; caption: string; visibility: Job['visibility']; made_with_ai: boolean; media_url: string;
   upload: Upload | null; upload_started_at: Date | null; attempts: number;
 };
 export type Summary = { published: number; waiting: number; failed: number };
@@ -58,7 +58,7 @@ export async function publishDue(sql: postgres.Sql, ms: number): Promise<Summary
       where case when p.state = 'queued' then p.publish_at else coalesce(p.next_at, p.publish_at) end <= now()
         and p.state in ('queued', 'publishing') and (p.claimed_until is null or p.claimed_until < now())
       order by next.turn, next.due limit ${BATCH} for update of p skip locked)
-    returning id, account_id, title, caption, visibility, media_url, upload, upload_started_at, attempts`;
+    returning id, account_id, title, caption, visibility, made_with_ai, media_url, upload, upload_started_at, attempts`;
   const signal = AbortSignal.timeout(ms);
   // One post losing the database must not cut the others short. Its claim ends and the next run asks the platform.
   const results = await Promise.allSettled(posts.map(post => publish(sql, post, claim, signal)));
@@ -90,7 +90,7 @@ async function publish(sql: postgres.Sql, post: Post, claim: string, signal: Abo
     const proof = account.platform === 'youtube' ? '' : await metaProof(sql, account, token);
     const done = await PLATFORMS[account.platform]({
       account: account.external_id, token, proof, title: post.title, caption: post.caption,
-      visibility: post.visibility, mediaUrl: readable(post.media_url), upload: post.upload, startedAt: post.upload_started_at, signal,
+      visibility: post.visibility, madeWithAi: post.made_with_ai, mediaUrl: readable(post.media_url), upload: post.upload, startedAt: post.upload_started_at, signal,
       async save(upload) {
         startedAt = new Date();
         const { count } = await sql`update posts set upload = ${sql.json(upload)}, upload_started_at = ${startedAt}, updated_at = now() where ${mine()}`;

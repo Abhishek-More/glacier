@@ -20,6 +20,8 @@ export type Brand = {
   times: string[];
   default_caption: string;
   hashtags: string;
+  /** What the brand's latest Instagram post said, which new ones start with. */
+  made_with_ai: boolean;
   channels: { id: string; platform: string }[];
 };
 
@@ -27,9 +29,13 @@ export type Brand = {
 export const localTimes = (tx: Tx) => tx`array(select to_char(((now() at time zone n.time_zone)::date + t)
   at time zone n.time_zone at time zone ${ZONE}, 'HH24:MI') from unnest(n.publish_times) t order by 1)`;
 
+/** Whether a niche's (alias n) latest Instagram post was marked as made with AI. */
+export const lastMadeWithAi = (tx: Tx) => tx`coalesce((select p.made_with_ai from posts p join channels c on c.integration_id = p.account_id
+  where c.niche_id = n.id and c.platform = 'instagram' order by p.publish_at desc limit 1), false)`;
+
 export const brandSettings = () => read(async tx => [...await tx<Brand[]>`
   select n.id, n.xmin::text as version, coalesce(nullif(n.brand_name, ''), n.name) as name, n.name as niche, n.status,
-    ${localTimes(tx)} as times, n.default_caption, n.hashtags, ${savedChannels(tx)} as channels
+    ${localTimes(tx)} as times, n.default_caption, n.hashtags, ${lastMadeWithAi(tx)} as made_with_ai, ${savedChannels(tx)} as channels
   from niches n order by 3`]);
 
 /** The brand with this name, made if there is none. */

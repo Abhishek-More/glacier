@@ -193,8 +193,9 @@ export const CHANGE_TOOLS = {
     input: z.object({
       ref: z.string().describe('A video ref from list_videos, or an attached one, such as u1.'), brand: text('Brand or account name for an attached video, which needs one. Null for the others.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
       title: text('Up to 100 characters. An attached video needs one.'), caption: text('Without hashtags.'), hashtags: text('Separated by spaces.'),
+      made_with_ai: z.boolean().nullable().describe("Whether AI made the video, which Instagram may label. Only set it when the operator says so. Null repeats the brand's last Instagram post."),
     }),
-    async run({ ref, brand: wanted, when, time, platforms, title, caption, hashtags }, { refs, uploads, slots, brands, offer }) {
+    async run({ ref, brand: wanted, when, time, platforms, title, caption, hashtags, made_with_ai }, { refs, uploads, slots, brands, offer }) {
       const upload = uploads.get(ref.trim());
       const found = await refs.find(ref);
       if (!upload && found?.kind !== 'videos') return { error: `Unknown video ${ref}. Use list_videos first.` };
@@ -224,17 +225,20 @@ export const CHANGE_TOOLS = {
       if (!name || name.length > 100) return { error: 'The title has to be 1 to 100 characters.' };
       const long = targets.find(c => full.length > captionLimit(platform(c.identifier).key) || body.length > 5000 || tags.length > 1000);
       if (long) return { error: `The caption is too long for ${platform(long.identifier).name}.` };
+      const madeWithAi = made_with_ai ?? brand.made_with_ai;
+      const onInstagram = targets.some(c => platform(c.identifier).key === 'instagram');
       offer({
         targets: [`video:${id}`],
         action: { type: 'publish', title: name, input: {
-          requestId: crypto.randomUUID(), source: upload ? { uploadId: id } : { videoId: id }, brandId: brand.id, type: when, date: at.toISOString(),
+          requestId: crypto.randomUUID(), source: upload ? { uploadId: id } : { videoId: id }, brandId: brand.id, madeWithAi, type: when, date: at.toISOString(),
           destinations: targets.map(c => ({ id: c.id, title: platform(c.identifier).key === 'instagram' ? '' : name, caption: body, hashtags: tags, visibility: 'public' })),
         } },
         view: {
           items: [{ title: name, detail: [...new Set(targets.map(c => c.name))].join(', '), preview: render.preview, platforms: targets.map(c => c.identifier),
             ...when === 'now' ? { to: 'Now' } : when === 'draft' ? { to: 'Draft', day: `${longDate.format(at)}, ${clock.format(at)}` } : { to: clock.format(at), day: `${longDate.format(at)}, New York time` } }],
           text: full, confirm: { now: 'Publish now', draft: 'Save draft', schedule: 'Schedule' }[when], dismiss: 'Not now',
-          note: when === 'now' ? 'It goes out publicly right away.' : undefined,
+          note: [when === 'now' && 'It goes out publicly right away.',
+            onInstagram && `Instagram is told it was ${madeWithAi ? '' : 'not '}made with AI.`].filter(Boolean).join(' ') || undefined,
         },
       });
       return { ...OFFERED, time: when === 'now' ? 'now' : `${date.format(at)}, ${clock.format(at)}`, accounts: targets.map(c => `${c.name} on ${platform(c.identifier).name}`), title: name };

@@ -85,8 +85,7 @@ export async function instagram(job: Job): Promise<Release> {
   if (!job.upload?.uploaded) {
     const size = await mediaSize(job.mediaUrl, job.signal);
     const { id } = await post<{ id?: string }>(`${job.account}/media`, {
-      // ponytail: every video is marked as made with AI, as before. Ask in Compose once people post their own footage.
-      media_type: 'REELS', upload_type: 'resumable', caption: job.caption, is_ai_generated: 'true',
+      media_type: 'REELS', upload_type: 'resumable', caption: job.caption, is_ai_generated: String(job.madeWithAi),
     });
     if (!id) throw new Error('Meta did not return a container id');
     await job.save({ id, size });
