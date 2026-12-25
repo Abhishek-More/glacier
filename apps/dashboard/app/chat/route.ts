@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { answer, nameChat } from '../../lib/assistant';
 import { DECISION_COLUMNS } from '../../lib/assistant-changes';
 import { MAX_MESSAGE, MAX_VIDEOS, type Decision, type Event, type Message } from '../../lib/chat';
+import { read, write, writer } from '../../lib/data';
 import { isDemo } from '../../lib/session';
-import { requireWrite, writeDb } from '../../lib/studio';
+import { requireWrite } from '../../lib/studio';
 
 // GET lists chats, or reads ?id. POST sends a message and streams the reply as JSON lines. PATCH stops a reply.
 export const maxDuration = 300;
@@ -21,14 +22,13 @@ const Stop = z.object({ id: z.uuid(), reply: z.object({
 export async function GET(request: Request) {
   if (await isDemo()) return fail(401, 'Sign in to see your chats.');
   const id = new URL(request.url).searchParams.get('id');
-  const sql = writeDb();
   if (id === null) {
-    return Response.json(await sql`select id, title, updated_at from chats order by updated_at desc limit 200`, { headers: { 'Cache-Control': 'no-store' } });
+    return Response.json(await read(tx => tx`select id, title, updated_at from chats order by updated_at desc limit 200`), { headers: { 'Cache-Control': 'no-store' } });
   }
   if (!z.uuid().safeParse(id).success) return fail(404, 'This chat no longer exists.');
-  const [chat] = await sql`select title, messages, run is not null and run_at > now() - make_interval(secs => ${maxDuration}) as running from chats where id = ${id}`;
+  const [chat] = await read(tx => tx`select title, messages, run is not null and run_at > now() - make_interval(secs => ${maxDuration}) as running from chats where id = ${id}`);
   if (!chat) return fail(404, 'This chat no longer exists.');
-  const changes = await sql<(Decision & { id: string })[]>`select id, ${sql.unsafe(DECISION_COLUMNS)} from chat_changes where chat_id = ${id}`;
+  const changes = await read(tx => tx<(Decision & { id: string })[]>`select id, ${tx.unsafe(DECISION_COLUMNS)} from chat_changes where chat_id = ${id}`);
   return Response.json({ ...chat, changes: Object.fromEntries(changes.map(({ id: change, ...decision }) => [change, decision])) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
@@ -37,20 +37,20 @@ export async function POST(request: Request) {
   const parsed = Send.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, `Write a message of up to ${MAX_MESSAGE} characters.`);
   const { id, text, keep, videos } = parsed.data;
-  const sql = writeDb();
+  const save = await writer();
   const run = crypto.randomUUID();
   // The browser only names an upload; where its file is comes from the record made when it was stored.
-  const stored = new Map(videos.length ? (await sql<{ id: string; path: string }[]>`select id, path from manual_uploads where id = any(${videos.map(v => v.id)}::uuid[])`)
+  const stored = new Map(videos.length ? (await read(tx => tx<{ id: string; path: string }[]>`select id, path from manual_uploads where id = any(${videos.map(v => v.id)}::uuid[])`))
     .map(u => [u.id, u.path]) : []);
   if (videos.some(v => !stored.has(v.id))) return fail(400, 'An attached video is no longer available. Attach it again.');
   const message: Message = { role: 'user', text, ...(videos.length && { videos: videos.map(v => ({ ...v, url: stored.get(v.id)! })) }) };
   const topic = text || videos[0].name;
   // `keep` drops the messages an edit or a retry replaces.
-  const [chat] = await sql<{ messages: Message[] }[]>`
-    insert into chats (id, title, messages, run, run_at) values (${id}, ${topic.slice(0, 60)}, ${sql.json([message] as never)}, ${run}, now())
+  const [chat] = await save(tx => tx<{ messages: Message[] }[]>`
+    insert into chats (id, title, messages, run, run_at) values (${id}, ${topic.slice(0, 60)}, ${tx.json([message] as never)}, ${run}, now())
     on conflict (id) do update set run = excluded.run, run_at = now(), updated_at = now(),
       messages = coalesce((select jsonb_agg(m order by n) from jsonb_array_elements(chats.messages) with ordinality e(m, n) where n <= ${keep}), '[]') || excluded.messages
-    returning messages`;
+    returning messages`);
 
   const encoder = new TextEncoder();
   const stopped = new AbortController();
@@ -65,16 +65,16 @@ export async function POST(request: Request) {
   async function work() {
     // Stopping, or sending again from another tab, takes the run away from this request.
     const watch = setInterval(async () => {
-      const [row] = await sql`select 1 from chats where id = ${id} and run = ${run}`.catch(() => [1]);
+      const [row] = await save(tx => tx`select 1 from chats where id = ${id} and run = ${run}`).catch(() => [1]);
       if (!row) stopped.abort();
     }, 2000);
     const naming = chat.messages.length > 1 ? null : nameChat(topic).then(async title => {
-      await sql`update chats set title = ${title} where id = ${id}`;
+      await save(tx => tx`update chats set title = ${title} where id = ${id}`);
       send({ title });
     }).catch(console.error);
     try {
       const reply = await answer(id, chat.messages, AbortSignal.any([stopped.signal, AbortSignal.timeout((maxDuration - 20) * 1000)]), send);
-      await sql`update chats set messages = messages || ${sql.json([reply] as never)}, run = null, updated_at = now() where id = ${id} and run = ${run}`;
+      await save(tx => tx`update chats set messages = messages || ${tx.json([reply] as never)}, run = null, updated_at = now() where id = ${id} and run = ${run}`);
       send({ done: true });
       await naming;
     } catch (error) {
@@ -95,8 +95,7 @@ export async function PATCH(request: Request) {
   const parsed = Stop.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, 'Reload the page and try again.');
   const { id, reply } = parsed.data;
-  const sql = writeDb();
-  const { count } = await sql`update chats set run = null, updated_at = now(),
-    messages = messages || ${sql.json([{ ...(reply ?? { role: 'assistant', steps: [], parts: [] }), stopped: true }] as never)} where id = ${id} and run is not null`;
+  const { count } = await write(tx => tx`update chats set run = null, updated_at = now(),
+    messages = messages || ${tx.json([{ ...(reply ?? { role: 'assistant', steps: [], parts: [] }), stopped: true }] as never)} where id = ${id} and run is not null`);
   return Response.json({ stopped: count > 0 });
 }

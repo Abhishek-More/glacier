@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { within } from '@glacier/accounts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -35,13 +36,18 @@ async function send(to, message, id) {
   if (!response.ok) throw new Error(`Resend failed (${response.status}): ${(await response.text()).slice(0, 200)}`);
 }
 
-/**
- * One pass over every rule. Each problem is emailed once; `ongoing` ones can be emailed again after they clear.
- * `deliver(to, message, id)` is replaceable for tests.
- */
-export async function alerts(sql, { now = new Date(), deliver = send } = {}) {
+/** One pass over every workspace that asked for emails. `deliver(to, message, id)` is replaceable for tests. */
+export async function alerts(db, options = {}) {
+  for (const { workspace_id } of await db`select workspace_id from alert_settings`) {
+    // Each query runs limited to the workspace, so nobody is emailed about someone else's posts.
+    const sql = (...query) => within(db, workspace_id, tx => tx(...query));
+    await check(sql, workspace_id, options).catch(error => console.error('Alert check failed for a workspace', error.message));
+  }
+}
+
+/** Every rule for one workspace. Each problem is emailed once; `ongoing` ones can be emailed again after they clear. */
+async function check(sql, workspace, { now = new Date(), deliver = send }) {
   const [settings] = await sql`select * from alert_settings`;
-  if (!settings) return;
   const since = new Date(Math.max(+settings.created_at, +now - DAY));
   const link = path => new URL(path, settings.url).href;
 
@@ -52,7 +58,7 @@ export async function alerts(sql, { now = new Date(), deliver = send } = {}) {
     const sent = new Set((await sql`select key from alert_sends where key = any(${keys}::text[])`).map(r => r.key));
     const fresh = items.filter(i => !sent.has(i.key));
     if (!fresh.length) return;
-    await deliver(settings.email, { subject: subject(fresh), items: fresh, action, url: link(path(fresh)) }, fresh.map(i => i.key).sort().join());
+    await deliver(settings.email, { subject: subject(fresh), items: fresh, action, url: link(path(fresh)) }, `${workspace}:${fresh.map(i => i.key).sort().join()}`);
     await sql`insert into alert_sends (key) select unnest(${fresh.map(i => i.key)}::text[]) on conflict do nothing`;
   }
   const cleared = (prefix, current) => sql`delete from alert_sends where starts_with(key, ${prefix}) and key <> all(${current.map(i => i.key)}::text[])`;
@@ -63,7 +69,7 @@ export async function alerts(sql, { now = new Date(), deliver = send } = {}) {
       await deliver(settings.email, {
         subject: 'Glacier alerts are working', action: 'Open Glacier', url: link('/settings'),
         items: [{ title: 'This is a test', detail: 'You’ll hear from Glacier here when something needs you.' }],
-      }, `test:${+settings.test_requested_at}`);
+      }, `${workspace}:test:${+settings.test_requested_at}`);
       await sql`update alert_settings set test_requested_at = null where test_requested_at = ${settings.test_requested_at}`;
     },
     async posts() {

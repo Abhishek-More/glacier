@@ -2,7 +2,7 @@ import 'server-only';
 import { nextDue, publishDue } from '@glacier/publisher';
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache';
 import type postgres from 'postgres';
-import { writeDb } from './studio';
+import { systemDb } from './db';
 
 const DUE = 'posts-due';
 
@@ -12,8 +12,10 @@ async function due() {
   'use cache: remote';
   cacheLife({ stale: 60, revalidate: 900, expire: 86_400 });
   cacheTag(DUE);
-  const sql = writeDb();
+  const sql = systemDb();
   await sql`insert into publisher_health default values on conflict (singleton) do update set last_seen = now()`;
+  // Uploads their owner never finished. Starting another one only clears that workspace's.
+  await sql`delete from upload_staging where updated_at < now() - interval '1 hour'`;
   return (await nextDue(sql))?.getTime() ?? null;
 }
 
@@ -33,7 +35,7 @@ export async function tick(ms: number) {
   const next = await due();
   if (next === null || next > Date.now()) return { idle: true };
   try {
-    const summary = await publishDue(writeDb(), ms);
+    const summary = await publishDue(systemDb(), ms);
     if (summary.published) await announce();
     return summary;
   } finally {

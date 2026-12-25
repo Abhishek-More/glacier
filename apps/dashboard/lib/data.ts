@@ -1,7 +1,9 @@
 import 'server-only';
-import postgres from 'postgres';
+import { within } from '@glacier/accounts';
+import type postgres from 'postgres';
 import type { AlertSettings } from './alerts';
-import { isDemo } from './session';
+import { demoDb, systemDb } from './db';
+import { ADMIN, signedIn } from './session';
 
 export type Stage = { name: string; at: string };
 export type Video = {
@@ -33,22 +35,30 @@ export type Beat = { narration: string; shotHint?: string };
 export type Script = { title: string; hook: string; caption: string; beats: (Beat & { visual: Visual })[] };
 type Tx = postgres.TransactionSql;
 
-const url = process.env.DASHBOARD_DATABASE_URL ?? process.env.DATABASE_URL;
-// ponytail: one small pool per server instance; Neon's pooler absorbs the rest.
-const pool = url ? postgres(url, { max: 3, idle_timeout: 20, connect_timeout: 10, onnotice: () => {} }) : null;
-
 /**
- * Every dashboard read goes through here, never in a write transaction. Signed-out visitors read the demo schema alone:
- * keep table names unqualified, so a table it lacks fails rather than falling back to real data.
+ * Every dashboard read goes through here, and sees only the signed-in workspace. Signed-out visitors read the demo schema
+ * alone: keep table names unqualified, so a table it lacks fails rather than falling back to the real one.
  */
 export async function read<T>(fn: (tx: Tx) => Promise<T>) {
-  if (!pool) throw new Error('Set DATABASE_URL or DASHBOARD_DATABASE_URL');
-  if (!await isDemo()) return (await pool.begin('read only', fn)) as T;
-  return (await pool.begin('read only', async tx => {
-    await tx`set local search_path to demo`;
+  const workspace = await signedIn();
+  return within(workspace ? systemDb() : demoDb(), workspace, async tx => {
+    if (!workspace) await tx`set local search_path to demo`;
     return fn(tx);
-  })) as T;
+  }, 'read only');
 }
+
+/** A write() that keeps working after the request's cookies are out of reach, such as inside a stream. */
+export async function writer() {
+  const workspace = await signedIn();
+  if (!workspace) throw new Error('Sign in to make changes.');
+  return <T>(fn: (tx: Tx) => Promise<T>) => within(systemDb(), workspace, fn);
+}
+
+/** Runs `fn` in one transaction limited to the signed-in workspace. Doesn't check where the request came from: call requireWrite() first. */
+export const write = async <T>(fn: (tx: Tx) => Promise<T>) => (await writer())(fn);
+
+/** The Google account this workspace belongs to. ADMIN fills in until its first sign-in, or without Google sign-in. */
+export const owner = () => read(async tx => (await tx<{ email: string | null }[]>`select email from workspaces`)[0]?.email ?? ADMIN);
 
 /** A video counts as published once any of its posts is out. */
 export const videoDisplayStatus = (tx: Tx) => tx`case

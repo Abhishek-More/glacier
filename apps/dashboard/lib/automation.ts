@@ -1,10 +1,9 @@
 import 'server-only';
 import type postgres from 'postgres';
 import { savedChannels } from './channel-mapping';
-import { read } from './data';
+import { read, write } from './data';
 import { ZONE } from './format';
 import { expireDue, syncVideo } from './queue';
-import { writeDb } from './studio';
 
 export type Brand = {
   id: string;
@@ -54,7 +53,7 @@ export const automation = () => read(async tx => {
  * `publishing` counts posts that were already on their way out. Server actions only, after requireWrite().
  */
 export async function holdQueued(niche?: string) {
-  const result = await writeDb().begin(async tx => {
+  const result = await write(async tx => {
     // A fresh fragment per query; postgres.js fragments are single-use.
     const scope = () => niche ? tx`v.pipeline_niche_id = ${niche}` : tx`v.pipeline_niche_id is not null`;
     const held = await tx<{ video: string }[]>`update posts p set state = 'draft', updated_at = now() from videos v

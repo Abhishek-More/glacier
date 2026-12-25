@@ -51,11 +51,22 @@ export function unseal(sealed: string, owner: Owner, field: Field): string {
   return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
 }
 
-// ponytail: one workspace for now, so the oldest is the only one. Take it from the session once there are more.
+/** The operator's own workspace. */
 export async function workspaceId(sql: postgres.Sql | postgres.TransactionSql): Promise<string> {
-  const [row] = await sql<{ id: string }[]>`select id from workspaces order by created_at, id limit 1`;
+  const [row] = await sql<{ id: string }[]>`select id from workspaces where studio`;
   if (!row) throw new Error('No workspace. Run the database migrations.');
   return row.id;
+}
+
+/**
+ * Runs `fn` in one transaction that can only see and change this workspace's rows; null sees none. The database enforces it
+ * (036_workspaces.sql), so queries inside don't have to filter.
+ */
+export function within<T>(sql: postgres.Sql, workspace: string | null, fn: (tx: postgres.TransactionSql) => Promise<T>, mode: 'read only' | 'read write' = 'read write') {
+  return sql.begin(mode, async tx => {
+    await tx`select set_config('app.workspace', ${workspace ?? ''}, true), set_config('role', 'glacier_app', true)`;
+    return fn(tx);
+  }) as Promise<T>;
 }
 
 /** Always an id and secret from the same Google app: mixing the two pairs would fail every sign-in. */

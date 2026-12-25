@@ -1,9 +1,10 @@
 import 'server-only';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { googleClient, saveAccount, workspaceId, type Platform } from '@glacier/accounts';
+import { googleClient, saveAccount, type Platform } from '@glacier/accounts';
 import { NextResponse, type NextRequest } from 'next/server';
-import { isDemo } from './session';
-import { cookie, publicOrigin, writeDb } from './studio';
+import { systemDb } from './db';
+import { signedIn } from './session';
+import { cookie, publicOrigin } from './studio';
 
 type Provider = 'google' | 'meta';
 type Keys = { id: string; secret: string };
@@ -40,7 +41,8 @@ function appKeys(provider: Provider): Keys | null {
 export async function startConnection(request: NextRequest, platform: string) {
   if (!isPlatform(platform)) return new Response('Not found', { status: 404 });
   const origin = publicOrigin(request.headers);
-  if (await isDemo()) return NextResponse.redirect(new URL('/auth/login?next=/channels', origin));
+  const workspace = await signedIn();
+  if (!workspace) return NextResponse.redirect(new URL('/auth/login?next=/channels', origin));
   const { provider, scopes } = SIGN_IN[platform];
   const keys = appKeys(provider);
   if (!keys) return NextResponse.redirect(new URL('/channels?connection=setup', origin));
@@ -55,7 +57,7 @@ export async function startConnection(request: NextRequest, platform: string) {
     client_id: keys.id, redirect_uri: `${origin}${CALLBACK}/${provider}`, response_type: 'code', state, ...options,
   }).toString();
   const response = NextResponse.redirect(dialog);
-  response.cookies.set(CONNECT, `${state}:${platform}`, { ...cookie(origin), path: CALLBACK, maxAge: 600 });
+  response.cookies.set(CONNECT, `${state}:${platform}:${workspace}`, { ...cookie(origin), path: CALLBACK, maxAge: 600 });
   return response;
 }
 
@@ -69,10 +71,13 @@ export async function finishConnection(request: NextRequest, provider: string) {
 }
 
 async function connect(request: NextRequest, provider: Provider, origin: string): Promise<Result> {
-  if (await isDemo()) return 'expired';
+  const workspace_id = await signedIn();
+  if (!workspace_id) return 'expired';
   const { searchParams } = request.nextUrl;
   // The state cookie is the CSRF check: the provider's redirect carries no Origin header.
-  const [state = '', platform = ''] = (request.cookies.get(CONNECT)?.value ?? '').split(':');
+  const [state = '', platform = '', started] = (request.cookies.get(CONNECT)?.value ?? '').split(':');
+  // Someone else may have signed in on this browser since: their workspace must not get these accounts.
+  if (started !== workspace_id) return 'expired';
   if (!/^[0-9a-f]{32}$/.test(state) || !isPlatform(platform) || SIGN_IN[platform].provider !== provider) return 'expired';
   const expected = Buffer.from(state);
   const received = Buffer.from(searchParams.get('state') ?? '');
@@ -87,11 +92,9 @@ async function connect(request: NextRequest, provider: Provider, origin: string)
     const found = provider === 'google' ? await youtubeChannels(grant) : await metaAccounts(grant, platform, keys);
     if (!found) return 'permissions';
     if (!found.length) return 'none';
-    const sql = writeDb();
-    const workspace_id = await workspaceId(sql);
-    // Not one transaction, because saveAccount opens its own. Stopping halfway is harmless: each saved account is complete
-    // by itself, and signing in again updates it.
-    for (const account of found) await saveAccount(sql, { ...account, workspace_id, platform });
+    // As the system, because a workspace can't read back the sealed tokens saveAccount compares. Not one transaction: each
+    // saved account is complete by itself, and signing in again updates it.
+    for (const account of found) await saveAccount(systemDb(), { ...account, workspace_id, platform });
     return 'saved';
   } catch (error) {
     // Only the status or the kind of error: messages can quote the response, which holds tokens.

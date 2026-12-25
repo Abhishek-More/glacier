@@ -3,9 +3,9 @@
 import { z } from 'zod';
 import { currentAlerts, DECISION_COLUMNS, type Action } from '../lib/assistant-changes';
 import { MAX_REPLY, type ChangeResult, type Decision } from '../lib/chat';
-import { alertSettings } from '../lib/data';
+import { alertSettings, read, write } from '../lib/data';
 import { platform } from '../lib/format';
-import { requireWrite, writeDb } from '../lib/studio';
+import { requireWrite } from '../lib/studio';
 import { saveAutomation, setPaused } from './automation/actions';
 import { moderate, setCommentsPaused } from './comments/actions';
 import { changePost } from './publishing/actions';
@@ -98,22 +98,21 @@ export async function decide(input: z.input<typeof Input>): Promise<Decision | {
   if (!parsed.success) return { error: 'Reload the page and try again.' };
   const { id, choice, reply } = parsed.data;
   if (reply !== undefined && (!reply || reply.length > MAX_REPLY)) return { error: reply ? `Keep the reply to ${MAX_REPLY} characters.` : 'Write the reply first.' };
-  const sql = writeDb();
   const current = async (): Promise<Decision | { error: string }> => {
-    const [row] = await sql<Decision[]>`select ${sql.unsafe(DECISION_COLUMNS)} from chat_changes where id = ${id}`;
+    const [row] = await read(tx => tx<Decision[]>`select ${tx.unsafe(DECISION_COLUMNS)} from chat_changes where id = ${id}`);
     return row ?? { error: 'This card no longer exists. Ask again.' };
   };
   const finish = async (state: Decision['state'], { results, action }: { results: ChangeResult[] | null; action: Action }) => {
-    await sql`update chat_changes set state = ${state}, results = ${results && sql.json(results as never)}, action = ${sql.json(action as never)} where id = ${id}`;
+    await write(tx => tx`update chat_changes set state = ${state}, results = ${results && tx.json(results as never)}, action = ${tx.json(action as never)} where id = ${id}`);
     return current();
   };
   try {
     if (choice === 'dismiss') {
-      await sql`update chat_changes set state = 'dismissed', decided_at = now() where id = ${id} and state in ('waiting', 'failed')`;
+      await write(tx => tx`update chat_changes set state = 'dismissed', decided_at = now() where id = ${id} and state in ('waiting', 'failed')`);
       return await current();
     }
-    const [claimed] = await sql<{ action: Action }[]>`update chat_changes set state = 'working', decided_at = now() where id = ${id} and ${choice === 'undo'
-      ? sql`state = 'done' and action->>'version' is not null` : sql`(state in ('waiting', 'failed') or (state = 'working' and decided_at < now() - interval '6 minutes'))`} returning action`;
+    const [claimed] = await write(tx => tx<{ action: Action }[]>`update chat_changes set state = 'working', decided_at = now() where id = ${id} and ${choice === 'undo'
+      ? tx`state = 'done' and action->>'version' is not null` : tx`(state in ('waiting', 'failed') or (state = 'working' and decided_at < now() - interval '6 minutes'))`} returning action`);
     if (!claimed) return await current();
     const { action } = claimed;
     if (choice === 'undo' && action.type === 'comment') {

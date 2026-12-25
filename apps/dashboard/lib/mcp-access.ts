@@ -4,10 +4,11 @@ import { lookup } from 'node:dns';
 import { get } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { z } from 'zod';
+import { read, write } from './data';
+import { systemDb } from './db';
 import { signature, studioNeedsLogin } from './session';
-import { writeDb } from './studio';
 
-// OAuth 2.1 for /mcp: the admin allows an app once, then it renews its own access.
+// OAuth 2.1 for /mcp: someone signed in allows an app once for their workspace, then it renews its own access.
 /** The apps Glacier knows, by the client metadata address each one publishes. Any other app can ask too, and is shown as unknown. */
 const CLIENTS = {
   'https://claude.ai/oauth/mcp-oauth-client-metadata': { name: 'Claude', app: 'claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] },
@@ -56,7 +57,7 @@ const Metadata = z.object({
 // Sign-in passes the whole request through a cookie, which holds 4 KB.
 const MAX_REGISTRATION = 1200;
 
-/** Signs what an app says about itself into its id, so nothing is stored until the admin allows it. Null if it can't be used. */
+/** Signs what an app says about itself into its id, so nothing is stored until someone allows it. Null if it can't be used. */
 export function register(body: unknown) {
   const { data } = Metadata.safeParse(body);
   if (!data || !studioNeedsLogin()) return null;
@@ -90,7 +91,7 @@ const publicLookup: LookupFunction = (host, options, done) => lookup(host, { ...
   return options.all ? done(null, found) : done(null, found[0].address, found[0].family);
 });
 
-/** Reads the metadata an app publishes at its client id. Only for a signed-in admin: this makes the server open an address someone else chose. */
+/** Reads the metadata an app publishes at its client id. Only for someone signed in: this makes the server open an address someone else chose. */
 async function published(id: string): Promise<Client | null> {
   const url = URL.parse(id);
   if (!url || url.protocol !== 'https:' || url.href !== id || url.port || url.username || url.password || url.hash || url.pathname === '/' || isIP(url.hostname.replace(/^\[|\]$/g, ''))) return null;
@@ -140,7 +141,7 @@ export function readSignIn(params: unknown, origin: string): SignIn | null {
   return data && (data.resource === undefined || data.resource === `${origin}/mcp`) ? data : null;
 }
 
-/** Who is asking. Null unless it returns to an address the app itself listed. Only call it for a signed-in admin; see published(). */
+/** Who is asking. Null unless it returns to an address the app itself listed. Only call it for someone signed in; see published(). */
 export async function findClient({ client_id, redirect_uri }: SignIn): Promise<Client | null> {
   const client = known(client_id) ?? registered(client_id) ?? await published(client_id);
   return client && listed(redirect_uri, client) ? client : null;
@@ -153,12 +154,14 @@ export function backToApp({ redirect_uri, state }: SignIn, origin: string, answe
   return url.href;
 }
 
-/** Records the admin's yes and returns the one-time code. Call requireWrite() first. */
+/** Records the yes for the signed-in workspace and returns the one-time code. Call requireWrite() first. */
 export async function grant({ client_id, redirect_uri, code_challenge }: SignIn, name: string) {
-  const sql = writeDb();
-  await sql`delete from mcp_connections where connected_at is null and created_at < now() - interval '10 minutes'`;
-  const [{ id }] = await sql<{ id: string }[]>`insert into mcp_connections (client_id, name, redirect_uri, challenge)
-    values (${client_id}, ${name}, ${redirect_uri}, ${code_challenge}) returning id`;
+  const id = await write(async tx => {
+    await tx`delete from mcp_connections where connected_at is null and created_at < now() - interval '10 minutes'`;
+    const [row] = await tx<{ id: string }[]>`insert into mcp_connections (client_id, name, redirect_uri, challenge)
+      values (${client_id}, ${name}, ${redirect_uri}, ${code_challenge}) returning id`;
+    return row.id;
+  });
   return issue('code', id, Date.now() + CODE_MS);
 }
 
@@ -168,7 +171,7 @@ const tokens = (id: string, version: number) => ({
 
 /** Trades a code or a refresh token for new tokens, or names the OAuth error. */
 export async function exchange(form: URLSearchParams) {
-  const sql = writeDb();
+  const sql = systemDb();
   const client = form.get('client_id') ?? '';
   switch (form.get('grant_type')) {
     case 'authorization_code': {
@@ -198,20 +201,22 @@ export async function exchange(form: URLSearchParams) {
   }
 }
 
-/** Whether an /mcp request carries access the admin gave and hasn't taken back. */
-export async function hasAccess(token: string) {
+/** The workspace an /mcp request may act for, or null when its access was never given or was taken back. */
+export async function accessWorkspace(token: string) {
   const access = verify('access', token);
-  if (!access) return false;
-  return (await writeDb()`update mcp_connections set last_used_at = now() where id = ${access.id} and connected_at is not null`).count > 0;
+  if (!access) return null;
+  const [row] = await systemDb()<{ workspace_id: string }[]>`update mcp_connections set last_used_at = now()
+    where id = ${access.id} and connected_at is not null returning workspace_id`;
+  return row?.workspace_id ?? null;
 }
 
 /** Everything with access, oldest first. `app` is null for apps Glacier doesn't know. */
 export async function connections() {
-  const rows = await writeDb()<{ id: string; client_id: string; name: string; since: Date; used: Date | null }[]>`
+  const rows = await read(tx => tx<{ id: string; client_id: string; name: string; since: Date; used: Date | null }[]>`
     select id, client_id, name, connected_at as since, last_used_at as used from mcp_connections
-    where refreshed_at > now() - ${IDLE}::interval order by connected_at`;
+    where refreshed_at > now() - ${IDLE}::interval order by connected_at`);
   return rows.map(({ client_id, ...row }) => ({ ...row, app: null, ...known(client_id) }));
 }
 
 /** Call requireWrite() first. */
-export const endAccess = (ids: string[]) => writeDb()`delete from mcp_connections where id = any(${ids}::uuid[])`;
+export const endAccess = (ids: string[]) => write(tx => tx`delete from mcp_connections where id = any(${ids}::uuid[])`);

@@ -4,9 +4,9 @@ import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
-import postgres from 'postgres';
 import { isOnline, read, type Beat, type Script } from './data';
-import { ADMIN, isDemo, SESSION, signature, studioNeedsLogin, viaMcp } from './session';
+import { systemDb } from './db';
+import { ADMIN, isDemo, SESSION, sessionToken, studioNeedsLogin, viaMcp } from './session';
 
 export type Tip = { id: string; niche: string; mistake: string; fix: string };
 export type Draft = {
@@ -60,23 +60,15 @@ async function sameOrigin() {
 }
 
 /**
- * Call first in every server action and upload route. Throws unless this is a same-origin request from the admin, or came
- * through /mcp, whose token no browser sends by itself. Returns the origin.
+ * Call first in every server action and upload route. Throws unless this is a same-origin request from someone signed in, or
+ * came through /mcp, whose token no browser sends by itself. Returns the origin.
  */
 export async function requireWrite() {
   const mcp = viaMcp.getStore();
-  if (mcp) return mcp;
+  if (mcp) return mcp.origin;
   const origin = await sameOrigin();
   if (await isDemo()) throw new Error(DEMO_REFUSAL);
   return origin;
-}
-
-let pool: postgres.Sql | undefined;
-/** Writable connection. Not an auth check: call requireWrite() first. */
-export function writeDb(): postgres.Sql {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error('Set DATABASE_URL');
-  return pool ??= postgres(url, { max: 2, idle_timeout: 20, connect_timeout: 10, onnotice: () => {} });
 }
 
 /**
@@ -106,7 +98,17 @@ export function googleSignIn(request: NextRequest) {
   return response;
 }
 
-/** GET /auth/callback: exchanges Google's code and starts a signed 12h session for ADMIN only. */
+/** The workspace a verified Google account signs in to. ADMIN's is always the operator's own. */
+async function workspaceOf(email: string) {
+  const sql = systemDb();
+  const [row] = email === ADMIN ? await sql<{ id: string }[]>`update workspaces set email = ${email}
+      where studio and not exists (select 1 from workspaces where email = ${email} and not studio) returning id`
+    : await sql<{ id: string }[]>`select id from workspaces where email = ${email} and not studio`;
+  if (!row && email === ADMIN) console.error('ADMIN_EMAIL already belongs to another workspace');
+  return row?.id;
+}
+
+/** GET /auth/callback: exchanges Google's code and starts a signed 12h session, for accounts that have a workspace. */
 export async function googleCallback(request: NextRequest) {
   const origin = publicOrigin(request.headers);
   const { searchParams } = request.nextUrl;
@@ -128,11 +130,13 @@ export async function googleCallback(request: NextRequest) {
   // Received directly from Google's token endpoint over TLS, so the signature needs no check (OpenID Connect Core 3.1.3.7).
   const claims = JSON.parse(Buffer.from(id_token.split('.')[1], 'base64url').toString()) as { aud?: string; iss?: string; email?: string; email_verified?: boolean; name?: string; picture?: string };
   const issuer = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
-  if (claims.aud !== clientId || !issuer || claims.email_verified !== true || claims.email?.toLowerCase() !== ADMIN) return fail('denied');
-  const expires = String(Date.now() + MAX_AGE * 1000);
+  const email = claims.email?.toLowerCase();
+  if (claims.aud !== clientId || !issuer || claims.email_verified !== true || !email) return fail('denied');
+  const workspace = await workspaceOf(email);
+  if (!workspace) return fail('denied');
   const response = NextResponse.redirect(new URL(saved.slice(cut + 1), origin));
-  response.cookies.set(SESSION, `${expires}.${signature(expires)}`, { ...cookie(origin), maxAge: MAX_AGE });
-  response.cookies.set(PROFILE, JSON.stringify({ name: claims.name ?? ADMIN, email: ADMIN, picture: claims.picture ?? '' }),
+  response.cookies.set(SESSION, sessionToken(workspace, Date.now() + MAX_AGE * 1000), { ...cookie(origin), maxAge: MAX_AGE });
+  response.cookies.set(PROFILE, JSON.stringify({ name: claims.name ?? email, email, picture: claims.picture ?? '' }),
     { ...cookie(origin), httpOnly: false, maxAge: MAX_AGE });
   response.cookies.set(OAUTH, '', { ...cookie(origin), path: '/auth', maxAge: 0 });
   return response;

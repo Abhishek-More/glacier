@@ -9,11 +9,11 @@ import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
 import { accounts, commentControl } from '../../lib/comments';
 import { costs } from '../../lib/costs';
-import { alertSettings, health, isOnline } from '../../lib/data';
+import { alertSettings, health, isOnline, owner } from '../../lib/data';
 import { ago, platform, today } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
 import { channels, posts, settle, timer } from '../../lib/posts';
-import { ADMIN, isDemo } from '../../lib/session';
+import { isDemo } from '../../lib/session';
 import { studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { Alerts } from './alerts';
@@ -51,9 +51,8 @@ function Views({ view }: { view: 'general' | 'health' }) {
 async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchParams'>) {
   await io();
   if ((await searchParams).view === 'health') return <Health />;
-  const [alerts, demo] = await Promise.all([
-    settle(alertSettings()), isDemo(),
-  ]);
+  // Signed-out visitors never see a real address.
+  const [alerts, email] = await Promise.all([settle(alertSettings()), await isDemo() ? null : settle(owner())]);
   return <Shell section="/settings">
     <Views view="general" />
     <section className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-2xl border bg-card px-5 py-4 @xl/main:px-6">
@@ -63,8 +62,7 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
       </div>
       <ThemeToggle />
     </section>
-    {/* Signed-out visitors never see the real address. */}
-    <Alerts settings={alerts} email={demo ? '' : ADMIN} />
+    <Alerts settings={alerts} email={email ?? ''} />
   </Shell>;
 }
 

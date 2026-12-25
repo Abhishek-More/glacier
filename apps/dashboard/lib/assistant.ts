@@ -4,7 +4,7 @@ import { CHANGE_TOOLS, DECISION_COLUMNS, type Offer } from './assistant-changes'
 import { directory, Refs, TOOLS, type Context, type Tool } from './assistant-tools';
 import { append, WAITING, type Block, type ChangeView, type Decision, type Decisions, type Event, type Message, type Part, type Reply, type Upload } from './chat';
 import { ZONE } from './format';
-import { writeDb } from './studio';
+import { read, write } from './data';
 
 const MODEL = 'gpt-6.1-terra';
 const TITLE_MODEL = 'gpt-6-luna';
@@ -139,9 +139,8 @@ function replay(messages: Message[], uploads: Map<string, Upload>): Item[] {
 
 /** Every card offered in a chat and what came of it, for the model. Cards an edit or a retry removed only count once decided. */
 async function offers(chat: string, messages: Message[]): Promise<Item[]> {
-  const sql = writeDb();
-  const rows = await sql<(Decision & { id: string; view: ChangeView })[]>`select id, view, ${sql.unsafe(DECISION_COLUMNS)} from chat_changes
-    where chat_id = ${chat} order by created_at desc limit 20`;
+  const rows = await read(tx => tx<(Decision & { id: string; view: ChangeView })[]>`select id, view, ${tx.unsafe(DECISION_COLUMNS)} from chat_changes
+    where chat_id = ${chat} order by created_at desc limit 20`);
   const visible = new Set(messages.flatMap(m => m.role === 'user' ? [] : m.parts.flatMap(p => p.type === 'change' ? p.id : [])));
   const cards = rows.filter(r => visible.has(r.id) || !['waiting', 'replaced'].includes(r.state)).reverse().map(({ view, state, results, reply }) => ({
     status: state === 'waiting' ? 'waiting for the operator to press the button' : state, button: view.confirm,
@@ -153,7 +152,7 @@ async function offers(chat: string, messages: Message[]): Promise<Item[]> {
 /** Saves the offered changes, retiring older ones for the same things. `chat` is null for changes offered over /mcp. */
 export async function save(chat: string | null, list: Offer[]) {
   const cards = list.map(offer => ({ ...offer, id: crypto.randomUUID() }));
-  const replaced = await writeDb().begin(async tx => {
+  const replaced = await write(async tx => {
     const old = await tx<{ id: string }[]>`update chat_changes set state = 'replaced', decided_at = now()
       where chat_id is not distinct from ${chat}::uuid and state in ('waiting', 'failed') and targets && ${cards.flatMap(c => c.targets)}::text[] returning id`;
     for (const { id, targets, action, view } of cards) {
@@ -171,8 +170,8 @@ async function spend(usage: Completed['usage']) {
   if (!usage) return;
   const cached = usage.input_tokens_details?.cached_tokens ?? 0;
   const usd = ((usage.input_tokens - cached) * PRICE.input + cached * PRICE.cached + usage.output_tokens * PRICE.output) / 1e6;
-  await writeDb()`insert into chat_spend (month, usd) values (date_trunc('month', now()), ${usd})
-    on conflict (month) do update set usd = chat_spend.usd + excluded.usd`;
+  await write(tx => tx`insert into chat_spend (month, usd) values (date_trunc('month', now()), ${usd})
+    on conflict (workspace_id, month) do update set usd = chat_spend.usd + excluded.usd`);
 }
 
 /** Writes the reply to the last message, reporting it as it goes. Always resolves; problems end up in `error`. */
@@ -181,7 +180,7 @@ export async function answer(chat: string, messages: Message[], signal: AbortSig
   try {
     if (!process.env.OPENAI_API_KEY) throw new Shown('Set OPENAI_API_KEY on the dashboard to use chat.');
     const [[used], brands, offered] = await Promise.all([
-      writeDb()<{ usd: number }[]>`select usd::float8 as usd from chat_spend where month = date_trunc('month', now())`, directory(), offers(chat, messages),
+      read(tx => tx<{ usd: number }[]>`select usd::float8 as usd from chat_spend where month = date_trunc('month', now())`), directory(), offers(chat, messages),
     ]);
     if (used && used.usd >= CAP) throw new Shown(`This month's $${CAP} chat budget is used up. It resets on the 1st, or raise CHAT_MONTHLY_USD.`);
     const refs = new Refs(messages.flatMap(blocks));

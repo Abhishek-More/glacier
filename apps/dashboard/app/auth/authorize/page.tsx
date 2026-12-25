@@ -7,7 +7,8 @@ import { ChatGPTMark, ClaudeMark } from '../../../components/app-marks';
 import { Logo } from '../../../components/nav';
 import { Button, buttonVariants } from '../../../components/ui/button';
 import { backToApp, findClient, readSignIn } from '../../../lib/mcp-access';
-import { ADMIN, isDemo, studioNeedsLogin } from '../../../lib/session';
+import { owner } from '../../../lib/data';
+import { signedIn, studioNeedsLogin } from '../../../lib/session';
 import { publicOrigin } from '../../../lib/studio';
 import { cn } from '../../../lib/utils';
 import { allow } from '../../connect-actions';
@@ -17,7 +18,7 @@ const ACCESS = [
   { icon: PencilLine, title: 'Make changes', detail: 'Publish, move and cancel posts, answer comments, make videos and change automation' },
 ];
 
-/** Where an AI app sends the admin to say yes. */
+/** Where an AI app sends someone to say yes. */
 export default function Page({ searchParams }: PageProps<'/auth/authorize'>) {
   return <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-4 md:p-10 dark:bg-background">
     <Logo />
@@ -46,19 +47,21 @@ async function Allow({ searchParams }: Pick<PageProps<'/auth/authorize'>, 'searc
   if (!request) return broken;
   if (!studioNeedsLogin()) return <Refused title="Google sign-in isn’t set up">Glacier needs it to know that it’s you. Set it up, then connect again.</Refused>;
   const fields = Object.entries(request) as [string, string][];
-  if (await isDemo()) redirect(`/auth/login?${new URLSearchParams({ next: `/auth/authorize?${new URLSearchParams(fields)}` })}`);
+  const workspace = await signedIn();
+  if (!workspace) redirect(`/auth/login?${new URLSearchParams({ next: `/auth/authorize?${new URLSearchParams(fields)}` })}`);
   const client = await findClient(request);
   if (!client) return broken;
   const { name, app } = client;
   const back = destination(request.redirect_uri);
   return <>
     <form action={allow} className={cn(CARD, 'space-y-5 sm:space-y-6')}>
+      <input type="hidden" name="workspace" value={workspace} />
       {fields.map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
       <div className="space-y-3.5">
         {app === 'chatgpt' ? <ChatGPTMark size={32} /> : app ? <ClaudeMark size={32} /> : <Sparkles size={32} className="text-primary" aria-hidden />}
         <div className="space-y-1">
           <h1 className="text-[22px] leading-7 font-semibold tracking-tight">Let {app ? name : 'this app'} use Glacier?</h1>
-          <p className="wrap-anywhere text-muted-foreground">You’re signed in as {ADMIN}.</p>
+          <p className="wrap-anywhere text-muted-foreground">You’re signed in as {await owner()}.</p>
         </div>
       </div>
       <ul className="space-y-4">{ACCESS.map(({ icon: Icon, title, detail }) => <li key={title} className="flex items-start gap-3.5">

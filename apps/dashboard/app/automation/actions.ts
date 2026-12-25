@@ -4,9 +4,10 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { holdQueued } from '../../lib/automation';
 import { currentLinks } from '../../lib/channel-mapping';
+import { read, write } from '../../lib/data';
 import { platform, ZONE } from '../../lib/format';
 import { currentChannels } from '../../lib/posts';
-import { requireWrite, writeDb } from '../../lib/studio';
+import { requireWrite } from '../../lib/studio';
 
 export type Result = { ok: boolean; text: string } | null;
 
@@ -33,7 +34,7 @@ export async function setPaused(_: Result, form: FormData): Promise<Result> {
   if (choice !== 'true' && choice !== 'false') return { ok: false, text: 'Reload the page and try again.' };
   const paused = choice === 'true';
   try {
-    await writeDb()`update publication_control set paused = ${paused}`;
+    await write(tx => tx`update publication_control set paused = ${paused}`);
   } catch (error) {
     console.error(error);
     return { ok: false, text: 'Could not save. Check the dashboard database permissions and migrations.' };
@@ -49,11 +50,10 @@ export async function holdAgain(_: Result, form: FormData): Promise<Result> {
   const raw = form.get('niche');
   const niche = typeof raw === 'string' && raw ? raw : undefined;
   if (niche && !z.uuid().safeParse(niche).success) return { ok: false, text: 'Choose a valid brand.' };
-  const sql = writeDb();
   try {
-    const [row] = niche
-      ? await sql<{ hold: boolean }[]>`select approval_required as hold from niches where id = ${niche}`
-      : await sql<{ hold: boolean }[]>`select paused as hold from publication_control`;
+    const [row] = await read(tx => niche
+      ? tx<{ hold: boolean }[]>`select approval_required as hold from niches where id = ${niche}`
+      : tx<{ hold: boolean }[]>`select paused as hold from publication_control`);
     if (!row?.hold) {
       revalidatePath('/automation');
       return { ok: false, text: niche ? 'This brand no longer requires approval; nothing was held.' : 'Automation is no longer paused; nothing was held.' };
@@ -94,7 +94,7 @@ export async function saveAutomation(form: FormData) {
   const approval = s.approval === 'approval';
   let result;
   try {
-    result = await writeDb().begin(async tx => {
+    result = await write(async tx => {
       // A channel editor also changes shared defaults. Never overwrite another editor's newer schedule.
       const [previous] = await tx<{ approval_required: boolean }[]>`
         select approval_required from niches where id = ${s.niche} and xmin::text = ${s.version} for update`;

@@ -515,16 +515,17 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
       if (cloud) return ok;
     }
 
-    // Paused: start nothing new (no tips consumed); resumed jobs above hold at their handoff.
+    // Videos are only made for the operator's own workspace. Paused: start nothing new (no tips consumed); resumed jobs above
+    // hold at their handoff.
     const [{ paused }] = await sql<{ paused: boolean }[]>`
-      select coalesce((select paused from publication_control), false) as paused`;
+      select coalesce((select p.paused from publication_control p join workspaces w on w.id = p.workspace_id where w.studio), false) as paused`;
     if (paused) {
       console.log('Publication is paused; no new slots started');
       return ok;
     }
     const open = await sql<{ niche_id: string; slug: string; at: Date }[]>`
       select distinct n.id as niche_id, n.slug, s.at from ${slots(1)}
-      where n.status = 'active'
+      where n.status = 'active' and n.workspace_id = (select id from workspaces where studio)
         and (n.cloud_pilot_start is not null) = ${cloud}
         and s.at between now() + ${LEAD}::int * interval '1 second' and now() + ${cloud ? 20 : 1}::int * interval '1 hour'
         ${cloud ? sql`and n.slug in ('beauty', 'pickleball')

@@ -4,13 +4,13 @@ import { ALL, runTool, save } from '../../lib/assistant';
 import type { Offer } from '../../lib/assistant-changes';
 import { commentItem, directory, postItems, Refs, TOOLS, videoItem, type Found, type Items } from '../../lib/assistant-tools';
 import type { ChangeView } from '../../lib/chat';
-import { hasAccess } from '../../lib/mcp-access';
+import { accessWorkspace } from '../../lib/mcp-access';
 import { inbox, isId, STATES } from '../../lib/comments';
-import { video } from '../../lib/data';
+import { read, video } from '../../lib/data';
 import { today, ZONE } from '../../lib/format';
 import { posts } from '../../lib/posts';
 import { viaMcp } from '../../lib/session';
-import { publicOrigin, writeDb } from '../../lib/studio';
+import { publicOrigin } from '../../lib/studio';
 import { decide } from '../chat-actions';
 
 // The chat's tools for Claude, ChatGPT and other AI apps, over MCP. Every request carries the access the app got at /auth/token and stands alone.
@@ -54,10 +54,10 @@ class Ids extends Refs {
 
 /** Free times already offered to other videos, so two waiting changes don't take the same one. */
 async function offeredSlots(ref: string) {
-  const rows = await writeDb()<{ brand: string; date: string }[]>`
+  const rows = await read(tx => tx<{ brand: string; date: string }[]>`
     select action->'input'->>'brandId' as brand, action->'input'->>'date' as date from chat_changes
     where chat_id is null and state = 'waiting' and action->>'type' = 'publish' and created_at > now() - interval '1 hour'
-      and not targets && ${[ref.trim()]}::text[]`;
+      and not targets && ${[ref.trim()]}::text[]`);
   return new Set(rows.map(r => `${r.brand} ${r.date}`));
 }
 
@@ -91,7 +91,7 @@ async function prepare(name: string, args: Result): Promise<Result> {
 }
 
 async function confirm(id: string, given: string): Promise<Result> {
-  const [row] = await writeDb()<{ view: ChangeView }[]>`select view from chat_changes where id = ${id} and chat_id is null`;
+  const [row] = await read(tx => tx<{ view: ChangeView }[]>`select view from chat_changes where id = ${id} and chat_id is null`);
   if (!row) return { error: 'Unknown change. Prepare it again.' };
   const expected = label(row.view);
   if (given.trim() !== expected) return { error: 'Nothing was changed. Repeat the label exactly.', label: expected };
@@ -110,7 +110,7 @@ async function respond(run: () => Promise<Result>) {
     return { error: 'Glacier could not finish this. If it was a change, check whether it went through before trying again.' };
   });
   const text = JSON.stringify({ now: clock.format(Date.now()), ...result })
-    .replace(/("(?:link|href)":"|\]\()\/(?!\/)/g, (_, before: string) => `${before}${viaMcp.getStore()}/`);
+    .replace(/("(?:link|href)":"|\]\()\/(?!\/)/g, (_, before: string) => `${before}${viaMcp.getStore()!.origin}/`);
   return { content: [{ type: 'text' as const, text }], isError: !!result.error || result.status === 'failed' };
 }
 
@@ -136,13 +136,14 @@ const handler = createMcpHandler(() => {
 export async function POST(request: Request) {
   const given = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   const origin = publicOrigin(request.headers);
-  if (!given || !await hasAccess(given)) {
+  const workspace = given ? await accessWorkspace(given) : null;
+  if (!workspace) {
     // The app starts signing in when it sees this.
     return Response.json({ error: 'Sign in to use Glacier.' }, { status: 401, headers: {
       'WWW-Authenticate': `Bearer ${given ? 'error="invalid_token", ' : ''}resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
     } });
   }
-  return viaMcp.run(origin, async () => {
+  return viaMcp.run({ workspace, origin }, async () => {
     const response = await handler.fetch(request);
     // Can be an event stream. Finishing it first keeps the whole call inside this request, or Next would drop its cache updates.
     return new Response(response.body && await response.arrayBuffer(), { status: response.status, headers: response.headers });

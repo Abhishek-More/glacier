@@ -185,7 +185,7 @@ export function worker(sql) {
           (s.last_poll_at is null or s.last_poll_at <= now() - interval '10 minutes') as poll_due,
         exists (select 1 from comments j where j.channel_id = s.channel_id and j.state in ('pending','ready')) as queued
       from comment_settings s join channels c on c.id = s.channel_id join niches n on n.id = c.niche_id
-      cross join publication_control p where s.channel_id = any(${connected}::uuid[]) and s.mode <> 'off'
+      join publication_control p on p.workspace_id = n.workspace_id where s.channel_id = any(${connected}::uuid[]) and s.mode <> 'off'
         and (s.limited_until is null or s.limited_until <= now())
         and not p.paused and not p.comments_paused`;
     if (!channels.length) return;

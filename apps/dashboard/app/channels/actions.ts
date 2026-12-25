@@ -1,8 +1,9 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { write } from '../../lib/data';
 import { expireDue, syncVideo } from '../../lib/queue';
-import { requireWrite, writeDb } from '../../lib/studio';
+import { requireWrite } from '../../lib/studio';
 
 const DB_ERROR = 'Could not update the channel. Nothing was changed. Try again.';
 
@@ -23,7 +24,7 @@ export async function disconnect(_: string, form: FormData) {
   const id = String(form.get('id') ?? '');
   if (form.get('confirm') !== 'on') return 'Confirm that this deletes its scheduled posts.';
   try {
-    const problem = await writeDb().begin(async tx => {
+    const problem = await write(async tx => {
       const [account] = await tx`select 1 from accounts where id = ${id} and disconnected_at is null for update`;
       if (!account) return 'This account is already disconnected.';
       const waiting = await tx<{ state: string }[]>`select state from posts where account_id = ${id} and state <> 'published' for update`;
@@ -51,8 +52,8 @@ export async function forget(_: string, form: FormData) {
   if (refused) return refused;
   const id = String(form.get('id') ?? '');
   try {
-    const { count } = await writeDb()`delete from channels where postiz_integration_id = ${id}
-      and not exists (select 1 from accounts where id = ${id} and disconnected_at is null)`;
+    const { count } = await write(tx => tx`delete from channels where postiz_integration_id = ${id}
+      and not exists (select 1 from accounts where id = ${id} and disconnected_at is null)`);
     if (!count) return 'This channel is still connected.';
   } catch (error) {
     console.error(error);

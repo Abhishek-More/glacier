@@ -2,11 +2,12 @@
 
 import type postgres from 'postgres';
 import { z } from 'zod';
+import { write } from '../../lib/data';
 import { platform } from '../../lib/format';
 import { LEAD_MS, postProblem, same, type Operation } from '../../lib/post-rules';
 import { postRows, toPost } from '../../lib/posts';
 import { expireDue, syncVideo } from '../../lib/queue';
-import { requireWrite, writeDb } from '../../lib/studio';
+import { requireWrite } from '../../lib/studio';
 
 type Result = { ok: boolean; message: string };
 
@@ -51,7 +52,7 @@ export async function changePost(input: { id: string; date: string; operation: O
 
   let result: Result;
   try {
-    result = await writeDb().begin(async tx => {
+    result = await write(async (tx): Promise<Result> => {
       // Locked against the publisher: it skips a post being changed, and a post it already took shows as publishing here.
       const [row] = await tx<(Parameters<typeof toPost>[0] & { video: string | null })[]>`
         select p.*, q.video_id as video from (${postRows(tx)}) p join posts q using (id) where id = ${id} for update of q`;

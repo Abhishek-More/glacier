@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
-import { workspaceId } from '@glacier/accounts';
 import { store } from '@glacier/storage';
 
 const PLATFORMS = ['youtube', 'instagram', 'facebook'];
@@ -46,9 +45,10 @@ async function checkAccounts(sql, channels, title) {
 
 // Adds one post per channel, all or none: `tx` must be a transaction. Returns [{accountId, postId}].
 async function enqueue(tx, channels, post) {
-  const workspace_id = await workspaceId(tx);
+  const accounts = await tx`select id, workspace_id from accounts where id = any(${channels.map(channel => channel.id)}::text[])`;
+  if (accounts.length !== channels.length) throw new Error('One of these channels is not connected');
   const rows = await tx`
-    insert into posts ${tx(channels.map(({ id }) => ({ ...post, workspace_id, account_id: id, visibility: 'public' })))}
+    insert into posts ${tx(accounts.map(({ id, workspace_id }) => ({ ...post, workspace_id, account_id: id, visibility: 'public' })))}
     returning id, account_id`;
   // After the insert, whose foreign key makes a disconnect wait for us: checked earlier, an account could still go away.
   await checkAccounts(tx, channels, post.title);
@@ -77,7 +77,7 @@ async function vetted(tx, id, date, check) {
       n.approval_required, n.disclosure, n.default_caption, n.hashtags,
       n.cloud_pilot_start is not null and n.slug in ('beauty', 'pickleball')
         and (${date}::timestamptz at time zone 'UTC')::date between n.cloud_pilot_start and n.cloud_pilot_start + ${CLOUD_PILOT_DAYS - 1}::int as pilot_slot,
-      coalesce((select paused from publication_control), false) as paused,
+      coalesce((select paused from publication_control where workspace_id = n.workspace_id), false) as paused,
       (select coalesce(array_agg(distinct btrim(p.affiliate_url) order by btrim(p.affiliate_url)), '{}')
          from tip_products tp join products p on p.id = tp.product_id
          where tp.tip_id = v.tip_id and btrim(p.affiliate_url) <> '') as affiliate_urls,
@@ -128,7 +128,8 @@ async function distribute(sql, id, file, { date, title, channels, check, plan })
     return await sql.begin(async tx => {
       // Shared locks on publication_control and the brand: a pause or approval-mode change either commits first
       // (and is honored by the recheck) or waits for this handoff and sees its posts.
-      await tx`select 1 from publication_control for share`;
+      const [brand] = await tx`select workspace_id from niches where id = (select pipeline_niche_id from videos where id = ${id})`;
+      if (brand) await tx`select 1 from publication_control where workspace_id = ${brand.workspace_id} for share`;
       await tx`select 1 from niches where id = (select pipeline_niche_id from videos where id = ${id}) for share`;
       // The niche, tip, routes, slot, pause or mode may have changed during the upload: recheck under the row lock.
       const row = await vetted(tx, id, date, check);

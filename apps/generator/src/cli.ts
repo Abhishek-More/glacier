@@ -13,7 +13,7 @@ const sql = postgres(process.env.DATABASE_URL, { onnotice: () => {} });
 try {
   await sql`insert into generator_health (singleton, last_seen) values (true, now()) on conflict (singleton) do update set last_seen = excluded.last_seen`;
   const [tip] = await sql<{ id: string; voice: string }[]>`
-    select t.id, n.voice from tips t join niches n on n.id = t.niche_id
+    select t.id, n.voice from tips t join niches n on n.id = t.niche_id join workspaces w on w.id = n.workspace_id and w.studio
     where n.slug = ${script.niche} and t.slug = ${tipSlug} and t.status = 'approved' and n.status = 'active'`;
   if (!tip) throw new Error(`No approved tip "${tipSlug}" in active niche "${script.niche}"`);
 

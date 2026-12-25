@@ -21,7 +21,7 @@ export default function Page({ searchParams }: PageProps<'/auth/login'>) {
         <Card>
           <CardHeader className="text-center">
             <CardTitle className="text-xl">Welcome back</CardTitle>
-            <CardDescription>Sign in with the Glacier admin Google account</CardDescription>
+            <CardDescription>Sign in with your Google account</CardDescription>
           </CardHeader>
           <CardContent>
             <Suspense fallback={<Google href="/auth/google" />}><Form searchParams={searchParams} /></Suspense>

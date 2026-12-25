@@ -47,11 +47,17 @@ export async function publishDue(sql: postgres.Sql, ms: number): Promise<Summary
   const posts = await sql<Post[]>`
     update posts set state = 'publishing', claim = ${claim}, claimed_until = now() + ${ms + 60_000} * interval '1 millisecond', updated_at = now()
     where id in (
-      select id from posts
-      where case when state = 'queued' then publish_at else coalesce(next_at, publish_at) end <= now()
-        and state in ('queued', 'publishing') and (claimed_until is null or claimed_until < now())
-      -- Longest waiting first, so posts a platform keeps processing take turns with new ones.
-      order by case when state = 'queued' then publish_at else coalesce(next_at, publish_at) end limit ${BATCH} for update skip locked)
+      select p.id from posts p join (
+        -- Workspaces take turns, so one with hundreds of posts can't hold up the others. Within one, longest waiting first,
+        -- so posts a platform keeps processing take turns with new ones.
+        select id, due, row_number() over (partition by workspace_id order by due, id) as turn
+        from (select id, workspace_id, case when state = 'queued' then publish_at else coalesce(next_at, publish_at) end as due from posts
+          where state in ('queued', 'publishing') and (claimed_until is null or claimed_until < now())) waiting
+        where due <= now()) next on next.id = p.id
+      -- Again on the locked row: another run, or a person, may have changed it since the ranking.
+      where case when p.state = 'queued' then p.publish_at else coalesce(p.next_at, p.publish_at) end <= now()
+        and p.state in ('queued', 'publishing') and (p.claimed_until is null or p.claimed_until < now())
+      order by next.turn, next.due limit ${BATCH} for update of p skip locked)
     returning id, account_id, title, caption, visibility, media_url, upload, upload_started_at, attempts`;
   const signal = AbortSignal.timeout(ms);
   // One post losing the database must not cut the others short. Its claim ends and the next run asks the platform.

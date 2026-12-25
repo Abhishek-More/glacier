@@ -1,13 +1,13 @@
 'use server';
 
-import { workspaceId } from '@glacier/accounts';
 import type postgres from 'postgres';
 import { z } from 'zod';
 import { currentLinks } from '../../../lib/channel-mapping';
+import { write } from '../../../lib/data';
 import { platform, ZONE } from '../../../lib/format';
 import { currentChannels } from '../../../lib/posts';
 import { expireDue, syncVideo } from '../../../lib/queue';
-import { requireWrite, wakeStudio, writeDb } from '../../../lib/studio';
+import { requireWrite, wakeStudio } from '../../../lib/studio';
 import { MAX_CHANNELS, type PublishInput } from './types';
 
 export type Result = { message: string; ok: boolean };
@@ -72,7 +72,7 @@ export async function publish(input: PublishInput): Promise<Result> {
   }
 
   try {
-    await writeDb().begin(async tx => add(tx, { requestId, source, brandId, type, destinations }, at));
+    await write(tx => add(tx, { requestId, source, brandId, type, destinations }, at));
   } catch (error) {
     if (error instanceof Refuse) return { ok: false, message: error.message };
     console.error(error);
@@ -106,7 +106,6 @@ async function add(tx: postgres.TransactionSql, { requestId, source, brandId, ty
 
   const channels = await currentChannels(tx);
   const links = await currentLinks(tx, channels);
-  const workspace_id = await workspaceId(tx);
   const rows = destinations.map(d => {
     const channel = channels.find(c => c.id === d.id);
     if (!channel || channel.disabled) throw new Refuse(`${channel?.name ?? 'A channel'} is disconnected or turned off.`);
@@ -119,7 +118,7 @@ async function add(tx: postgres.TransactionSql, { requestId, source, brandId, ty
     if (key === 'youtube' && !d.title) throw new Refuse(`Add a YouTube title for ${channel.name}.`);
     const hashtags = d.hashtags.split(/[\s,]+/).filter(Boolean).map(t => t.startsWith('#') ? t : `#${t}`).join(' ');
     return {
-      workspace_id, account_id: d.id, video_id: videoId, request_id: requestId, state: type === 'draft' ? 'draft' : 'queued', publish_at: at,
+      account_id: d.id, video_id: videoId, request_id: requestId, state: type === 'draft' ? 'draft' : 'queued', publish_at: at,
       title: d.title, caption: [d.caption, hashtags].filter(Boolean).join('\n\n'), visibility: key === 'youtube' ? d.visibility : 'public', media_url: media,
     };
   });
@@ -142,17 +141,18 @@ export async function requestPreview(videoId: string): Promise<string> {
     return (error as Error).message;
   }
   if (!z.uuid().safeParse(videoId).success) return 'Choose a valid video.';
-  const sql = writeDb();
   try {
-    // NOTIFY is delivered on commit only, and RETURNING skips ineligible rows.
-    const { count } = await sql`update videos set preview_requested_at = now(), preview_error = null
-      where id = ${videoId} and pipeline_niche_id is null and status = 'rendered' and cardinality(postiz_post_ids) = 0
-        and submission_started_at is null and preview_url is null
-      returning pg_notify('glacier_studio', '')`;
-    if (!count) {
-      const [ready] = await sql`select 1 from videos where id = ${videoId} and preview_url is not null`;
+    const problem = await write(async tx => {
+      // NOTIFY is delivered on commit only, and RETURNING skips ineligible rows.
+      const { count } = await tx`update videos set preview_requested_at = now(), preview_error = null
+        where id = ${videoId} and pipeline_niche_id is null and status = 'rendered' and cardinality(postiz_post_ids) = 0
+          and submission_started_at is null and preview_url is null
+        returning pg_notify('glacier_studio', '')`;
+      if (count) return null;
+      const [ready] = await tx`select 1 from videos where id = ${videoId} and preview_url is not null`;
       return ready ? '' : 'Only unposted manual renders can get a preview.';
-    }
+    });
+    if (problem !== null) return problem;
   } catch (error) {
     console.error(error);
     return 'Could not request the preview. Check the dashboard database permissions and migrations.';
