@@ -13,6 +13,7 @@ header { justify-content: space-between; flex-wrap: wrap; gap: .75rem; padding: 
 header strong, h1, h2 { color: #17191d; line-height: 1.2; }
 header strong { display: flex; align-items: center; gap: .55rem; font-size: 1.4rem; letter-spacing: -.05em; }
 header strong::before { content: ''; width: 1.85rem; height: 1.6rem; background: url('/glacier.svg') center / contain no-repeat; }
+header strong a { color: inherit; text-decoration: none; }
 nav { font-size: .9rem; flex-wrap: wrap; }
 nav a { color: inherit; text-decoration: none; padding-block: .5rem; }
 nav a:hover, [aria-current] { color: var(--blue); text-decoration: underline; text-underline-offset: .45em; }

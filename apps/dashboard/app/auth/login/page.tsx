@@ -27,6 +27,9 @@ export default function Page({ searchParams }: PageProps<'/auth/login'>) {
             <Suspense fallback={<Google href="/auth/google" />}><Form searchParams={searchParams} /></Suspense>
           </CardContent>
         </Card>
+        <p className="text-center text-xs text-balance text-muted-foreground">
+          By continuing, you agree to our <a className="underline" href="https://glaciersocials.com/terms">Terms of Service</a> and <a className="underline" href="https://glaciersocials.com/privacy">Privacy Policy</a>.
+        </p>
         <Link href="/" className="self-center font-medium text-primary hover:underline">View the demo</Link>
       </div>
     </div>
