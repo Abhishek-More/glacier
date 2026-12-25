@@ -18,6 +18,13 @@ export default function Page() {
   return <Shell section="/channels" title="Set up Facebook and Instagram"><Guide /></Shell>;
 }
 
+/** These describe the service Glacier Socials LLC runs, so nobody else's Glacier may hand them out. */
+const HOSTED = 'https://dashboard.glaciersocials.com';
+const legalPages = (origin: string) => ({
+  privacy: process.env.PRIVACY_URL || (origin === HOSTED ? 'https://glaciersocials.com/privacy' : null),
+  deletion: process.env.DATA_DELETION_URL || (origin === HOSTED ? 'https://glaciersocials.com/data-deletion' : null),
+});
+
 const Open = ({ href, children }: { href: string; children: string }) =>
   <a href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'lg', className: 'self-start' })}>{children}<ArrowUpRight aria-hidden /></a>;
 
@@ -47,6 +54,8 @@ async function Guide() {
   const [app] = studio ? [] : await read(tx => tx<{ app_id: string; name: string }[]>`select app_id, name from meta_apps`);
   // Straight to the right page once the app is known. Before that, Meta's list of apps.
   const link = (path: string) => app ? `${META}${app.app_id}/${path}/` : META;
+  const origin = publicOrigin(await headers());
+  const { privacy, deletion } = legalPages(origin);
   return <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
     <div className="space-y-2 leading-relaxed">
       <p>Meta owns Facebook and Instagram. Before Glacier can post for you, Meta wants you to have your own “app”. It’s just a page of settings on Meta’s website. It’s free, there’s no coding, and you only do this once.</p>
@@ -97,8 +106,11 @@ async function Guide() {
         <Todo>
           <li>Paste these two addresses into the boxes with the same names. For <b>User data deletion</b>, use the box under <b>Data deletion instructions URL</b>.</li>
         </Todo>
-        <Value label="Privacy policy URL" text="https://glaciersocials.com/privacy" />
-        <Value label="User data deletion" text="https://glaciersocials.com/data-deletion" />
+        {privacy && <Value label="Privacy policy URL" text={privacy} />}
+        {deletion && <Value label="User data deletion" text={deletion} />}
+        {!(privacy && deletion) && <p className="rounded-lg bg-warning/10 px-4 py-3">{studio
+          ? 'Set PRIVACY_URL and DATA_DELETION_URL to your own pages, so the people you invite can copy them here.'
+          : 'The owner of this Glacier hasn’t added both addresses yet. Ask them for their privacy policy and data deletion pages.'}</p>}
         <ol start={2} className="list-[lower-alpha] space-y-2 pl-5 marker:text-muted-foreground">
           <li>For <b>Category</b>, choose <b>Business and pages</b>.</li>
           <li>Leave everything else as it is, and press <b>Save changes</b> at the bottom.</li>
@@ -125,7 +137,7 @@ async function Guide() {
           <li>In the left menu, press <b>Facebook Login for Business</b>, then <b>Settings</b>.</li>
           <li>Paste this address into <b>Valid OAuth Redirect URIs</b> and press Enter. It turns into a small gray label.</li>
         </Todo>
-        <Value text={`${publicOrigin(await headers())}/channels/callback/meta`} />
+        <Value text={`${origin}/channels/callback/meta`} />
         <ol start={3} className="list-[lower-alpha] space-y-2 pl-5 marker:text-muted-foreground"><li>Press <b>Save Changes</b> further down the page.</li></ol>
       </Step>
 

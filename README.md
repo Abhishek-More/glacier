@@ -94,7 +94,7 @@ Comments work for YouTube, Facebook and Instagram accounts linked to a Facebook 
 
 Add their Google account in **Settings → People**. They get their own channels, posts and analytics.
 
-To connect Facebook or Instagram, each person makes their own free Meta app, and Glacier walks them through it. Meta lets an app work for its owner without business verification or App Review, so you don't need either. YouTube needs no setup from them.
+To connect Facebook or Instagram, each person makes their own free Meta app, and Glacier walks them through it. Meta asks them for a privacy policy and a data deletion page, so first set `PRIVACY_URL` and `DATA_DELETION_URL` in `deploy/.env` to your own. Meta lets an app work for its owner without business verification or App Review, so you don't need either. YouTube needs no setup from them.
 
 ### Use it from Claude, ChatGPT or another AI app
 
