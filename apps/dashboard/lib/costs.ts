@@ -36,8 +36,10 @@ export function costs(selected?: string) {
     while (keys.at(-1)! < current) keys.push(next(keys.at(-1)!));
 
     const months = keys.map(key => {
-      const rows = Object.entries(sources).map(([provider, label]) => {
+      const rows = Object.entries(sources).flatMap(([provider, label]) => {
         const report = reports.find(r => r.month === key && r.provider === provider);
+        // Glacier used to run there, so only some past months have it and nothing reads it any more.
+        if (provider === 'railway' && !report) return [];
         const bill = receipts.find(r => r.month === key && r.provider === provider);
         const line: Line = report?.lines[0] ?? { label, kind: 'unavailable', usd: null,
           detail: provider === 'domains' ? 'No verified domain receipt' : 'No reading for this month' };
@@ -45,7 +47,7 @@ export function costs(selected?: string) {
         const cost: Line = bill ? { ...line, kind: 'actual', usd: bill.usd, forecast: bill.usd,
           detail: `Paid receipt${report?.lines.length ? ` · ${line.detail}` : ''}` } : line;
         return { ...cost, label, provider, synced: report?.synced_at, failed: !!report?.failed_at,
-          stale: key === current && !!report?.synced_at && +now - +report.synced_at > 3 * 3600_000 };
+          stale: key === current && provider !== 'railway' && !!report?.synced_at && +now - +report.synced_at > 3 * 3600_000 };
       });
       const rendered = counts.find(c => c.month === key)?.rendered ?? 0;
       const spend = total(rows.map(r => r.usd));
@@ -65,7 +67,7 @@ export function costs(selected?: string) {
 export type Month = Awaited<ReturnType<typeof costs>>['period'];
 export type Row = Month['rows'][number];
 
-/** Railway's cost per service. ponytail: read back from the detail text costs/providers.mjs writes, the only place past months have it. */
+/** Railway's cost per service, read back from the detail text, the only place past months have it. */
 export function services(row: Row | undefined): Map<string, number> {
   if (row?.provider !== 'railway') return new Map();
   return new Map(row.detail.split(' · ').flatMap(part => {

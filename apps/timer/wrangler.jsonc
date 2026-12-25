@@ -1,8 +1,8 @@
-// Deploy from this folder: set GLACIER_URL to your dashboard, then `npx wrangler deploy` and `npx wrangler secret put CRON_SECRET`
+// Not needed with Docker. Deploy from this folder: set GLACIER_URL to your dashboard, then `npx wrangler deploy` and `npx wrangler secret put CRON_SECRET`
 // with the same value as the dashboard's.
 {
   "name": "glacier-timer",
-  "main": "index.js",
+  "main": "index.mjs",
   "compatibility_date": "2026-12-19",
   "workers_dev": false,
   "triggers": { "crons": ["* * * * *"] },

@@ -8,18 +8,6 @@ const HOUR = 3_600_000;
 const MONTH = 30 * 24 * HOUR;
 const FULL_PASS = 4 * HOUR;
 
-// Webhooks are a notification, never authority to publish. Persist before acknowledging;
-// fetch the actual text, timestamp, owner and parent from Meta in dispatch.
-export async function enqueue(sql, events) {
-  if (!events.length) return;
-  await sql`insert into comments (channel_id, post_id, external_id)
-    select s.channel_id, e."postId", e."commentId"
-    from jsonb_to_recordset(${sql.json(events)}) e(platform text, "accountId" text, "postId" text, "commentId" text)
-    join comment_settings s on s.account_id = e."accountId"
-    join channels c on c.id = s.channel_id and c.platform = e.platform
-    where s.mode <> 'off' on conflict do nothing`;
-}
-
 function samePost(platform, post, release) {
   if (post.id === release.releaseId || post.aliases?.includes(release.releaseId)) return true;
   const url = URL.parse(release.releaseURL);
@@ -27,7 +15,7 @@ function samePost(platform, post, release) {
   const parts = url.pathname.split('/').filter(Boolean);
   if (platform === 'youtube') return (url.searchParams.get('v') || parts.at(-1)) === post.id;
   if (platform === 'instagram') return !!parts[1] && parts[1] === URL.parse(post.url)?.pathname.split('/')[2];
-  // Facebook webhooks identify a Page post as pageId_postId; the saved link may be to its attached video instead.
+  // Facebook identifies a Page post as pageId_postId; the saved link may be to its attached video instead.
   const target = url.searchParams.get('v') || url.searchParams.get('story_fbid') || parts.at(-1);
   return !!target && (post.aliases?.includes(target) || post.id.split('_').at(-1) === target || post.id.split('_').at(-1) === release.releaseId ||
     URL.parse(post.url)?.pathname.split('/').filter(Boolean).at(-1) === target);
@@ -42,9 +30,9 @@ async function published(sql) {
   return Map.groupBy(posts.map(p => ({ ...p, publishDate: p.publish_at.toISOString() })), p => p.account_id);
 }
 
-// Returns when every post from the last 30 days was last checked. Facebook and Instagram take one request per post,
-// so their older posts wait for a full pass. YouTube lists a whole channel at once.
-async function ingest(sql, s, api, recent, now, lastFull) {
+// Facebook and Instagram take one request per post, so their older posts wait for a full pass over the last 30 days.
+// YouTube lists a whole channel at once.
+async function ingest(sql, s, api, recent, now) {
   if (s.first_enabled && s.first_since) {
     for (const post of recent.values()) {
       if (!post.newest || !post.released || !(new Date(post.publishedAt) > s.first_since)) continue;
@@ -52,10 +40,10 @@ async function ingest(sql, s, api, recent, now, lastFull) {
         values (${s.channel_id}, ${post.id}, ${post.videoId}, ${post.publishedAt}) on conflict do nothing`;
     }
   }
-  if (!s.poll_due) return lastFull;
-  const full = !lastFull || now - lastFull >= FULL_PASS;
+  if (!s.poll_due) return;
+  const full = !s.last_full_at || now - s.last_full_at >= FULL_PASS;
   // Overlap for delayed indexing; uniqueness prevents a second row after a partial page or crash.
-  const since = new Date(Math.max(now - MONTH, +(full ? lastFull ?? 0 : s.last_poll_at) - 5 * 60_000));
+  const since = new Date(Math.max(now - MONTH, +(full ? s.last_full_at ?? 0 : s.last_poll_at) - 5 * 60_000));
   const posts = [...recent.values()].filter(p => full || p.newest || s.platform === 'youtube').map(p => p.id);
   if (posts.length) {
     for await (const comment of api.threads(since, posts)) {
@@ -65,11 +53,10 @@ async function ingest(sql, s, api, recent, now, lastFull) {
         values (${s.channel_id}, ${post.id}, ${post.videoId}, ${comment.id}, ${comment.publishedAt}) on conflict do nothing`;
     }
   }
-  await sql`update comment_settings set last_poll_at = ${now} where channel_id = ${s.channel_id}`;
-  return full ? now : lastFull;
+  await sql`update comment_settings set last_poll_at = ${now}, last_full_at = ${full ? now : s.last_full_at} where channel_id = ${s.channel_id}`;
 }
 
-async function generate(sql) {
+async function generate(sql, until) {
   const videos = await sql`select v.id, t.niche_id, coalesce(v.narration, v.script) as narration
     from videos v join tips t on t.id = v.tip_id
     where coalesce(v.narration, v.script) is not null and v.status <> 'failed'
@@ -79,6 +66,7 @@ async function generate(sql) {
       and not exists (select 1 from comment_templates b where b.video_id = v.id and b.niche_id = t.niche_id)
     order by v.created_at desc limit 10`;
   for (const video of videos) {
+    if (Date.now() > until) return;
     let draft;
     try {
       draft = await draftBank(video.narration);
@@ -93,20 +81,21 @@ async function generate(sql) {
 }
 
 // Fills the inbox's reply box. Never sends: only a person moves a comment out of review.
-async function suggest(sql, declined) {
+async function suggest(sql, until) {
   // Newest first, and workspaces take turns so a busy one can't use up every run. Those out of allowance wait for next month.
   const waiting = await sql`select c.id, c.body, ch.platform, coalesce(nullif(n.brand_name, ''), n.name) as brand, n.workspace_id,
       coalesce(v.narration, v.script) as script
     from comments c join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
       join workspaces w on w.id = n.workspace_id left join chat_spend s on s.workspace_id = w.id and s.month = date_trunc('month', now())
-    where c.state = 'review' and c.external_id is not null and c.response is null and c.body <> ''
-      and (w.studio or coalesce(s.usd, 0) < w.ai_budget) and c.id <> all(${[...declined]}::uuid[])
+    where c.state = 'review' and c.external_id is not null and c.response is null and c.body <> '' and not c.no_suggestion
+      and (w.studio or coalesce(s.usd, 0) < w.ai_budget)
     order by row_number() over (partition by w.id order by c.created_at desc), c.created_at desc limit 20`;
   for (const c of waiting) {
+    if (Date.now() > until) return;
     try {
       const reply = await suggestReply({ comment: c.body, brand: c.brand, platform: c.platform, script: c.script, budget: budget(sql, c.workspace_id) });
       if (!reply) {
-        declined.add(c.id);
+        await sql`update comments set no_suggestion = true where id = ${c.id}`;
         continue;
       }
       // Skip if someone answered it, or the viewer edited it, while this was being written.
@@ -167,100 +156,88 @@ async function registered(sql) {
   return connected;
 }
 
-// One Railway replica. Cold start and the 15-minute sweep reconcile missed publish
-// notifications; ordinary Meta callbacks reuse that snapshot of published posts.
-export function worker(sql) {
-  let connected = [], releases = new Map();
-  const checked = new Set();
-  const fullPasses = new Map(); // ponytail: in memory, so a restart rereads 30 days of comments once.
-  const declined = new Set(); // Comments the model left blank, so sweeps don't ask again.
-  return async function run(reason) {
-    const sweep = reason === 'sweep';
-    if (sweep) {
-      connected = [];
-      connected = await registered(sql);
-      await sql`update comments set state = 'unknown', error = 'Interrupted send. Check the platform.', updated_at = now()
-        where state = 'sending' and updated_at < now() - interval '10 minutes'`;
-      await sql`delete from comments where created_at < now() - interval '30 days'`;
-    }
-    // A paused brand still loads comments and posts first comments; only replies need it active.
-    // Every sweep is due: 10 minutes leaves room for jitter, and stops Meta callbacks polling on each event.
-    const channels = await sql`select s.*, n.status, n.workspace_id, c.integration_id, c.platform, c.niche_id,
-        (s.last_poll_at is null or s.last_poll_at <= now() - interval '10 minutes') as poll_due,
-        exists (select 1 from comments j where j.channel_id = s.channel_id and j.state in ('pending','ready')) as queued
-      from comment_settings s join channels c on c.id = s.channel_id join niches n on n.id = c.niche_id
-      join publication_control p on p.workspace_id = n.workspace_id where s.channel_id = any(${connected}::uuid[]) and s.mode <> 'off'
-        and (s.limited_until is null or s.limited_until <= now())
-        and not p.comments_paused`;
-    if (!channels.length) return;
-    if (reason !== 'meta') {
-      releases = await published(sql);
-      const current = new Set([...releases.values()].flatMap(posts => posts.map(p => p.id)));
-      for (const id of checked) if (!current.has(id)) checked.delete(id);
-    }
-    for (const channel of channels) {
-      const key = channel.integration_id;
-      const posts = releases.get(key) ?? [];
-      const firstDue = channel.first_enabled && reason !== 'meta' && posts.some(p =>
-        !checked.has(p.id) && Date.parse(p.publishDate) > +channel.first_since);
-      if (!firstDue && !channel.queued && !channel.poll_due) continue;
-      try {
-        const account = await linked(sql, channel);
-        if (!account) {
-          await sql`update comment_settings set error = ${connectionError} where channel_id = ${channel.channel_id}`;
-          continue;
-        }
-        const api = await connect(sql, account);
-        // A slow batch can outlive a disconnect or a new sign-in. A routine YouTube renewal is neither.
-        api.stillConnected = async () => {
-          const current = await linked(sql, channel);
-          return !!current && lasting(current) === lasting(account);
-        };
-        const now = new Date();
-        const recent = new Map();
-        const matched = [];
-        for (const [index, post] of (await api.recent()).entries()) {
-          const release = posts.find(p => samePost(channel.platform, post, p));
-          const newest = index < 5;
-          if (release && newest) matched.push(release.id);
-          recent.set(post.id, { ...post, newest, videoId: release?.videoId ?? null, released: !!release });
-        }
-        fullPasses.set(channel.channel_id, await ingest(sql, channel, api, recent, now, fullPasses.get(channel.channel_id)));
-        for (const id of matched) checked.add(id);
-        // Don't keep looking for older releases that have already left the window.
-        const newest = [...recent.values()].filter(p => p.newest);
-        if (newest.length === 5) {
-          const oldest = Math.min(...newest.map(p => Date.parse(p.publishedAt)));
-          for (const p of posts) if (Date.parse(p.publishDate) < oldest) checked.add(p.id);
-        }
-        const jobs = await sql`select * from comments where channel_id = ${channel.channel_id}
-          and state in ('pending','ready') order by external_id is not null, created_at limit 100`;
-        let failed = false;
-        for (const job of jobs) {
-          try {
-            const canonical = [...recent.values()].find(p => p.aliases?.includes(job.post_id));
-            if (canonical && !recent.has(job.post_id)) job.post_id = canonical.id;
-            await dispatch(sql, channel, api, job, recent);
-          } catch (error) {
-            if (error.limited) throw error;
-            failed = true;
-            console.error('Comment processing failed', job.id);
-          }
-        }
-        await sql`update comment_settings set last_sync_at = ${now},
-          error = ${failed ? 'Some comments could not be checked. Retrying on the next sweep.' : null}
-          where channel_id = ${channel.channel_id}`;
-      } catch (error) {
-        if (error.limited) {
-          await sql`update comment_settings set limited_until = now() + interval '1 hour',
-            error = 'Platform quota reached. Waiting an hour before retrying.' where channel_id = ${channel.channel_id}`;
-          continue;
-        }
-        console.error('Native sync failed for integration', key, error.message);
-        await sql`update comment_settings set error = 'Native sync failed. Check account access and quota.' where channel_id = ${channel.channel_id}`;
+async function run(sql, until) {
+  const connected = await registered(sql);
+  await sql`update comments set state = 'unknown', error = 'Interrupted send. Check the platform.', updated_at = now()
+    where state = 'sending' and updated_at < now() - interval '10 minutes'`;
+  await sql`delete from comments where created_at < now() - interval '30 days'`;
+  // A paused brand still loads comments and posts first comments; only replies need it active.
+  // 10 minutes leaves room for jitter in the timer's 15, and stops the run after each post from reading everything again.
+  // Longest waiting first, so running out of time doesn't always skip the same channels.
+  const channels = await sql`select s.*, n.status, n.workspace_id, c.integration_id, c.platform, c.niche_id,
+      (s.last_poll_at is null or s.last_poll_at <= now() - interval '10 minutes') as poll_due,
+      exists (select 1 from comments j where j.channel_id = s.channel_id and j.state in ('pending','ready')) as queued
+    from comment_settings s join channels c on c.id = s.channel_id join niches n on n.id = c.niche_id
+    join publication_control p on p.workspace_id = n.workspace_id where s.channel_id = any(${connected}::uuid[]) and s.mode <> 'off'
+      and (s.limited_until is null or s.limited_until <= now())
+      and not p.comments_paused order by s.last_sync_at nulls first`;
+  if (!channels.length) return;
+  const releases = await published(sql);
+  for (const channel of channels) {
+    if (Date.now() > until) return;
+    const key = channel.integration_id;
+    const posts = releases.get(key) ?? [];
+    const firstDue = channel.first_enabled && posts.some(p => Date.parse(p.publishDate) > +channel.first_since);
+    if (!firstDue && !channel.queued && !channel.poll_due) continue;
+    try {
+      const account = await linked(sql, channel);
+      if (!account) {
+        await sql`update comment_settings set error = ${connectionError} where channel_id = ${channel.channel_id}`;
+        continue;
       }
+      const api = await connect(sql, account);
+      // A slow batch can outlive a disconnect or a new sign-in. A routine YouTube renewal is neither.
+      api.stillConnected = async () => {
+        const current = await linked(sql, channel);
+        return !!current && lasting(current) === lasting(account);
+      };
+      const now = new Date();
+      const recent = new Map();
+      for (const [index, post] of (await api.recent()).entries()) {
+        const release = posts.find(p => samePost(channel.platform, post, p));
+        recent.set(post.id, { ...post, newest: index < 5, videoId: release?.videoId ?? null, released: !!release });
+      }
+      await ingest(sql, channel, api, recent, now);
+      const jobs = await sql`select * from comments where channel_id = ${channel.channel_id}
+        and state in ('pending','ready') order by external_id is not null, created_at limit 100`;
+      let failed = false;
+      for (const job of jobs) {
+        if (Date.now() > until) break;
+        try {
+          const canonical = [...recent.values()].find(p => p.aliases?.includes(job.post_id));
+          if (canonical && !recent.has(job.post_id)) job.post_id = canonical.id;
+          await dispatch(sql, channel, api, job, recent);
+        } catch (error) {
+          if (error.limited) throw error;
+          failed = true;
+          console.error('Comment processing failed', job.id);
+        }
+      }
+      await sql`update comment_settings set last_sync_at = ${now},
+        error = ${failed ? 'Some comments could not be checked. Retrying on the next sweep.' : null}
+        where channel_id = ${channel.channel_id}`;
+    } catch (error) {
+      if (error.limited) {
+        await sql`update comment_settings set limited_until = now() + interval '1 hour',
+          error = 'Platform quota reached. Waiting an hour before retrying.' where channel_id = ${channel.channel_id}`;
+        continue;
+      }
+      console.error('Native sync failed for integration', key, error.message);
+      await sql`update comment_settings set error = 'Native sync failed. Check account access and quota.' where channel_id = ${channel.channel_id}`;
     }
-    await suggest(sql, declined);
-    if (sweep) await generate(sql);
-  };
+  }
+  await suggest(sql, until);
+  await generate(sql, until);
 }
+
+/**
+ * Loads new comments, then sends first comments and approved replies. Starts nothing new after `until` (ms).
+ * Two runs at once could answer a viewer twice, so a second one leaves right away and returns false. The lock lives in its
+ * own transaction: it ends with the run, and the timeout frees it if the run was cut off.
+ */
+export const syncComments = (sql, until) => sql.begin(async lock => {
+  await lock`set local idle_in_transaction_session_timeout = '6min'`;
+  const [{ free }] = await lock`select pg_try_advisory_xact_lock(hashtext('glacier-comments')) as free`;
+  if (free) await run(sql, until);
+  return free;
+});

@@ -86,6 +86,7 @@ async function syncAccount(db, account, posts, now) {
 }
 
 export async function syncInstagram(db, now) {
+  let failed = 0;
   const accounts = await db`select * from accounts
     where platform = 'instagram' and not disabled and not reconnect and disconnected_at is null`;
   const updates = await videoUpdates(db, 'instagram', now);
@@ -96,7 +97,8 @@ export async function syncInstagram(db, now) {
       await syncAccount(db, account, updates.get(account.id) ?? [], now);
     } catch (error) {
       console.error(`${account.id}: ${error.code ?? error.message}`);
-      process.exitCode = 1;
+      failed++;
     }
   }
+  return failed;
 }

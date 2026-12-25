@@ -20,6 +20,9 @@ importers:
       '@glacier/accounts':
         specifier: workspace:*
         version: link:../../packages/accounts
+      '@glacier/distributor':
+        specifier: workspace:*
+        version: link:../distributor
       '@glacier/publisher':
         specifier: workspace:*
         version: link:../../packages/publisher

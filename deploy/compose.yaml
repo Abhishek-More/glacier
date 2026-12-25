@@ -22,8 +22,6 @@ services:
     ports: ['127.0.0.1:3000:3000']
     environment:
       <<: *glacier
-      # Tells the comments service right away, so the first comment doesn't wait for its next check.
-      PUBLISHED_WEBHOOK_URL: http://comments:3000/published/${PUBLISHED_SECRET}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       AUTH_SECRET: ${AUTH_SECRET}
       TOKEN_KEY: ${TOKEN_KEY}
@@ -34,6 +32,8 @@ services:
       FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       CHAT_MONTHLY_USD: ${CHAT_MONTHLY_USD:-20}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      ALERT_FROM: ${ALERT_FROM:-}
     volumes: ['uploads:/uploads']
     healthcheck:
       test: [CMD, node, -e, "fetch('http://localhost:3000/auth/login').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
@@ -41,44 +41,15 @@ services:
       timeout: 5s
       start_period: 30s
 
-  # Starts the publisher every minute. Without it, scheduled posts don't go out.
+  # Starts publishing, comments, alerts, analytics and costs in the dashboard. Without it, scheduled posts don't go out.
   timer:
     <<: *service
-    command: >-
-      sh -c 'while :; do wget -q -T 290 -O /dev/null --header "Authorization: Bearer $$CRON_SECRET" http://dashboard:3000/cron/publish
-      || echo "Publisher did not answer"; sleep 60; done'
+    command: node ../timer/docker.mjs
     depends_on:
       dashboard: { condition: service_healthy }
     environment:
+      GLACIER_URL: http://dashboard:3000
       CRON_SECRET: ${CRON_SECRET}
-
-  # First comments, replies and email alerts.
-  # Without an OpenAI key only the comments and replies are off.
-  comments:
-    <<: *service
-    command: node comments/server.mjs
-    environment:
-      <<: *glacier
-      PORT: 3000
-      TOKEN_KEY: ${TOKEN_KEY}
-      PUBLISHED_SECRET: ${PUBLISHED_SECRET}
-      META_VERIFY_TOKEN: ${META_VERIFY_TOKEN}
-      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
-      YOUTUBE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      YOUTUBE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
-      ALERT_FROM: ${ALERT_FROM:-}
-
-  # YouTube and Facebook analytics, then provider costs, every hour.
-  sync:
-    <<: *service
-    command: sh -c 'while :; do node youtube.mjs; node costs/sync.mjs; sleep 3600; done'
-    environment:
-      <<: *glacier
-      TOKEN_KEY: ${TOKEN_KEY}
-      YOUTUBE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      YOUTUBE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
 
   # Database migrations. Exits when done.
   bootstrap:
@@ -122,7 +93,6 @@ configs:
   caddyfile:
     content: |
       ${DASHBOARD_URL} {
-        reverse_proxy /meta comments:3000
         reverse_proxy dashboard:3000
       }
 

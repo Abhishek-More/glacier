@@ -199,7 +199,7 @@ async function meta(platform, { accountId, token, proof }) {
       recent() {
         return posts(`${accountId}/published_posts`, 'id,created_time,permalink_url,attachments{target{id}}', (post, id) => {
           const url = post.permalink_url || `https://www.facebook.com/${id}`;
-          // A video post has its own post id plus the video id our publisher stores; webhooks may use either.
+          // A video post has its own post id plus the video id our publisher stores.
           const target = String(post.attachments?.data?.[0]?.target?.id ?? '');
           return META_ID.test(target) ? { url, aliases: [target, `${accountId}_${target}`].filter(alias => alias !== id) } : { url };
         });
@@ -225,7 +225,7 @@ async function meta(platform, { accountId, token, proof }) {
         if (!comment || String(comment.id) !== commentId || comment.parent || comment.is_hidden) return null;
         const authorId = comment.from?.id ?? null;
         if (String(authorId) === accountId) return null;
-        // ponytail: Graph has no comment->post field; postId is trusted from the signed webhook.
+        // ponytail: Graph has no comment->post field; postId is the post threads() read it from.
         return viewer(commentId, postId, authorId, comment.message, comment.created_time);
       },
 
@@ -243,7 +243,6 @@ async function meta(platform, { accountId, token, proof }) {
   return {
     recent: () => posts(`${accountId}/media`, 'id,timestamp,permalink', post => ({ url: post.permalink || '' })),
 
-    // Webhooks need an app Meta has reviewed, which customers' own apps aren't, so comments are also read here.
     async *threads(since, postIds) {
       for (const postId of postIds) {
         for await (const item of items('threads', `${postId}/comments`, { fields: 'id,timestamp,from{id,username},user,hidden', limit: '50' })) {
@@ -285,32 +284,4 @@ export async function provider(platform, config) {
   if (platform === 'youtube') return youtube(config);
   if (platform === 'facebook' || platform === 'instagram') return meta(platform, config);
   throw new Error(`Unsupported comment platform: ${platform}`);
-}
-
-// New top-level viewer comments in a parsed (signature-checked) Meta webhook payload.
-// Candidates only: provider.comment() is the authority on eligibility.
-export function metaEvents(payload) {
-  const events = [];
-  const id = value => (META_ID.test(String(value ?? '')) ? String(value) : null);
-  for (const entry of Array.isArray(payload?.entry) ? payload.entry : []) {
-    const accountId = id(entry?.id);
-    if (!accountId) continue;
-    for (const { field, value } of Array.isArray(entry.changes) ? entry.changes.filter(Boolean) : []) {
-      if (payload.object === 'page' && field === 'feed' && value?.item === 'comment' && value.verb === 'add') {
-        const postId = id(value.post_id);
-        const commentId = id(value.comment_id);
-        const topLevel = !value.parent_id || value.parent_id === value.post_id;
-        if (postId && commentId && topLevel && String(value.from?.id) !== accountId) {
-          events.push({ platform: 'facebook', accountId, postId, commentId });
-        }
-      } else if (payload.object === 'instagram' && field === 'comments') {
-        const postId = id(value?.media?.id);
-        const commentId = id(value?.id);
-        if (postId && commentId && !value.parent_id && String(value.from?.id) !== accountId) {
-          events.push({ platform: 'instagram', accountId, postId, commentId });
-        }
-      }
-    }
-  }
-  return events;
 }

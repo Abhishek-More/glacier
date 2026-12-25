@@ -3,10 +3,14 @@
   "private": true,
   "type": "module",
   "engines": { "node": "24.x" },
+  "exports": {
+    "./alerts": "./comments/alerts.mjs",
+    "./analytics": "./analytics.mjs",
+    "./comments": "./comments/worker.mjs",
+    "./costs": "./costs/sync.mjs"
+  },
   "scripts": {
     "channels": "node --env-file-if-exists=../../.env --env-file-if-exists=.env cli.mjs channels",
-    "comments": "node comments/server.mjs",
-    "costs": "node --env-file-if-exists=../../.env costs/sync.mjs",
     "draft": "node --env-file-if-exists=../../.env --env-file-if-exists=.env cli.mjs draft",
     "lint": "for f in *.mjs comments/*.mjs costs/*.mjs; do node --check \"$f\" || exit 1; done"
   },

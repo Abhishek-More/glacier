@@ -114,11 +114,11 @@ Once Google sign-in is set up, open **Overview** and press the overlapping logos
 
 ### Keep the timer running
 
-Scheduled posts go out because a timer calls Glacier every minute. `setup.sh` starts one for you, so there's nothing to do on your own machine.
+Scheduled posts, comments, email alerts and analytics all run because a timer calls Glacier every minute. `setup.sh` starts one for you, so there's nothing to do on your own machine.
 
 On Vercel you add it yourself. Set `CRON_SECRET` on the dashboard first (`openssl rand -hex 32`), then:
 
-- **Vercel Pro:** add a [cron job](https://vercel.com/docs/schedules/cron-jobs) for `/cron/publish` that runs every minute.
+- **Vercel Pro:** add [cron jobs](https://vercel.com/docs/schedules/cron-jobs) for `/cron/publish` (`* * * * *`), `/cron/comments` (`*/15 * * * *`), `/cron/analytics` (`5-59/10 * * * *`) and `/cron/costs` (`17 * * * *`).
 - **Vercel Hobby:** its cron only runs once a day, so use a free Cloudflare Worker. Put your dashboard's address in `apps/timer/wrangler.jsonc`, then run `npx wrangler deploy` and `npx wrangler secret put CRON_SECRET` in that folder.
 
 **Settings → System health** shows when the timer last ran. If it was down, posts more than an hour late are marked as failed, so you can pick a new time.

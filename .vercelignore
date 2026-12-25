@@ -12,8 +12,7 @@
 /apps/dashboard/*.tsbuildinfo
 /apps/dashboard/next-env.d.ts
 !/apps/distributor
-/apps/distributor/*
-!/apps/distributor/package.json
+/apps/distributor/node_modules
 !/packages
 /packages/*
 !/packages/accounts

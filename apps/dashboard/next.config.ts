@@ -3,7 +3,7 @@ import type { NextConfig } from 'next';
 export default {
   // Only the Docker image needs a self-contained server.
   output: process.env.NEXT_STANDALONE ? 'standalone' : undefined,
-  transpilePackages: ['@glacier/accounts', '@glacier/publisher', '@glacier/storage'],
+  transpilePackages: ['@glacier/accounts', '@glacier/distributor', '@glacier/publisher', '@glacier/storage'],
   agentRules: false,
   experimental: { agentUpgrade: false },
   cacheComponents: true,

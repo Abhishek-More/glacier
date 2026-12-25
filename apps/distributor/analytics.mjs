@@ -1,4 +1,3 @@
-import postgres from 'postgres';
 import { accessToken } from '@glacier/accounts';
 import { count, counters, saveFollowers, saveVideos, videoUpdates } from './video-counters.mjs';
 import { syncFacebook } from './facebook.mjs';
@@ -36,7 +35,7 @@ async function report({ external_id, token }, startDate, endDate, dimensions, me
   }
 }
 
-async function access(account) {
+async function access(db, account) {
   if (!/^UC[\w-]{22}$/.test(account.external_id)) throw new Error('Invalid YouTube channel');
   return accessToken(db, account);
 }
@@ -67,17 +66,18 @@ async function history(account) {
   }));
 }
 
-const { DATABASE_URL } = process.env;
-if (!DATABASE_URL) throw new Error('Set DATABASE_URL');
-const db = postgres(DATABASE_URL, { max: 1, connect_timeout: 10 });
-
-async function sync() {
+/**
+ * Channel totals, daily reports and post counters that are due. Returns how many reads failed; those keep their last numbers.
+ * ponytail: accounts take turns within one run, which fits dozens. Split by workspace when a run nears its time limit.
+ */
+export async function syncAnalytics(db) {
   // The cleanups below drop history for unknown accounts, so an empty table would wipe all of it.
   const [imported] = await db`select 1 from accounts limit 1`;
   if (!imported) {
-    console.log('No accounts imported yet');
-    return;
+    console.log('No accounts connected yet');
+    return 0;
   }
+  let failed = 0;
   const now = Date.now();
   // Keep the daily report at 17:15 UTC, catching up on the next tick if needed.
   const cutoff = new Date(now);
@@ -96,10 +96,10 @@ async function sync() {
     const recount = !(account.followers_at > now - 3_600_000);
     if (!batch && !recount && current.has(account.id)) continue;
     try {
-      account.token = await access(account);
+      account.token = await access(db, account);
     } catch (error) {
       console.error(`${account.id}: ${error.code ?? error.message}`);
-      process.exitCode = 1;
+      failed++;
       continue;
     }
     if (recount) {
@@ -107,7 +107,7 @@ async function sync() {
         await saveFollowers(db, account.id, await subscribers(account));
       } catch (error) {
         console.error(`${account.id}: ${error.code ?? error.message}`);
-        process.exitCode = 1;
+        failed++;
       }
     }
     if (batch) {
@@ -117,7 +117,7 @@ async function sync() {
         console.log(`${account.id}: checked ${videos.length} YouTube videos`);
       } catch (error) {
         console.error(`${account.id}: ${error.code ?? error.message}`);
-        process.exitCode = 1;
+        failed++;
       }
     }
     if (current.has(account.id)) continue;
@@ -131,15 +131,8 @@ async function sync() {
       console.log(`${account.id}: ${rows.length} days, ${rows[0].day} through ${rows.at(-1).day} PT`);
     } catch (error) {
       console.error(`${account.id}: ${error.code ?? error.message}`);
-      process.exitCode = 1;
+      failed++;
     }
   }
-  await syncFacebook(db, now);
-  await syncInstagram(db, now);
-}
-
-try {
-  await sync();
-} finally {
-  await db.end();
+  return failed + await syncFacebook(db, now) + await syncInstagram(db, now);
 }

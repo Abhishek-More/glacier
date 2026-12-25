@@ -55,7 +55,6 @@ ALERT_FROM=''
 # Generated. Keep these: the database and connected accounts depend on them.
 POSTGRES_PASSWORD='$(secret)'
 AUTH_SECRET='$(secret)'
-META_VERIFY_TOKEN='$(secret)'
 EOF
   mv .env.new .env
 fi
@@ -68,8 +67,7 @@ add() {
   printf "\n# %s\n%s='%s'\n" "$2" "$1" "$key" >> .env
 }
 add TOKEN_KEY 'Encrypts account sign-ins. Losing it means reconnecting every account.'
-add CRON_SECRET 'Lets the timer, and nobody else, start the publisher.'
-add PUBLISHED_SECRET 'Lets the publisher, and nobody else, tell the comments service about a new post.'
+add CRON_SECRET 'Lets the timer, and nobody else, start the background jobs.'
 
 docker compose up -d --build --remove-orphans
 docker compose up -d --wait dashboard
@@ -86,7 +84,6 @@ Until Google sign-in is set up, the dashboard shows the demo. In your Google OAu
   $dashboard/channels/callback/google
 In your Meta app:
   $dashboard/channels/callback/meta
-  Webhook $dashboard/meta, verify token META_VERIFY_TOKEN in deploy/.env
 
 Then sign in, connect accounts in Channels and upload a video in Compose.
 To use Glacier from Claude, ChatGPT or another AI app, press the overlapping logos on the Overview page.

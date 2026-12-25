@@ -1,7 +1,7 @@
 const minute = 60_000;
 const day = 1440 * minute;
 
-// Railway starts at :05, :15, …; compare scheduled ticks so startup jitter
+// The timer starts this at :05, :15, …; compare scheduled ticks so startup jitter
 // cannot make a 9m59s interval skip an entire refresh.
 const tick = ms => Math.floor((ms - 5 * minute) / (10 * minute));
 export function due(post, saved, now) {

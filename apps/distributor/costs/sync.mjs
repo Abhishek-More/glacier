@@ -1,12 +1,13 @@
-import postgres from 'postgres';
 import { cloud } from './cloud.mjs';
-import { elevenlabs, railway } from './providers.mjs';
+import { elevenlabs } from './elevenlabs.mjs';
 import { receipts } from './receipts.mjs';
 
-export async function sync(sql, now, providers) {
+/** Saves what each provider has cost this month. False if any of them failed; those keep their last reading. */
+export async function syncCosts(sql, now) {
+  const providers = { elevenlabs, ...cloud, receipts: (start, end) => receipts(sql, start, end) };
   const month = offset => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset));
   // Re-read the previous month daily for late charges. Live balances are never backdated.
-  const reconcile = now.getUTCHours() === 0 || process.argv.includes('--backfill');
+  const reconcile = now.getUTCHours() === 0;
   let failed = false;
   await Promise.all(Object.entries(providers).map(async ([provider, collect]) => {
     const historical = reconcile && !['elevenlabs', 'x'].includes(provider);
@@ -35,15 +36,4 @@ export async function sync(sql, now, providers) {
     }
   }));
   return !failed;
-}
-
-if (import.meta.main) {
-  if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL');
-  const sql = postgres(process.env.DATABASE_URL, { max: 2, connect_timeout: 10 });
-  try {
-    const ok = await sync(sql, new Date(), { railway, elevenlabs, ...cloud, receipts: (a, b) => receipts(sql, a, b) });
-    if (!ok) process.exitCode = 1;
-  } finally {
-    await sql.end();
-  }
 }

@@ -14,6 +14,7 @@
   "dependencies": {
     "@base-ui/react": "^1.10.0",
     "@glacier/accounts": "workspace:*",
+    "@glacier/distributor": "workspace:*",
     "@glacier/publisher": "workspace:*",
     "@glacier/storage": "workspace:*",
     "@modelcontextprotocol/server": "^2.6.0",

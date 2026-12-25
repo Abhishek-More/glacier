@@ -90,6 +90,7 @@ async function syncPage(db, account, posts, now) {
 }
 
 export async function syncFacebook(db, now) {
+  let failed = 0;
   const accounts = await db`select * from accounts
     where platform = 'facebook' and not disabled and not reconnect and disconnected_at is null`;
   const updates = await videoUpdates(db, 'facebook', now);
@@ -100,7 +101,8 @@ export async function syncFacebook(db, now) {
       await syncPage(db, account, updates.get(account.id) ?? [], now);
     } catch (error) {
       console.error(`${account.id}: Facebook sync failed (${error.code ?? error.name})`);
-      process.exitCode = 1;
+      failed++;
     }
   }
+  return failed;
 }
