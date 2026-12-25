@@ -46,7 +46,7 @@ export function Empty({ children }: { children: React.ReactNode }) {
 }
 
 export function Unavailable() {
-  return <Empty>Postiz can't be reached right now. See <Link href="/settings?view=health" className="text-primary">System health</Link>.</Empty>;
+  return <Empty>This can't be loaded right now. See <Link href="/settings?view=health" className="text-primary">System health</Link>.</Empty>;
 }
 
 const isStalled = (v: Video) => v.status === 'generating' && Date.now() - v.updated_at.getTime() > (v.stage === 'Queued' ? 20 : 10) * 60_000;
@@ -88,4 +88,10 @@ export function ChannelCell({ name, picture, identifier, detail }: { name: strin
       </div>
     </div>
   );
+}
+
+export function TimerStopped() {
+  return <p role="alert" className="rounded-lg bg-destructive/10 px-4 py-3 text-destructive">
+    Scheduled posts won’t go out: the timer isn’t running. <a href="https://github.com/Abhishek-More/glacier#keep-the-timer-running" className="font-medium underline">Set it up</a>
+  </p>;
 }

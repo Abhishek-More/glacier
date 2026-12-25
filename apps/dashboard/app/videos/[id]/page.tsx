@@ -15,7 +15,8 @@ import { publishableRenders } from '../../publishing/new/types';
 import { clock, compact, today } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
 import { postResults } from '../../../lib/insights';
-import { COMMENTS, find, LIKES, POST_STATE, posts, released, settle, value, VIEWS } from '../../../lib/postiz';
+import { COMMENTS, find, LIKES, value, VIEWS } from '../../../lib/postiz';
+import { POST_STATE, posts, released, settle } from '../../../lib/posts';
 import { videoCounters } from '../../../lib/native-analytics';
 
 export default function Page({ params }: PageProps<'/videos/[id]'>) {
@@ -41,7 +42,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
     studioAccess(),
   ]);
   const publishable = eligible && access !== 'disabled';
-  const linked = scheduled?.data.filter(p => v.postiz_post_ids.includes(p.id)) ?? [];
+  const linked = scheduled?.filter(p => v.postiz_post_ids.includes(p.id)) ?? [];
   const published = linked.filter(released);
   const [metrics, counters] = await Promise.all([
     postResults(published, Date.now()),
@@ -97,11 +98,11 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
             : <div className="flex flex-col items-center justify-center gap-4 bg-linear-to-br from-slate-800 to-slate-950 px-6 py-10 text-center text-slate-300 @3xl/main:aspect-[9/16]">
                 <Film size={28} strokeWidth={1.5} aria-hidden />
                 <p className="max-w-56 text-pretty">
-                  {v.status === 'failed' ? 'No preview. The run failed before uploading to Postiz'
+                  {v.status === 'failed' ? 'No preview. The run failed before uploading'
                     : v.stage === 'Queued' ? 'Waiting for the worker'
                     : v.status === 'rendered' ? 'Rendered on the worker. No upload or publishing requested.'
                     : v.status === 'generating' && !v.rendered_at ? 'Rendering on the worker'
-                    : 'The preview appears once the video is uploaded to Postiz'}
+                    : 'The preview appears once the video is uploaded'}
                 </p>
               </div>}
         </div>
@@ -119,9 +120,9 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           {v.script && <TabsContent value="overview"><ScriptOverview script={v.script} /></TabsContent>}
 
           <TabsContent value="posts" className="space-y-3">
-            {!v.postiz_post_ids.length ? <Empty>No Postiz posts. Studio runs stop after video generation and quality checks.</Empty>
-              : !scheduled ? <Empty>Postiz can't be reached right now.</Empty>
-              : !linked.length ? <Empty>These posts are outside the 30-day window Postiz is queried for.</Empty>
+            {!v.postiz_post_ids.length ? <Empty>No posts. Studio runs stop after video generation and quality checks.</Empty>
+              : !scheduled ? <Empty>Posts can't be loaded right now.</Empty>
+              : !linked.length ? <Empty>These posts are more than 30 days away.</Empty>
               : linked.map(post => {
                 const counter = counters.get(post.id);
                 const live = released(post) || !!counter;

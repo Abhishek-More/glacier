@@ -1,31 +1,9 @@
 import 'server-only';
-import { cacheLife, cacheTag, io, revalidateTag, updateTag } from 'next/cache';
-import { demoChannelMetrics, demoChannels, demoPostMetrics, demoPosts } from './demo';
-import { today } from './format';
-import { isDemo, viaMcp } from './session';
+import { cacheLife } from 'next/cache';
+import { demoChannelMetrics, demoPostMetrics } from './demo';
+import { isDemo } from './session';
 
-export type Channel = {
-  id: string;
-  name: string;
-  identifier: string;
-  picture: string;
-  disabled: boolean;
-  profile: string;
-  reconnectSuggested?: boolean;
-};
-export type Post = {
-  id: string;
-  content: string;
-  publishDate: string;
-  releaseURL: string | null;
-  state: 'QUEUE' | 'PUBLISHED' | 'ERROR' | 'DRAFT';
-  error: string | null;
-  group?: string;
-  /** Pinned v2.30.0 returns the stored JSON string; the published docs show an object. */
-  settings?: string | Record<string, unknown>;
-  releaseId?: string | null;
-  integration: { id: string; providerIdentifier: string; name: string; picture: string };
-};
+// What still needs Postiz: storing uploads, connecting accounts, and Instagram analytics.
 export type Metric = {
   label: string;
   data: { total: string; date: string }[];
@@ -92,83 +70,6 @@ export async function postiz<T>(path: string, init: RequestInit = {}): Promise<T
 /** What the browser opens. POSTIZ_URL may be an address only the server can reach. */
 export const POSTIZ_PUBLIC = process.env.POSTIZ_PUBLIC_URL || process.env.POSTIZ_URL;
 
-const CHANNELS = 'postiz-channels';
-const POSTS = 'postiz-posts';
-
-/** Expires cached channels and posts so the action's re-render reads Postiz again. Server actions and /mcp only. */
-export function invalidatePostiz() {
-  // updateTag throws in a route handler, which would hide that Postiz already accepted the change.
-  const expire = viaMcp.getStore() ? (tag: string) => revalidateTag(tag, { expire: 0 }) : updateTag;
-  expire(CHANNELS);
-  expire(POSTS);
-}
-
-// Postiz allows 30 API requests an hour by default, shared with the distributor, so every read is cached remotely,
-// failures are never cached, and writes bypass the cache. Budget: integrations and posts 4/h each, analytics 1/h per
-// channel, plus one uncached read per action that needs fresh state.
-// ponytail: per-channel analytics outgrows the budget past ~15 channels; raise API_LIMIT on the Postiz service then.
-const QUARTER_HOUR = { stale: 60, revalidate: 900, expire: 7 * 86_400 };
-
-async function syncedNow<T>(data: Promise<T>) {
-  await io(); // The clock is only available at request time.
-  return { at: Date.now(), data: await data };
-}
-
-// Cached reads are keyed by their arguments, not by who is asking. Each stays private to its module behind an isDemo()
-// check, so signed-out visitors never reach the cache or Postiz.
-async function cachedChannels() {
-  'use cache: remote';
-  cacheLife(QUARTER_HOUR);
-  cacheTag(CHANNELS);
-  return { at: Date.now(), data: await freshChannels() };
-}
-
-export async function channels() {
-  return await isDemo() ? syncedNow(demoChannels()) : cachedChannels();
-}
-
-/** Uncached; spends one request of the hourly budget. */
-export const freshChannels = () => postiz<Channel[]>('integrations');
-
-/** Uncached; spends one request of the hourly budget. */
-export async function freshPosts(start: Date, end: Date) {
-  const query = new URLSearchParams({ startDate: start.toISOString(), endDate: end.toISOString() });
-  return (await postiz<{ posts: Post[] }>(`posts?${query}`)).posts;
-}
-
-const around = (day: string) => [-30, 31].map(days => new Date(Date.parse(day) + days * 86_400_000)) as [Date, Date];
-
-async function cachedPosts(day: string) {
-  'use cache: remote';
-  cacheLife(QUARTER_HOUR);
-  cacheTag(POSTS);
-  return { at: Date.now(), data: await freshPosts(...around(day)) };
-}
-
-/** Posts from 30 days before to 30 days after the given UTC day (YYYY-MM-DD). */
-export async function posts(day: string) {
-  return await isDemo() ? syncedNow(demoPosts(...around(day))) : cachedPosts(day);
-}
-
-async function cachedHistory(from: string, to: string) {
-  'use cache: remote';
-  cacheLife('days');
-  return freshPosts(new Date(from), new Date(to));
-}
-
-/** Posts from UTC day `from` up to, not including, `to`. For days older than posts() covers, which rarely change. */
-export async function postHistory(from: string, to: string) {
-  return await isDemo() ? demoPosts(new Date(from), new Date(to)) : cachedHistory(from, to);
-}
-
-// A platform release can survive a later Postiz error. A past scheduled time alone proves nothing.
-export const released = (post: Post) => post.state === 'PUBLISHED' || !!(post.releaseId || post.releaseURL);
-
-export async function recentReleases() {
-  const feed = await settle(posts(today()));
-  return feed?.data.filter(released) ?? [];
-}
-
 async function cachedChannelAnalytics(id: string, days: number) {
   'use cache: remote';
   cacheLife({ stale: 300, revalidate: 3600, expire: 7 * 86_400 });
@@ -187,16 +88,6 @@ async function cachedPostAnalytics(id: string) {
 
 export async function postAnalytics(id: string) {
   return await isDemo() ? demoPostMetrics(id) : cachedPostAnalytics(id);
-}
-
-/** Postiz being down degrades a panel instead of failing the page. */
-export async function settle<T>(promise: Promise<T>) {
-  try {
-    return await promise;
-  } catch (error) {
-    console.error(error);
-    return null;
-  }
 }
 
 export const VIEWS = [/^views$/i, /video views|plays/i, /views/i, /impressions/i];
@@ -224,14 +115,3 @@ export function value(metric: Metric | undefined) {
 
 export const total = (values: (number | null)[]) =>
   values.some(v => v != null) ? values.reduce<number>((a, b) => a + (b ?? 0), 0) : null;
-
-/** Omit the legacy disclosure prefix from older posts. */
-export const excerpt = (content: string) =>
-  content.replace(/<[^>]+>/g, ' ').replace(/^\s*I earn commissions[^\n]*?AI-generated voice\.\s*/i, '').replace(/\s+/g, ' ').trim();
-
-export const POST_STATE = {
-  DRAFT: ['Draft', 'neutral'],
-  QUEUE: ['Scheduled', 'accent'],
-  PUBLISHED: ['Published', 'success'],
-  ERROR: ['Failed', 'danger'],
-} as const;

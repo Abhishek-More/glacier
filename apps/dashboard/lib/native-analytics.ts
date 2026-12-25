@@ -1,6 +1,6 @@
 import { read } from './data';
 import { platform } from './format';
-import { settle, type Channel, type Post } from './postiz';
+import { settle, type Channel, type Post } from './posts';
 
 export type YouTubeDay = {
   id: string; date: string; views: number; likes: number; comments: number; followers: number;

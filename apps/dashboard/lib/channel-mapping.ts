@@ -1,5 +1,5 @@
 import type postgres from 'postgres';
-import type { Channel } from './postiz';
+import type { Channel } from './posts';
 
 export type Brand = { id: string; name: string; channels: { id: string; platform: string }[] };
 type Link = { brandId: string; platform?: string };
@@ -35,7 +35,7 @@ export const savedChannels = (sql: postgres.Sql | postgres.TransactionSql) => sq
   coalesce((select json_agg(json_build_object('id', c.postiz_integration_id, 'platform', c.platform, 'automated', c.automated)
     order by c.platform) from channels c where c.niche_id = n.id), '[]')`;
 
-/** Recheck the same matches against fresh Postiz and database data before a write. */
+/** Recheck the same matches against current data before a write. */
 export async function currentLinks(sql: postgres.Sql | postgres.TransactionSql, live: Channel[]) {
   const brands = await sql<Brand[]>`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name,
     ${savedChannels(sql)} as channels from niches n`;

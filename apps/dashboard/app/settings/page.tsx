@@ -12,12 +12,12 @@ import { costs } from '../../lib/costs';
 import { alertSettings, health, isOnline } from '../../lib/data';
 import { ago, platform, today } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
-import { channels, POSTIZ_PUBLIC, posts, settle } from '../../lib/postiz';
+import { channels, posts, settle, timer } from '../../lib/posts';
 import { ADMIN, isDemo } from '../../lib/session';
 import { studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { Alerts } from './alerts';
-import { Checked, Reconnect } from './client';
+import { Checked } from './client';
 
 type Tone = 'success' | 'warning' | 'danger' | 'neutral';
 type Issue = { id: string; name: string; reason: string; platform?: string; action?: React.ReactNode };
@@ -69,13 +69,13 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
 }
 
 async function Health() {
-  const [db, connected, feed, replies, control, synced, bills, access] = await Promise.all([
-    settle(health()), settle(channels()), settle(posts(today())), settle(accounts()), settle(commentControl()),
+  const [db, connected, feed, clock, replies, control, synced, bills, access] = await Promise.all([
+    settle(health()), settle(channels()), settle(posts(today())), settle(timer()), settle(accounts()), settle(commentControl()),
     settle(nativeSyncs()), settle(costs()), studioAccess(),
   ]);
   const services: [string, LucideIcon, string | null, Check][] = [
     ['Generator', Clapperboard, '/videos', generator(db)],
-    ['Postiz', CalendarDays, '/publishing', postiz(connected, feed)],
+    ['Publishing', CalendarDays, '/publishing', publishing(clock, feed)],
     ['Channels', RadioTower, '/channels', social(connected, access === 'open')],
     ['Comments', MessageSquare, '/comments', comments(replies, control)],
     ['Analytics', ChartLine, '/analytics', analytics(synced, connected)],
@@ -138,26 +138,22 @@ function generator(db: Result<typeof health>): Check {
   return working(now, last);
 }
 
-function postiz(connected: Result<typeof channels>, feed: Result<typeof posts>): Check {
-  if (!connected) return { now: 'Nothing can be scheduled or posted from here', status: 'Unreachable', tone: 'danger' };
-  if (!feed) return { now: "Scheduled posts can't be loaded", last: connected.at, status: 'Partly working', tone: 'warning' };
-  const queued = feed.data.filter(p => p.state === 'QUEUE' && Date.parse(p.publishDate) > Date.now()).length;
-  return working(`${plural(queued, 'post')} scheduled in the next 30 days`, Math.min(connected.at, feed.at));
+function publishing(clock: Result<typeof timer>, feed: Result<typeof posts>): Check {
+  if (!clock || !feed) return unknown(NO_DATABASE);
+  const queued = feed.filter(p => p.state === 'QUEUE').length;
+  if (clock.stopped) return { now: `The timer isn’t running, so ${queued ? `${plural(queued, 'scheduled post')} won’t` : 'scheduled posts won’t'} go out`, last: clock.last, status: 'Stopped', tone: 'danger' };
+  return working(`${plural(queued, 'post')} scheduled in the next 30 days`, clock.last);
 }
 
 function social(connected: Result<typeof channels>, open: boolean): Check {
-  if (!connected) return unknown("Unknown while Postiz can't be reached");
-  const { data, at } = connected;
-  const issues = data.filter(c => c.disabled || c.reconnectSuggested).map((c): Issue => ({
-    id: c.id, name: c.name, platform: c.identifier,
-    reason: c.disabled ? 'Turned off in Postiz' : 'Postiz can no longer post to this account',
-    // Postiz has no API for turning a channel back on.
-    action: !open ? null : !c.disabled ? <Reconnect id={c.id} name={c.name} />
-      : POSTIZ_PUBLIC && <a href={new URL('/launches', POSTIZ_PUBLIC).href} target="_blank" rel="noreferrer"
-        aria-label={`Turn on ${c.name} in Postiz`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>Turn on</a>,
+  if (!connected) return unknown(NO_DATABASE);
+  const issues = connected.filter(c => c.disabled || c.reconnect).map((c): Issue => ({
+    id: c.id, name: c.name, platform: c.identifier, reason: c.disabled ? 'Turned off' : 'The sign-in ended, so nothing can be posted',
+    // Signing in again also turns a channel back on.
+    action: open && <a href={`/channels/connect/${c.identifier}`} aria-label={`Reconnect ${c.name}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>Reconnect</a>,
   }));
-  if (issues.length) return { now: `Posts to ${issues.length} of ${plural(data.length, 'account')} will not go out`, last: at, status: attention(issues), tone: 'warning', issues };
-  return working(`${plural(data.length, 'account')} connected`, at);
+  if (issues.length) return { now: `Posts to ${issues.length} of ${plural(connected.length, 'account')} will not go out`, status: attention(issues), tone: 'warning', issues };
+  return working(`${plural(connected.length, 'account')} connected`);
 }
 
 function comments(all: Result<typeof accounts>, control: Result<typeof commentControl>): Check {
@@ -180,7 +176,7 @@ function analytics(synced: Result<typeof nativeSyncs>, connected: Result<typeof 
   const last = latest([synced.checked, ...synced.accounts.map(a => a.synced)]);
   // Channel totals refresh once a day.
   const issues = synced.accounts.filter(a => Date.now() - +a.synced > 26 * HOUR).map((a): Issue => ({
-    id: a.id, platform: a.platform, name: connected?.data.find(c => c.id === a.id)?.name ?? platform(a.platform).name,
+    id: a.id, platform: a.platform, name: connected?.find(c => c.id === a.id)?.name ?? platform(a.platform).name,
     reason: `Views last updated ${ago(a.synced)}`,
   }));
   if (issues.length) return { now: `Views are out of date for ${issues.length} of ${plural(synced.accounts.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };

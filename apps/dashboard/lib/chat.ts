@@ -30,7 +30,7 @@ export const WAITING: Decision = { state: 'waiting', results: null, reply: null,
 export type Shown = Block | { type: 'change'; id: string; view: ChangeView };
 export type Part = { type: 'text'; text: string } | Shown;
 export type Reply = { role: 'assistant'; steps: string[]; parts: Part[]; error?: string; stopped?: boolean };
-/** A video the operator uploaded, already stored in Postiz. `id` is its manual_uploads row. */
+/** A video the operator uploaded, already stored. `id` is its manual_uploads row. */
 export type Upload = { id: string; name: string; url: string };
 export type Message = { role: 'user'; text: string; videos?: Upload[] } | Reply;
 

@@ -62,7 +62,7 @@ export function Library({ brands, renders, source, onPick, uploading, onUploadin
       {!filtered.length && <p role="status" className="py-5 text-muted-foreground">{renders.length ? 'No matching videos.' : 'No finished renders yet. Upload an MP4 below.'}</p>}
       {filtered.slice(offset, offset + 4).map(r => {
         const active = source?.kind === 'video' && r.id === source.id;
-        const status = r.unsettled ? 'Unconfirmed posts' : !r.ready ? 'Needs preview' : r.postedTo.length ? `${r.status} · ${r.postedTo.length} channels` : '';
+        const status = !r.ready ? 'Needs preview' : r.postedTo.length ? `${r.status} · ${r.postedTo.length} channels` : '';
         return <button key={r.id} aria-pressed={active} disabled={uploading} onClick={() => { setError(''); onPick({ kind: 'video', id: r.id }); }}
           className={cn('flex min-h-[82px] w-full cursor-pointer items-center gap-3 border-b px-2 text-left last:border-transparent hover:bg-muted/60 disabled:opacity-60 sm:min-h-[86px] sm:gap-4 sm:px-4', active && 'rounded-[11px] border-transparent bg-tint/50 ring-[1.5px] ring-primary ring-inset')}>
           <span className="grid h-[54px] w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground sm:w-[86px]">

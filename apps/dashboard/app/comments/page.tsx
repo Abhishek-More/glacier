@@ -14,7 +14,7 @@ import {
   type Account, type Comment, type State,
 } from '../../lib/comments';
 import { ago, compact, platform, today } from '../../lib/format';
-import { channels, posts, settle } from '../../lib/postiz';
+import { channels, posts, settle } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
 import { studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
@@ -55,7 +55,7 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
     override: raw.override === 'default' || isId(raw.override) ? raw.override : undefined,
     q: one('q')?.slice(0, 100), state: one('state'), page: one('page'), mode: one('mode'),
   };
-  const names = new Map(live?.data.map(c => [c.id, c.name]));
+  const names = new Map(live?.map(c => [c.id, c.name]));
   const scoped = list.filter(a => !query.brand || a.brand_id === query.brand).map(a => ({ ...a, name: names.get(a.integration) || a.brand }));
   const paused = control.comments || control.paused;
   return <div className="@container/main flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl">
@@ -169,7 +169,7 @@ async function postUrl(c: Comment) {
   if (c.platform === 'facebook') return `https://www.facebook.com/${encodeURIComponent(c.post_id)}`;
   if (c.platform !== 'instagram' || !process.env.POSTIZ_URL || !process.env.POSTIZ_API_KEY) return null;
   const feed = await settle(posts(today()));
-  const url = feed?.data.find(p => p.integration.id === c.integration && p.releaseId === c.post_id)?.releaseURL;
+  const url = feed?.find(p => p.integration.id === c.integration && p.releaseId === c.post_id)?.releaseURL;
   return url && /^https:\/\/(www\.)?instagram\.com\//i.test(url) ? url : null;
 }
 

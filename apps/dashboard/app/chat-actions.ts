@@ -22,8 +22,8 @@ const form = (fields: Record<string, string>) => {
   return data;
 };
 
-/** Fits a page's message to a card: no request names such as "Postiz POST posts failed (400): ", and nothing to refresh. */
-const plain = (message: string) => message.replace(/Postiz (GET|POST|PUT|DELETE) \S+ failed \(\d+\)(: )?/, '')
+/** Fits a page's message to a card: nothing to refresh. */
+const plain = (message: string) => message
   .replace('since the page loaded. Refresh and try again.', 'after this card was made. Ask again to get a new one.').trim();
 
 async function changePosts(action: Action & { type: 'posts' }): Promise<Outcome> {

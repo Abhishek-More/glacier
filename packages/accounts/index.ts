@@ -52,7 +52,7 @@ export function unseal(sealed: string, owner: Owner, field: Field): string {
 }
 
 // ponytail: one workspace for now, so the oldest is the only one. Take it from the session once there are more.
-export async function workspaceId(sql: postgres.Sql): Promise<string> {
+export async function workspaceId(sql: postgres.Sql | postgres.TransactionSql): Promise<string> {
   const [row] = await sql<{ id: string }[]>`select id from workspaces order by created_at, id limit 1`;
   if (!row) throw new Error('No workspace. Run the database migrations.');
   return row.id;
@@ -81,7 +81,7 @@ export async function saveAccount(sql: postgres.Sql, input: Owner & {
       name = excluded.name, username = excluded.username, picture = excluded.picture,
       access_token = excluded.access_token, access_expires_at = excluded.access_expires_at,
       refresh_token = coalesce(excluded.refresh_token, accounts.refresh_token),
-      disabled = false, reconnect = false, imported_at = null, updated_at = now()
+      disabled = false, reconnect = false, disconnected_at = null, imported_at = null, updated_at = now()
     returning id`;
   return row.id;
 }

@@ -2,10 +2,8 @@ import { channelLinks, savedChannels } from '../../lib/channel-mapping';
 import { postVideos, read } from '../../lib/data';
 import { ago, platform } from '../../lib/format';
 import { postResults, sampleSettled } from '../../lib/insights';
-import {
-  channelAnalytics, channels, COMMENTS, excerpt, find, LIKES, postHistory, posts, settle, total, value, VIEWS,
-  type Metric, type Post,
-} from '../../lib/postiz';
+import { channelAnalytics, COMMENTS, find, LIKES, total, value, VIEWS, type Metric } from '../../lib/postiz';
+import { channels, excerpt, postsBetween, posts, settle, type Post } from '../../lib/posts';
 import {
   facebook, facebookHistory, unreportedPosts, videoCounters, youtube, youtubeHistory,
   type FacebookDay, type VideoCounter, type YouTubeDay,
@@ -100,17 +98,17 @@ export async function loadReport(range: Range, day: string): Promise<Report | nu
   // posts() starts 30 days back.
   const recent = shift(day, -30);
   const [connected, scheduled, older, saved] = await Promise.all([
-    settle(channels()), settle(posts(day)), range.from < recent ? settle(postHistory(range.from, recent)) : [],
+    settle(channels()), settle(posts(day)), range.from < recent ? settle(postsBetween(range.from, recent)) : [],
     settle(read(tx => tx<Route[]>`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name,
       ${savedChannels(tx)} as channels from niches n`)),
   ]);
   if (!connected) return null;
-  const live = connected.data.filter(c => !c.disabled);
+  const live = connected.filter(c => !c.disabled);
   const ids = new Set(live.map(c => c.id));
   const links = channelLinks(live, saved ?? []);
   const names = new Map(saved?.map(b => [b.id, b.name]));
   // Keyed by id: a post at midnight on the boundary comes back from both reads.
-  const published = [...new Map([...scheduled?.data ?? [], ...older ?? []].map(p => [p.id, p])).values()].filter(p => p.state === 'PUBLISHED' && ids.has(p.integration.id)
+  const published = [...new Map([...scheduled ?? [], ...older ?? []].map(p => [p.id, p])).values()].filter(p => p.state === 'PUBLISHED' && ids.has(p.integration.id)
     && Date.parse(p.publishDate) >= since && Date.parse(p.publishDate) <= until)
     .sort((a, b) => Date.parse(b.publishDate) - Date.parse(a.publishDate));
   // Instagram reports at most 30 days, always ending today.
@@ -197,7 +195,7 @@ export async function loadReport(range: Range, day: string): Promise<Report | nu
     if (instagram.some(a => a.daily.slice(days).some(d => d.views == null)) && !instagramTotals) {
       gaps.push('Instagram only reports channel views for the last 30 days.');
     }
-    if (!older) gaps.push('Older posts couldn’t be loaded from Postiz.');
+    if (!older) gaps.push('Older posts couldn’t be loaded.');
   }
   return {
     range, days, gaps, period: range.to === day && range.key !== 'custom' && range.key !== 'month' ? `in the last ${days} days` : `from ${span(range)}`,

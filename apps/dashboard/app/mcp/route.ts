@@ -8,7 +8,7 @@ import { hasAccess } from '../../lib/mcp-access';
 import { inbox, isId, STATES } from '../../lib/comments';
 import { video } from '../../lib/data';
 import { today, ZONE } from '../../lib/format';
-import { posts } from '../../lib/postiz';
+import { posts } from '../../lib/posts';
 import { viaMcp } from '../../lib/session';
 import { publicOrigin, writeDb } from '../../lib/studio';
 import { decide } from '../chat-actions';
@@ -46,7 +46,7 @@ class Ids extends Refs {
     }
     if (kind !== 'post') return undefined;
     const ids = id.split('+');
-    const items = await postItems(this, (await posts(today())).data.filter(p => ids.includes(p.id)));
+    const items = await postItems(this, (await posts(today())).filter(p => ids.includes(p.id)));
     // Anything else means some were cancelled or moved apart since they were listed.
     return items.length === 1 && items[0].channels.length === ids.length ? { kind: 'posts', item: items[0] } : undefined;
   }

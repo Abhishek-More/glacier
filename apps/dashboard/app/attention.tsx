@@ -3,7 +3,7 @@ import { io } from 'next/cache';
 import Link from 'next/link';
 import { waitingComments } from '../lib/comments';
 import { ago, platform, today, ZONE } from '../lib/format';
-import { channels, posts, released, settle } from '../lib/postiz';
+import { channels, posts, settle } from '../lib/posts';
 import { cn } from '../lib/utils';
 import { Ask } from './chat';
 
@@ -19,12 +19,11 @@ export async function Attention() {
   await io();
   const [comments, connected, feed] = await Promise.all([settle(waitingComments()), settle(channels()), settle(posts(today()))]);
   const now = Date.now();
-  // Postiz can report an error after the platform already published.
-  const failures = (feed?.data ?? []).filter(p => p.state === 'ERROR' && !released(p) && now - Date.parse(p.publishDate) < WEEK)
+  const failures = (feed ?? []).filter(p => p.state === 'ERROR' && now - Date.parse(p.publishDate) < WEEK)
     .sort((a, b) => Date.parse(b.publishDate) - Date.parse(a.publishDate));
-  const queued = Map.groupBy((feed?.data ?? []).filter(p => p.state === 'QUEUE' && Date.parse(p.publishDate) > now), p => p.integration.id);
+  const queued = Map.groupBy((feed ?? []).filter(p => p.state === 'QUEUE' && Date.parse(p.publishDate) > now), p => p.integration.id);
   // A channel turned off on purpose only matters while posts are waiting for it.
-  const broken = (connected?.data ?? []).filter(c => c.reconnectSuggested || (c.disabled && queued.has(c.id)));
+  const broken = (connected ?? []).filter(c => c.reconnect || (c.disabled && queued.has(c.id)));
   const blocked = broken.reduce((n, c) => n + (queued.get(c.id)?.length ?? 0), 0);
   const items: Item[] = [];
   if (failures.length) {

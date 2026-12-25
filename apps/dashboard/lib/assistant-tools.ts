@@ -11,7 +11,7 @@ import { accounts, commentControl, inbox, QUEUES, type Comment } from './comment
 import { costs } from './costs';
 import { alertSettings, health, isOnline, library, postVideos, video, type Video } from './data';
 import { platform, today, ZONE } from './format';
-import { channels, excerpt, posts, recentReleases, released, settle, type Post } from './postiz';
+import { channels, excerpt, POST_STATE, posts, recentReleases, settle, type Post } from './posts';
 import { studioData } from './studio';
 
 const MAX_ROWS = 40;
@@ -55,7 +55,7 @@ export class Refs {
 /** Brands with their accounts, as the operator might name either. */
 export async function directory() {
   const [connected, setup] = await Promise.all([settle(channels()), automation()]);
-  const live = connected?.data ?? [];
+  const live = connected ?? [];
   const links = channelLinks(live, setup.brands);
   return setup.brands.map(b => ({
     id: b.id, name: b.name, niche: b.niche, status: b.status,
@@ -68,12 +68,12 @@ export const brandOf = (brands: Directory, name: string | null) => !name ? undef
   : brands.find(b => [b.name, b.niche, ...b.accounts.map(a => a.name)].some(n => n.toLowerCase() === name.toLowerCase()))
     ?? brands.find(b => [b.name, b.niche, ...b.accounts.map(a => a.name)].some(n => has(n, name)));
 
-export const state = (p: Post) => p.state === 'ERROR' && !released(p) ? 'Failed' : p.state === 'QUEUE' ? 'Scheduled' : p.state === 'DRAFT' ? 'Draft' : 'Published';
+export const state = (p: Post) => POST_STATE[p.state][0];
 
 /** One item per video and time, like the calendar. */
 export async function postItems(refs: Refs, list: Post[]) {
   const videos = list.length ? await settle(postVideos(list.map(p => p.id))) : null;
-  const groups = Map.groupBy(list, p => `${videos?.get(p.id)?.id ?? p.group ?? p.id} ${p.publishDate}`);
+  const groups = Map.groupBy(list, p => `${videos?.get(p.id)?.id ?? p.id} ${p.publishDate}`);
   return [...groups.values()].map(group => {
     const [first] = group;
     const found = videos?.get(first.id);
@@ -108,10 +108,10 @@ export const TOOLS = {
     about: 'Scheduled, draft, published and failed social posts from 30 days ago to 30 days ahead. Dates are New York days, inclusive.',
     input: z.object({
       from: text('First day, YYYY-MM-DD. Null for no limit.'), to: text('Last day, YYYY-MM-DD. Null for no limit.'),
-      state: z.enum(['Scheduled', 'Draft', 'Published', 'Failed']).nullable(), brand: BRAND, search: text('Words in the title. Null for any.'),
+      state: z.enum(['Scheduled', 'Draft', 'Publishing', 'Published', 'Failed']).nullable(), brand: BRAND, search: text('Words in the title. Null for any.'),
     }),
     async run({ from, to, state: wanted, brand, search }, { refs, brands }) {
-      const { data } = await posts(today());
+      const data = await posts(today());
       const match = brandOf(brands, brand);
       if (brand && !match) return { error: `No brand called ${brand}.` };
       const ids = match && new Set(match.accounts.map(a => a.id));
@@ -182,7 +182,7 @@ export const TOOLS = {
     input: z.object({ from: text('First day, YYYY-MM-DD, up to a year back.'), to: text('Last day, YYYY-MM-DD. Null from and to give the last 30 days.') }),
     async run({ from, to }) {
       const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today()), today());
-      if (!report) return { error: "Postiz can't be reached right now." };
+      if (!report) return { error: "The numbers can't be loaded right now." };
       const round = (n: number | null) => n == null ? null : Math.round(n * 10) / 10;
       const row = (r: typeof report.total) => ({ views: r.views, views_change_percent: round(r.change), likes: r.likes, comments: r.comments,
         followers_gained: r.followers, engagement_percent: round(r.engagement), posts: r.posts });
@@ -212,7 +212,7 @@ export const TOOLS = {
       const [db, connected, replies] = await Promise.all([settle(health()), settle(channels()), settle(accounts())]);
       return {
         generator: db ? { local_worker_online: isOnline(db.lastSeen), running: db.running, stalled: db.stalled, failed_last_24h: db.failed, rendered_last_24h: db.rendered } : 'unknown',
-        accounts: connected?.data.map(c => ({ account: c.name, platform: platform(c.identifier).name, status: c.disabled ? 'turned off in Postiz' : c.reconnectSuggested ? 'needs reconnecting' : 'connected' })) ?? "Postiz can't be reached",
+        accounts: connected?.map(c => ({ account: c.name, platform: platform(c.identifier).name, status: c.disabled ? 'turned off' : c.reconnect ? 'needs reconnecting' : 'connected' })) ?? 'unknown',
         comment_checks: replies?.filter(a => a.mode !== 'off').map(a => ({ brand: a.brand, platform: platform(a.platform).name, last_checked: a.last_poll_at && when(a.last_poll_at), error: a.error })) ?? 'unknown',
       };
     },

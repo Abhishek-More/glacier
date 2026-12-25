@@ -3,9 +3,8 @@ import { cacheLife } from 'next/cache';
 import { demoPostMetrics } from './demo';
 import { platform } from './format';
 import { nativeVideo } from './native-analytics';
-import {
-  postAnalytics, postiz, settle, type Metric, type Post,
-} from './postiz';
+import { postAnalytics, postiz, type Metric } from './postiz';
+import { settle, type Post } from './posts';
 import { isDemo } from './session';
 
 const DAY = 86_400_000;

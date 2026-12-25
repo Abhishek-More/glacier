@@ -8,22 +8,21 @@ import { Status, type Tone } from './bits';
 import { Avatar } from './client';
 import { PlatformIcon } from './platform-icon';
 
-/** A Postiz post flattened for the client. preview is only set for unlocked sessions. */
+/** A post flattened for the client. preview is only set for unlocked sessions. */
 export type Item = {
   id: string;
   groupKey: string;
   date: string;
-  state: 'QUEUE' | 'PUBLISHED' | 'ERROR' | 'DRAFT';
+  state: 'DRAFT' | 'QUEUE' | 'PUBLISHING' | 'PUBLISHED' | 'ERROR';
   status: readonly [string, Tone];
   text: string;
   caption: string;
   error: string | null;
   url: string | null;
-  released: boolean;
+  started: boolean;
   channel: { name: string; picture: string; identifier: string };
   video: { id: string; title: string } | null;
   preview: string | null;
-  busy: string | null;
 };
 
 const noop = () => () => {};

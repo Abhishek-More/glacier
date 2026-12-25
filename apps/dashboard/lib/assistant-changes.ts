@@ -9,8 +9,8 @@ import { commentControl } from './comments';
 import { alertSettings, read } from './data';
 import { platform, today, ZONE } from './format';
 import { captionLimit, postCopy, tagList } from './hashtags';
-import { LEAD_MS, postProblem, rewrites, type Operation } from './post-rules';
-import { channels, posts, type Post } from './postiz';
+import { LEAD_MS, postProblem, type Operation } from './post-rules';
+import { channels, posts, type Post } from './posts';
 import { instant, openSlots } from './slots';
 import { studioData } from './studio';
 
@@ -27,7 +27,6 @@ export type Action =
 export type Offer = { targets: string[]; action: Action; view: ChangeView };
 
 const DAY = 86_400_000;
-// Postiz accepts 30 rewritten posts an hour, shared with automatic posting.
 const MAX_POSTS = 20;
 const OFFERED = { card: 'Shown below your reply. Nothing has changed yet.' };
 const LOCAL = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
@@ -72,24 +71,23 @@ const commentRow = (id: string) => read(async tx => (await tx<{ state: string; r
   join niches n on n.id = ch.niche_id cross join publication_control p where c.id = ${id}`)[0]);
 
 type Render = {
-  title: string; caption: string; brandId: string; preview: string | null; ready: boolean; postedTo: string[]; unsettled: boolean;
+  title: string; caption: string; brandId: string; preview: string | null; ready: boolean; postedTo: string[];
 };
 const renderFor = (id: string) => read(async tx => (await tx<Render[]>`
   select coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, coalesce(v.script->>'caption', v.narration->>'caption', '') as caption,
-    t.niche_id as "brandId", v.preview_url as preview, v.preview_url is not null and v.postiz_media_id is not null as ready,
-    coalesce(d."postedTo", '{}') as "postedTo", coalesce(d.unsettled, false) as unsettled
+    t.niche_id as "brandId", v.preview_url as preview, v.preview_url is not null as ready,
+    coalesce(d."postedTo", '{}') as "postedTo"
   from ${publishableRenders(tx)} and v.id = ${id}`)[0]);
 
 /** An uploaded file in the shape of a render. It belongs to no brand, and only its own posts count against it. */
 async function uploadFor({ url }: Upload, brandId: string): Promise<Render> {
-  const sent = await read(async tx => tx<{ id: string; state: string }[]>`
-    select integration_id as id, state from deliveries where media_path = ${url} and state in ('confirmed', 'pending', 'unknown')`);
-  return { title: '', caption: '', brandId, preview: url, ready: true, postedTo: sent.map(d => d.id), unsettled: sent.some(d => d.state !== 'confirmed') };
+  const sent = await read(async tx => tx<{ id: string }[]>`select account_id as id from posts where media_url = ${url}`);
+  return { title: '', caption: '', brandId, preview: url, ready: true, postedTo: sent.map(d => d.id) };
 }
 
 /** The next free posting time for a brand, as the composer suggests it. */
 async function nextSlot(brand: Brand, accounts: string[], offered: Set<string>) {
-  const { data } = await posts(today());
+  const data = await posts(today());
   const ids = new Set(accounts);
   const slot = openSlots({
     times: brand.times, automated: brand.status === 'active' && brand.channels.some(c => c.automated), now: Date.now(),
@@ -126,7 +124,7 @@ export const CHANGE_TOOLS = {
     async run({ action, posts: wanted, platforms }, { refs, offer }) {
       if (!wanted.length) return { error: 'Name at least one post.' };
       const { operation, button, dismiss } = POST_CARDS[action];
-      const { data } = await posts(today());
+      const data = await posts(today());
       const live = new Map(data.map(p => [p.id, p]));
       const items: NonNullable<ChangeView['items']> = [];
       const changes: (Action & { type: 'posts' })['posts'] = [];
@@ -141,9 +139,7 @@ export const CHANGE_TOOLS = {
         const picked: Post[] = [];
         for (const channel of item.channels.filter(c => onPlatform(platforms, c.platform))) {
           const post = live.get(channel.id);
-          const why = !post ? 'This post changed. Use list_posts again.' : postProblem(operation, post, at?.toISOString())
-            ?? ((operation === 'cancel' || rewrites(operation, post, at?.toISOString())) && (!post.group || data.some(p => p.group === post.group && p.id !== post.id))
-              ? 'This post is grouped with others in Postiz and can only be changed there.' : null);
+          const why = !post ? 'This post changed. Use list_posts again.' : postProblem(operation, post, at?.toISOString());
           if (post && !why) picked.push(post);
           else skipped.push(`${item.title}, ${platform(channel.platform).name}: ${why}`);
         }
@@ -212,13 +208,12 @@ export const CHANGE_TOOLS = {
       const [render, setup, live] = await Promise.all([upload ? uploadFor(upload, owner!.id) : renderFor(id), automation(), channels()]);
       const brand = setup.brands.find(b => b.id === render?.brandId);
       if (!render || !brand) return { error: "This video can't be posted by hand. It isn't finished, automation is handling it, or it was already posted." };
-      if (render.unsettled) return { error: 'An earlier post of this video was never confirmed. It has to be checked in [Publishing](/publishing) first.' };
       if (!render.ready) return { error: `This video has to be uploaded before it can be posted. The operator can do that in [the composer](/publishing/new?video=${id}).` };
       const accounts = brands.find(b => b.id === brand.id)?.accounts.map(a => a.id) ?? [];
-      const targets = live.data.filter(c => accounts.includes(c.id) && ['youtube', 'facebook', 'instagram'].includes(platform(c.identifier).key)
-        && !c.disabled && !c.reconnectSuggested && !render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier)).slice(0, MAX_CHANNELS);
+      const targets = live.filter(c => accounts.includes(c.id) && ['youtube', 'facebook', 'instagram'].includes(platform(c.identifier).key)
+        && !c.disabled && !c.reconnect && !render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier)).slice(0, MAX_CHANNELS);
       if (!targets.length) {
-        const posted = live.data.filter(c => accounts.includes(c.id) && render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier));
+        const posted = live.filter(c => accounts.includes(c.id) && render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier));
         return { error: posted.length ? `This video already has a post on ${posted.map(c => `${c.name}, ${platform(c.identifier).name}`).join(' and ')}. A video goes to each account once.`
           : 'No connected account can take this video. The account may need reconnecting in [Channels](/channels).' };
       }

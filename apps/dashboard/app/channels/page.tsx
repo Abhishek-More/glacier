@@ -6,15 +6,16 @@ import { Shell } from '../../components/shell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { read } from '../../lib/data';
 import { ago, compact, platform, today } from '../../lib/format';
-import { channelAnalytics, channels, find, FOLLOWERS, posts, settle, value, type Channel } from '../../lib/postiz';
+import { channelAnalytics, find, FOLLOWERS, value } from '../../lib/postiz';
+import { channels, posts, settle, type Channel } from '../../lib/posts';
 import { studioAccess } from '../../lib/studio';
-import { Connect, FinishConnection, Forget, Manage } from './manage';
+import { Connect, Forget, Manage } from './manage';
 
 type Saved = { id: string; name: string; platform: string };
 
 /** How a sign-in through /channels/connect ended. */
 const CONNECTION = new Map<unknown, string>([
-  ['saved', 'Account saved in Glacier. Posts still go out through Postiz for now.'],
+  ['saved', 'Account connected.'],
   ['cancelled', 'Sign-in was cancelled.'],
   ['expired', 'That sign-in expired. Try again.'],
   ['permissions', 'Glacier needs every permission it asks for. Try again and leave them all on.'],
@@ -29,14 +30,13 @@ export default function Page({ searchParams }: PageProps<'/channels'>) {
 
 function health(channel: Channel): [string, Tone] {
   if (channel.disabled) return ['Disabled', 'neutral'];
-  if (channel.reconnectSuggested) return ['Reconnect', 'warning'];
+  if (channel.reconnect) return ['Reconnect', 'warning'];
   return ['Connected', 'success'];
 }
 
 async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchParams'>) {
   const [access, query] = await Promise.all([studioAccess(), searchParams]);
   const open = access === 'open';
-  if (open && query.connected === '1') return <FinishConnection />;
   const saved = query.connection === 'saved';
   const note = open && CONNECTION.get(query.connection);
   return <>
@@ -57,12 +57,12 @@ async function Accounts({ open }: { open: boolean }) {
       from channels c join niches n on n.id = c.niche_id`)),
   ]);
   if (!connected) return <Unavailable />;
-  const list = connected.data.toSorted((a, b) => a.name.localeCompare(b.name) || a.identifier.localeCompare(b.identifier));
+  const list = connected.toSorted((a, b) => a.name.localeCompare(b.name) || a.identifier.localeCompare(b.identifier));
   const ids = new Set(list.map(c => c.id));
   const missing = saved?.filter(c => !ids.has(c.id)) ?? [];
   if (!list.length && !missing.length) return <Empty>No channels connected yet.</Empty>;
   const metrics = await Promise.all(list.map(c => c.disabled ? null : settle(channelAnalytics(c.id))));
-  const history = Map.groupBy(recent?.data ?? [], post => post.integration.id);
+  const history = Map.groupBy(recent ?? [], post => post.integration.id);
   const since = Date.now() - 30 * 86_400_000;
   return <Table aria-label="Channels">
     <TableHeader>

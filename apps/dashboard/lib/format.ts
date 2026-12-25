@@ -39,5 +39,5 @@ export function clockTime(time: string) {
   return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
-/** Today's UTC date, the cache key for the Postiz post window. */
+/** Today's UTC date, the middle of the window of posts pages load. */
 export const today = () => new Date().toISOString().slice(0, 10);

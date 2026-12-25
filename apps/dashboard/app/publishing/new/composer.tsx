@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, LoaderCircle, Log
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
+import { TimerStopped } from '../../../components/bits';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -28,7 +29,7 @@ type Props = {
   brands: Brand[]; destinations: Destination[]; products: Product[]; renders: Render[];
   /** Free posting times by brand id, soonest first. */
   slots: Record<string, string[]>;
-  preselect: string | null; initialDate: string; logo: React.ReactNode; lockable: boolean;
+  preselect: string | null; initialDate: string; logo: React.ReactNode; lockable: boolean; timerStopped: boolean;
 };
 type Fields = { title: string; body: string; hashtags: string; visibility: Visibility };
 type Mode = PublishInput['type'];
@@ -53,8 +54,8 @@ export function Composer(props: Props) {
   }} />;
 }
 
-function Form({ brands, destinations, products, renders, slots, preselect, initialDate, logo, lockable, restart }: Props & { restart: () => void }) {
-  const initial = preselect ? renders.find(r => r.id === preselect) : renders.find(r => r.ready && !r.unsettled) ?? renders[0];
+function Form({ brands, destinations, products, renders, slots, preselect, initialDate, logo, lockable, timerStopped, restart }: Props & { restart: () => void }) {
+  const initial = preselect ? renders.find(r => r.id === preselect) : renders.find(r => r.ready) ?? renders[0];
   const [source, setSource] = useState<Source | null>(initial ? { kind: 'video', id: initial.id } : null);
   const [uploading, setUploading] = useState(false);
   const [brandKey, setBrandKey] = useState(initial?.brandId ?? '');
@@ -85,7 +86,6 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
   const title = source?.kind === 'upload' ? source.name : render?.title;
   const videoProblem = !source ? preselect ? 'That video is not available for manual publishing. Choose another video.' : 'Choose a video or upload an MP4.'
     : source.kind === 'video' && !render ? 'This video is no longer available.'
-    : render?.unsettled ? 'This video has unconfirmed posts. Check Publishing first.'
     : render && !render.ready ? 'Upload the preview to continue.' : '';
   const brand = brands.find(b => b.id === brandKey);
   const channels = destinations.filter(d => (d.brandId ?? NONE) === brandKey);
@@ -153,6 +153,8 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
         if (!Number.isFinite(lead) || lead < 300_000 || lead > 365 * 86_400_000) return setTimingError('Pick a time between 5 minutes and 365 days from now.');
         if (!picked && !utc && scheduled.getHours() !== Number(time.slice(0, 2))) return setTimingError('That time does not exist in your time zone. Choose another time.');
       }
+      // Sending takes the slot, and the refreshed list would then suggest the next one: keep the time that was sent.
+      setSlot(picked);
       // A retry must repeat the same request, even if the first response was lost.
       submitted.current = {
         requestId: crypto.randomUUID(), type: mode, date: (scheduled ?? new Date()).toISOString(),
@@ -210,6 +212,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
       } : undefined} />
       <div className="mx-auto flex min-w-0 w-full max-w-[744px] flex-col px-5 sm:px-8 lg:min-h-[calc(100dvh-76px)]">
         <div className={cn('flex flex-1 flex-col gap-[22px] py-6 lg:pt-[46px]', done && 'gap-8 lg:pt-[110px]')}>
+          {timerStopped && <TimerStopped />}
           {done && <span className="grid size-[54px] place-items-center rounded-full bg-success/10 text-success"><Check size={30} /></span>}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 tabIndex={-1} ref={heading} className="text-[27px] leading-10 font-[650] tracking-[-0.04em] outline-none sm:text-[32px]">{done ? receipt : ['Choose a video', 'Compose post', 'Review and schedule'][step]}</h1>
@@ -247,7 +250,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
                   <Icon className="hidden sm:block" />{text}
                 </RadioGroupPill>)}
               </RadioGroup>
-              {mode === 'now' ? <p className={hint}>Posts go out as soon as Postiz processes them.</p> : <>
+              {mode === 'now' ? <p className={hint}>Posts go out within a minute or two.</p> : <>
                 {mode === 'draft' && <p className={hint}>Planned time is optional. Drafts won’t publish until you approve them.</p>}
                 {mode === 'schedule' && free.length > 0 && <div>
                   <div className="mb-2.5 flex items-center justify-between gap-2">

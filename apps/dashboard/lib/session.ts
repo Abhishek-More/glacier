@@ -24,7 +24,7 @@ function validSession(token = '') {
 }
 
 /**
- * True for everyone but the admin. Decides what data a request may see: read() and the Postiz feeds serve sample data,
+ * True for everyone but the admin. Decides what data a request may see: read() and the feeds in posts.ts serve sample data,
  * and requireWrite() refuses. Reads cookies, so it throws inside 'use cache': check it before calling a cached function.
  */
 export async function isDemo() {

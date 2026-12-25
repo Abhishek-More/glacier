@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { holdQueued } from '../../lib/automation';
 import { currentLinks } from '../../lib/channel-mapping';
 import { platform, ZONE } from '../../lib/format';
-import { freshChannels, PostizError } from '../../lib/postiz';
+import { currentChannels } from '../../lib/posts';
 import { requireWrite, writeDb } from '../../lib/studio';
 
 export type Result = { ok: boolean; text: string } | null;
@@ -13,21 +13,15 @@ export type Result = { ok: boolean; text: string } | null;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const posts = (n: number) => `${n} automated post${n === 1 ? '' : 's'}`;
 
-/** Holds queued automated posts and reports every outcome; anything left over can be retried from the page. */
+/** Holds queued automated posts and reports what happened. */
 async function hold(niche: string | undefined, done: string): Promise<Result> {
   try {
-    const { held, failed, busy, unknown, due } = await holdQueued(niche);
-    const problems = [
-      failed.length && `Postiz refused ${posts(failed.length)}: ${failed.join('; ')}.`,
-      busy && `${posts(busy)} had another change in progress.`,
-      unknown && `Postiz didn't confirm ${posts(unknown)}; retry in a minute to recheck them.`,
-      due && `${posts(due)} due within two minutes or overdue ${due === 1 ? 'was' : 'were'} left alone and may still publish; check Publishing.`,
-    ].filter(Boolean);
-    const moved = held ? `Moved ${posts(held)} to drafts.` : problems.length ? '' : 'No queued automated posts to hold.';
-    return { ok: !problems.length, text: [done, moved, ...problems, problems.length && 'Move queued posts to drafts to retry.'].filter(Boolean).join(' ') };
+    const { held, publishing } = await holdQueued(niche);
+    return { ok: true, text: [done, held ? `Moved ${posts(held)} to drafts.` : 'No queued automated posts to hold.',
+      publishing && `${posts(publishing)} ${publishing === 1 ? 'was' : 'were'} already going out and will finish.`].filter(Boolean).join(' ') };
   } catch (error) {
     console.error(error);
-    return { ok: false, text: `${done} Couldn't move queued posts to drafts (${message(error)}). Retry from this page.` };
+    return { ok: false, text: `${done} Couldn't move queued posts to drafts. Retry from this page.`.trim() };
   } finally {
     revalidatePath('/automation');
   }
@@ -97,15 +91,6 @@ export async function saveAutomation(form: FormData) {
   const s = parsed.data;
   const id = form.get('id');
   const automated = form.get('automated') === 'on';
-  let live;
-  try {
-    live = id ? await freshChannels() : [];
-  } catch (error) {
-    return { ok: false, text: error instanceof PostizError ? error.message : 'Could not check channels in Postiz.' };
-  }
-  const channel = live.find(c => c.id === id);
-  if (id && !channel) return { ok: false, text: 'This account is no longer connected.' };
-  if (channel?.disabled && automated) return { ok: false, text: 'Enable this account in Postiz before automating it.' };
   const approval = s.approval === 'approval';
   let result;
   try {
@@ -114,12 +99,16 @@ export async function saveAutomation(form: FormData) {
       const [previous] = await tx<{ approval_required: boolean }[]>`
         select approval_required from niches where id = ${s.niche} and xmin::text = ${s.version} for update`;
       if (!previous) return { error: 'This brand changed. Close the editor and refresh before saving.' };
+      const live = id ? await currentChannels(tx) : [];
+      const channel = live.find(c => c.id === id);
+      if (id && !channel) return { error: 'This account is no longer connected.' };
+      if (channel?.disabled && automated) return { error: 'This account is turned off. Turn it on before automating it.' };
       if (channel) {
         const link = (await currentLinks(tx, live)).get(channel.id);
         if (link?.brandId !== s.niche) return { error: 'The channel no longer matches this brand. Reload before saving.' };
         const key = platform(channel.identifier).key;
         if (!['youtube', 'instagram', 'facebook', 'tiktok'].includes(key) || (link.platform && link.platform !== key)) {
-          return { error: 'Check the channel platform in Postiz.' };
+          return { error: 'This channel is registered as another platform.' };
         }
         const { count } = await tx`insert into channels (niche_id, platform, postiz_integration_id, automated)
           values (${s.niche}, ${key}, ${channel.id}, ${automated})

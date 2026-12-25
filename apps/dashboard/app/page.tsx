@@ -5,7 +5,7 @@ import { postItems, Refs } from '../lib/assistant-tools';
 import type { Message } from '../lib/chat';
 import { connections } from '../lib/mcp-access';
 import { ago, platform, today, ZONE } from '../lib/format';
-import { posts, settle } from '../lib/postiz';
+import { posts, settle } from '../lib/posts';
 import { isDemo, studioNeedsLogin } from '../lib/session';
 import { publicOrigin } from '../lib/studio';
 import { loadReport } from './analytics/report';
@@ -14,7 +14,7 @@ import { Attention } from './attention';
 import { Chat } from './chat';
 import { ConnectApps } from './connect';
 
-// Confirming a card can change many posts, one Postiz request at a time.
+// Confirming a card can change many posts, one at a time.
 export const maxDuration = 300;
 
 export default function Page() {
@@ -49,7 +49,7 @@ const day = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });
 async function sample(): Promise<Message[]> {
   const tomorrow = day.format(Date.now() + 86_400_000);
   const [feed, report] = await Promise.all([posts(today()), loadReport(parseRange({ range: '30' }, today()), today())]);
-  const items = await postItems(new Refs([]), feed.data.filter(p => day.format(new Date(p.publishDate)) === tomorrow)
+  const items = await postItems(new Refs([]), feed.filter(p => day.format(new Date(p.publishDate)) === tomorrow)
     .sort((a, b) => Date.parse(a.publishDate) - Date.parse(b.publishDate)));
   const ranked = report?.accounts.filter(a => a.views != null).slice(0, 6) ?? [];
   const rows = ranked.map(a => `| ${a.name}, ${platform(a.identifier).name} | ${a.views!.toLocaleString('en-US')} | ${a.engagement == null ? 'n/a' : `${a.engagement.toFixed(1)}%`} |`);

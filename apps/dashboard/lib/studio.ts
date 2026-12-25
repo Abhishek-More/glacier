@@ -37,7 +37,7 @@ export async function sessionGate(request: NextRequest) {
   // Connected apps call these without the session cookie. /mcp and /auth/token check the app's own, and /auth/register gives no access.
   if (['/mcp', '/auth/token', '/auth/register'].includes(request.nextUrl.pathname) && !request.headers.has('next-action')) return NextResponse.next();
   if (request.method === 'GET' || request.method === 'HEAD' || !await isDemo()) return NextResponse.next();
-  // Next also runs 'use cache' functions by action id (first hex digit 8-f), which would return real Postiz data. Server
+  // Next also runs 'use cache' functions by action id (first hex digit 8-f), which would return real data. Server
   // actions (0-7) refuse in requireWrite() with a message the page can show.
   if (/^[0-7][0-9a-f]+$/i.test(request.headers.get('next-action') ?? '')) return NextResponse.next();
   return Response.json({ error: DEMO_REFUSAL }, { status: 401 });

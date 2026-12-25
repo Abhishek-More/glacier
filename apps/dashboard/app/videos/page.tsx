@@ -10,7 +10,8 @@ import { library, UUID, type Video } from '../../lib/data';
 import { ago, clock, compact } from '../../lib/format';
 import { postResults, sampleSettled } from '../../lib/insights';
 import { videoCounters } from '../../lib/native-analytics';
-import { COMMENTS, find, LIKES, recentReleases, value, VIEWS } from '../../lib/postiz';
+import { COMMENTS, find, LIKES, value, VIEWS } from '../../lib/postiz';
+import { recentReleases } from '../../lib/posts';
 
 export default function Page({ searchParams }: PageProps<'/videos'>) {
   return <Shell title="Video library" section="/videos" header={
@@ -59,7 +60,6 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
 
   const ids = new Set(list.flatMap(v => v.status === 'published' ? v.postiz_post_ids : []));
   const linked = published.filter(p => ids.has(p.id)).sort((a, b) => Date.parse(b.publishDate) - Date.parse(a.publishDate));
-  // Native sync can confirm a release before the cached Postiz queue updates.
   for (const p of linked) ids.delete(p.id);
   const now = Date.now();
   const [counters, metrics] = await Promise.all([
@@ -155,7 +155,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
               {v.preview_url
                 ? <video src={`${v.preview_url}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
                 : <span className="flex size-full items-center justify-center p-4 text-center text-[13px] text-white/60">
-                    {v.status === 'generating' ? `${v.stage ?? 'Generating'}…` : v.status === 'failed' ? 'Generation failed' : 'Preview appears once uploaded to Postiz'}
+                    {v.status === 'generating' ? `${v.stage ?? 'Generating'}…` : v.status === 'failed' ? 'Generation failed' : 'Preview appears once uploaded'}
                   </span>}
               {v.duration_seconds != null && (
                 <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 font-mono text-xs text-white">{clock(v.duration_seconds)}</span>

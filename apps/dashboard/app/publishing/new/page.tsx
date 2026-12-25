@@ -11,7 +11,7 @@ import { localTimes } from '../../../lib/automation';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read, videoDisplayStatus } from '../../../lib/data';
 import { platform, today } from '../../../lib/format';
-import { channels, posts, released, settle } from '../../../lib/postiz';
+import { channels, posts, released, settle, timer } from '../../../lib/posts';
 import { isDemo, studioNeedsLogin } from '../../../lib/session';
 import { openSlots } from '../../../lib/slots';
 import { studioAccess } from '../../../lib/studio';
@@ -51,9 +51,9 @@ const composerData = (wanted: string | null, released: string[]) => read(async t
     tx<Render[]>`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title,
         coalesce(v.script->>'caption', v.narration->>'caption', '') as caption, t.mistake as tip, t.id as "tipId",
         t.niche_id as "brandId", ${videoDisplayStatus(tx, released)} as status, v.duration_seconds as duration, v.preview_url as preview,
-        v.preview_url is not null and v.postiz_media_id is not null as ready,
+        v.preview_url is not null as ready,
         v.preview_requested_at is not null as requested, v.preview_error as "previewError",
-        coalesce(d."postedTo", '{}') as "postedTo", coalesce(d.unsettled, false) as unsettled
+        coalesce(d."postedTo", '{}') as "postedTo"
       from ${publishableRenders(tx)}
       order by v.id = ${wanted} desc nulls last, v.rendered_at desc limit 50`,
   ]);
@@ -66,15 +66,14 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   const { video, day } = await searchParams;
   const initialDate = z.iso.date().safeParse(day).data ?? '';
   const wanted = typeof video === 'string' && UUID.test(video) ? video : null;
-  // ponytail: cached channel list (Postiz allows 30 requests/h); publish() rechecks channels live before posting.
-  const [feed, live] = await Promise.all([settle(posts(today())), settle(channels())]);
+  const [feed, live, clock] = await Promise.all([settle(posts(today())), settle(channels()), settle(timer())]);
   if (!live) return <UnavailableComposer><Panel title="Channels"><Unavailable /></Panel></UnavailableComposer>;
-  const data = await composerData(wanted, feed?.data.filter(released).map(p => p.id) ?? []);
+  const data = await composerData(wanted, feed?.filter(released).map(p => p.id) ?? []);
 
-  const links = channelLinks(live.data, data.brands);
-  const destinations: Destination[] = live.data.filter(c => SUPPORTED[platform(c.identifier).key]).map(c => ({
+  const links = channelLinks(live, data.brands);
+  const destinations: Destination[] = live.filter(c => SUPPORTED[platform(c.identifier).key]).map(c => ({
     id: c.id, name: c.name, profile: c.profile, identifier: c.identifier, brandId: links.get(c.id)?.brandId ?? null,
-    disabled: c.disabled, reconnect: !!c.reconnectSuggested,
+    disabled: c.disabled, reconnect: !!c.reconnect,
   }));
   if (!destinations.length) return <UnavailableComposer>
     <Panel title="No channels">
@@ -88,7 +87,7 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   // Without the calendar there is no telling which times are free.
   const slots = !feed ? {} : Object.fromEntries(data.brands.map(b => [b.id, openSlots({
     times: b.times, automated: b.active && b.channels.some(c => c.automated), now,
-    taken: feed.data.filter(p => links.get(p.integration.id)?.brandId === b.id).map(p => Date.parse(p.publishDate)),
+    taken: feed.filter(p => links.get(p.integration.id)?.brandId === b.id).map(p => Date.parse(p.publishDate)),
   })]));
-  return <Composer {...data} slots={slots} destinations={destinations} preselect={wanted} initialDate={initialDate} logo={<Logo />} lockable={studioNeedsLogin() && !await isDemo()} />;
+  return <Composer {...data} slots={slots} destinations={destinations} preselect={wanted} initialDate={initialDate} logo={<Logo />} timerStopped={!!clock?.stopped} lockable={studioNeedsLogin() && !await isDemo()} />;
 }

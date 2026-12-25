@@ -15,16 +15,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '../../lib/utils';
-import { changePost, refreshPublishing } from './actions';
+import { changePost } from './actions';
 
-type Kind = 'approve' | 'reschedule' | 'draft' | 'cancel' | 'retry';
+type Kind = 'approve' | 'reschedule' | 'draft' | 'cancel' | 'retry' | 'restart';
 
 const COPY: Record<Kind, { title: string; confirm: string; body: (item: Item) => string }> = {
   approve: { title: 'Approve post', confirm: 'Approve', body: i => `This post goes out on ${i.channel.name}.` },
   reschedule: { title: 'Reschedule post', confirm: 'Reschedule', body: i => `Pick a new time for ${i.channel.name}. Nothing else changes.` },
   draft: { title: 'Move to drafts', confirm: 'Move to drafts', body: i => `This post won't go out on ${i.channel.name} until it's approved again.` },
   cancel: { title: 'Cancel post', confirm: 'Cancel post', body: i => `This deletes the post for ${i.channel.name}. It can't be undone.` },
-  retry: { title: 'Retry failed post', confirm: 'Retry', body: i => `Only ${i.channel.name} is retried. Posts that already went out elsewhere are left alone.` },
+  retry: { title: 'Retry failed post', confirm: 'Retry', body: i => `Only ${i.channel.name} is retried.${i.started ? ' Glacier first checks whether it already went out.' : ''}` },
+  restart: { title: 'Start over', confirm: 'Start over', body: i => `This uploads a new copy to ${i.channel.name}. Look at the channel first: if the video is there, it will be posted twice.` },
 };
 
 /** The furthest ahead the backend accepts a schedule. */
@@ -39,16 +40,16 @@ export function PostActions({ item, open, shared, time }: { item: Item; open: bo
   const title = `${network}, ${item.channel.name}, ${item.video?.title || item.text || 'No caption'}`;
   const button = (k: Kind, label: string) => (
     <Button onClick={() => { setNotice(''); setKind(k); }} aria-haspopup="dialog" className="text-[13px]"
-      variant={k === 'approve' ? 'default' : k === 'cancel' || k === 'retry' ? 'destructive' : 'outline'}>
+      variant={k === 'approve' ? 'default' : k === 'cancel' || k === 'restart' ? 'destructive' : 'outline'}>
       {label}<span className="sr-only">: {title}</span>
     </Button>
   );
   const primary = item.url
     ? <Button variant="ghost" nativeButton={false} render={<a href={item.url} target="_blank" rel="noreferrer" />}>View post <ArrowUpRight /></Button>
-    : !open || item.busy ? null
+    : !open ? null
     : item.state === 'QUEUE' ? button('reschedule', 'Reschedule')
     : item.state === 'DRAFT' ? button('approve', 'Approve')
-    : item.state === 'ERROR' && !item.released ? button('retry', 'Review failure') : null;
+    : item.state === 'ERROR' ? button('retry', 'Retry') : null;
   return (
     <>
       {!shared && <div className="hidden @min-[820px]/main:block">{primary}</div>}
@@ -69,9 +70,9 @@ export function PostActions({ item, open, shared, time }: { item: Item; open: bo
           <DialogHeader><DialogTitle>Post details</DialogTitle></DialogHeader>
           <PostPreview item={item} />
           <div className="flex flex-wrap justify-end gap-2">
-            {item.busy && <Status tone="warning">Updating · {item.busy}</Status>}
-            {open && !item.busy && item.state === 'QUEUE' && <>{button('draft', 'Move to drafts')}{button('cancel', 'Cancel post')}</>}
-            {open && !item.busy && item.state === 'DRAFT' && button('cancel', 'Delete')}
+            {open && item.state === 'QUEUE' && <>{button('draft', 'Move to drafts')}{button('cancel', 'Cancel post')}</>}
+            {open && item.state === 'DRAFT' && button('cancel', 'Delete')}
+            {open && item.state === 'ERROR' && (item.started ? button('restart', 'Start over') : button('reschedule', 'Pick a new time'))}
             {primary}
           </div>
         </DialogContent>
@@ -150,7 +151,7 @@ function Confirm({ kind, item, onDone }: { kind: Kind; item: Item; onDone: (mess
         {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2.5 text-[13px] text-destructive">{error}</p>}
         <DialogFooter>
           <DialogClose disabled={pending} render={<Button variant="outline" />}>Keep as is</DialogClose>
-          <Button type="submit" variant={kind === 'cancel' ? 'destructive' : 'default'} disabled={pending} aria-busy={pending}>
+          <Button type="submit" variant={kind === 'cancel' || kind === 'restart' ? 'destructive' : 'default'} disabled={pending} aria-busy={pending}>
             {pending && <LoaderCircle size={15} className="animate-spin" aria-hidden />}
             {kind === 'approve' && now ? 'Publish now' : copy.confirm}
           </Button>
@@ -161,26 +162,11 @@ function Confirm({ kind, item, onDone }: { kind: Kind; item: Item; onDone: (mess
   );
 }
 
-/** Busts the Postiz cache, then re-renders. Unlocked sessions only. */
-export function RefreshButton({ label }: { label: string }) {
+export function RefreshButton() {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [error, setError] = useState('');
-  return (
-    <>
-      <Button variant="ghost" className="text-xs text-muted-foreground" aria-label={`Refresh · ${label}`} disabled={pending} aria-busy={pending} onClick={() => start(async () => {
-        try {
-          await refreshPublishing();
-          setError('');
-          router.refresh();
-        } catch {
-          setError('Refresh failed. Try again in a minute.');
-        }
-      })}>
-        <RefreshCw size={15} className={cn(pending && 'animate-spin')} aria-hidden />
-        <span className="hidden md:inline">{pending ? 'Refreshing' : label}</span>
-      </Button>
-      {error && <p role="alert" className="text-[13px] text-destructive">{error}</p>}
-    </>
-  );
+  return <Button variant="ghost" className="text-xs text-muted-foreground" aria-label="Refresh" disabled={pending} aria-busy={pending} onClick={() => start(() => router.refresh())}>
+    <RefreshCw size={15} className={cn(pending && 'animate-spin')} aria-hidden />
+    <span className="hidden md:inline">{pending ? 'Refreshing' : 'Refresh'}</span>
+  </Button>;
 }

@@ -9,7 +9,7 @@ export type Video = {
   title: string | null;
   tip: string;
   niche: string;
-  // Automated runs stay 'generating' through quality checks and Postiz scheduling, then end 'scheduled' or 'failed'.
+  // Automated runs stay 'generating' through quality checks and scheduling, then end 'scheduled' or 'failed'.
   status: 'generating' | 'rendered' | 'drafted' | 'scheduled' | 'published' | 'failed';
   stage: string | null;
   progress: number | null;
@@ -99,7 +99,7 @@ export async function video(id: string) {
 }
 
 export type PostVideo = { post: string; id: string; title: string; preview_url: string | null };
-// Postiz post id -> the generated video it came from.
+// Post id -> the generated video it came from.
 export const postVideos = (ids: string[]) => read(async tx => new Map(
   (await tx<PostVideo[]>`
     select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url
