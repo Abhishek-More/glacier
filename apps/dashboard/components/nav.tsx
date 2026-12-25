@@ -23,8 +23,9 @@ export type Section = (typeof SECTIONS)[number]['href'];
 export function Logo() {
   return (
     <span className="flex items-center gap-2">
-      <svg width="22" height="19" viewBox="0 0 35 30" className="shrink-0 fill-primary" aria-hidden>
-        <path d="M0 27L14 2H21L7 27Z M10 27L22.5 5L26 11L17 27Z M20 27L27.5 14L35 27Z" />
+      <svg width="20" height="20" viewBox="0 0 32 32" className="shrink-0 fill-primary" aria-hidden>
+        <path d="M0 16A16 16 0 0 1 32 16H28L20 4L14.5 12L11 8L4 16Z" />
+        <path d="M0 16A16 16 0 0 0 32 16H28L20 25L14.5 19L11 22L4 16Z" fillOpacity={0.5} />
       </svg>
       <span className="text-base font-semibold tracking-tight">Glacier</span>
     </span>
