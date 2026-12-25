@@ -50,7 +50,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
     distant ? settle(posts(`${day.slice(0, 7)}-15`)) : null,
     read(tx => tx<Linked[]>`
       select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url
-      from videos v join tips t on t.id = v.tip_id, unnest(v.postiz_post_ids) p`),
+      from videos v join tips t on t.id = v.tip_id, unnest(v.post_ids) p`),
     // Uploaded files belong to no video, so their posts are grouped by the file itself.
     open && !await isDemo() ? read(tx => tx<{ id: string; url: string }[]>`select id, media_url as url from posts where video_id is null`) : [],
     settle(timer()),

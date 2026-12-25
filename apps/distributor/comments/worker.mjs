@@ -118,13 +118,11 @@ async function suggest(sql, declined) {
 }
 
 const connectionError = 'Check the account connection, comment permissions and account mapping.';
-// The second is the old wording, still saved on some channels.
-const connectionErrors = [connectionError, 'Check the Postiz connection, comment permissions and account mapping.'];
 
 // Read the account again for every run, and never substitute another one after a reconnect.
 async function linked(sql, channel) {
   const [account] = await sql`select * from accounts
-    where id = ${channel.postiz_integration_id} and platform = ${channel.platform}
+    where id = ${channel.integration_id} and platform = ${channel.platform}
       and disconnected_at is null and not disabled and not reconnect
       and (${channel.account_id}::text is null or external_id = ${channel.account_id})`;
   return account;
@@ -138,7 +136,7 @@ const connect = async (sql, account) =>
 const lasting = account => account.platform === 'youtube' ? account.refresh_token : account.access_token;
 
 async function registered(sql) {
-  const channels = await sql`select c.id, c.platform, c.postiz_integration_id, s.account_id, s.error
+  const channels = await sql`select c.id, c.platform, c.integration_id, s.account_id, s.error
     from channels c left join comment_settings s on s.channel_id = c.id`;
   const connected = [];
   for (const c of channels) {
@@ -158,7 +156,7 @@ async function registered(sql) {
       }
       await sql`insert into comment_settings (channel_id, account_id) values (${c.id}, ${account.external_id}) on conflict do nothing`;
     }
-    if (connectionErrors.includes(c.error)) {
+    if (c.error === connectionError) {
       await sql`update comment_settings set error = null where channel_id = ${c.id} and error = ${c.error}`;
     }
     connected.push(c.id);
@@ -184,7 +182,7 @@ export function worker(sql) {
     }
     // A paused brand still loads comments and posts first comments; only replies need it active.
     // Every sweep is due: 10 minutes leaves room for jitter, and stops Meta callbacks polling on each event.
-    const channels = await sql`select s.*, n.status, n.workspace_id, c.postiz_integration_id, c.platform, c.niche_id,
+    const channels = await sql`select s.*, n.status, n.workspace_id, c.integration_id, c.platform, c.niche_id,
         c.platform in ('youtube', 'facebook') and
           (s.last_poll_at is null or s.last_poll_at <= now() - interval '10 minutes') as poll_due,
         exists (select 1 from comments j where j.channel_id = s.channel_id and j.state in ('pending','ready')) as queued
@@ -199,7 +197,7 @@ export function worker(sql) {
       for (const id of checked) if (!current.has(id)) checked.delete(id);
     }
     for (const channel of channels) {
-      const key = channel.postiz_integration_id;
+      const key = channel.integration_id;
       const posts = releases.get(key) ?? [];
       const firstDue = channel.first_enabled && reason !== 'meta' && posts.some(p =>
         !checked.has(p.id) && Date.parse(p.publishDate) > +channel.first_since);

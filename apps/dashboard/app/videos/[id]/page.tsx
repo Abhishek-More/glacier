@@ -36,12 +36,12 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const v = await getVideo(id);
   if (!v) notFound();
   const [scheduled, [{ eligible }], access] = await Promise.all([
-    v.postiz_post_ids.length ? settle(posts(today())) : null,
+    v.post_ids.length ? settle(posts(today())) : null,
     read(tx => tx<{ eligible: boolean }[]>`select exists(select 1 from ${publishableRenders(tx)} and v.id = ${id}) as eligible`),
     studioAccess(),
   ]);
   const publishable = eligible && access !== 'disabled';
-  const linked = scheduled?.filter(p => v.postiz_post_ids.includes(p.id)) ?? [];
+  const linked = scheduled?.filter(p => v.post_ids.includes(p.id)) ?? [];
   const published = linked.filter(released);
   const counters = await videoCounters(published, linked.filter(p => !released(p)).map(p => p.id));
   const end = runEnd(v);
@@ -108,7 +108,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
             {v.script && <TabsTrigger value="overview"><LayoutGrid size={16} aria-hidden />Overview</TabsTrigger>}
             <TabsTrigger value="posts">
               <Images size={16} aria-hidden />Posts
-              <span className="rounded-md bg-muted px-1.5 text-xs tabular-nums">{v.postiz_post_ids.length}</span>
+              <span className="rounded-md bg-muted px-1.5 text-xs tabular-nums">{v.post_ids.length}</span>
             </TabsTrigger>
             <TabsTrigger value="run"><Timer size={16} aria-hidden />Run details</TabsTrigger>
           </TabsList>
@@ -116,7 +116,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           {v.script && <TabsContent value="overview"><ScriptOverview script={v.script} /></TabsContent>}
 
           <TabsContent value="posts" className="space-y-3">
-            {!v.postiz_post_ids.length ? <Empty>No posts. Studio runs stop after video generation and quality checks.</Empty>
+            {!v.post_ids.length ? <Empty>No posts. Studio runs stop after video generation and quality checks.</Empty>
               : !scheduled ? <Empty>Posts can't be loaded right now.</Empty>
               : !linked.length ? <Empty>These posts are more than 30 days away.</Empty>
               : linked.map(post => {

@@ -13,8 +13,6 @@ export type Account = Owner & {
   disabled: boolean;
   /** The platform ended the sign-in. */
   reconnect: boolean;
-  /** Null once someone signed in through Glacier itself. */
-  imported_at: Date | null;
 };
 
 /** Only connecting the account again helps. */
@@ -92,7 +90,7 @@ export async function saveAccount(sql: postgres.Sql, input: Owner & {
       name = excluded.name, username = excluded.username, picture = excluded.picture,
       access_token = excluded.access_token, access_expires_at = excluded.access_expires_at,
       refresh_token = coalesce(excluded.refresh_token, accounts.refresh_token),
-      disabled = false, reconnect = false, disconnected_at = null, imported_at = null, updated_at = now()
+      disabled = false, reconnect = false, disconnected_at = null, updated_at = now()
     returning id`;
   return row.id;
 }

@@ -14,8 +14,7 @@ function required(name) {
 // Account sign-ins live in the Glacier database, encrypted with TOKEN_KEY. Never store that key in the database.
 const { TOKEN_KEY, OPENAI_API_KEY } = process.env;
 const enabled = !!(TOKEN_KEY && OPENAI_API_KEY);
-// ponytail: also accepts the old name for one release. Then only PUBLISHED_SECRET.
-const secret = process.env.PUBLISHED_SECRET || process.env.POSTIZ_WEBHOOK_SECRET || required('PUBLISHED_SECRET');
+const secret = required('PUBLISHED_SECRET');
 if (!/^[a-zA-Z0-9_-]{32,}$/.test(secret)) throw new Error('Use a random URL-safe PUBLISHED_SECRET of at least 32 characters');
 // The public callback must be verifiable before any social account is connected.
 if (process.env.FACEBOOK_APP_SECRET) required('META_VERIFY_TOKEN');

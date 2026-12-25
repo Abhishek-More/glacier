@@ -24,7 +24,7 @@ export type Video = {
   rendered_at: Date | null;
   duration_seconds: number | null;
   preview_url: string | null;
-  postiz_post_ids: string[];
+  post_ids: string[];
 };
 export type Visual = {
   camera: string;
@@ -75,11 +75,11 @@ export const owner = () => read(async tx => {
 
 /** A video counts as published once any of its posts is out. */
 export const videoDisplayStatus = (tx: Tx) => tx`case
-  when exists (select 1 from posts where id = any(v.postiz_post_ids) and state = 'published') then 'published' else v.status end`;
+  when exists (select 1 from posts where id = any(v.post_ids) and state = 'published') then 'published' else v.status end`;
 
 const videos = (tx: Tx, status = tx`v.status`) => tx`
   select v.id, coalesce(v.script->>'title', v.narration->>'title') as title, t.mistake as tip, n.name as niche, ${status} as status, v.stage, v.progress, v.stages,
-    v.error, v.created_at, v.updated_at, v.rendered_at, v.duration_seconds, v.preview_url, v.postiz_post_ids
+    v.error, v.created_at, v.updated_at, v.rendered_at, v.duration_seconds, v.preview_url, v.post_ids
   from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id`;
 
 const HEARTBEAT_MS = 20 * 60_000;
@@ -123,7 +123,7 @@ export type PostVideo = { post: string; id: string; title: string; preview_url: 
 export const postVideos = (ids: string[]) => read(async tx => new Map(
   (await tx<PostVideo[]>`
     select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url
-    from videos v join tips t on t.id = v.tip_id, unnest(v.postiz_post_ids) p
+    from videos v join tips t on t.id = v.tip_id, unnest(v.post_ids) p
     where p in ${tx(ids)}`).map(row => [row.post, row]),
 ));
 

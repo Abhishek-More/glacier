@@ -19,8 +19,8 @@ export async function giveBrands(tx: Tx, ids: string[]) {
   for (const { id, identifier, name } of live.filter(c => ids.includes(c.id))) {
     // Again each time, so a Page and its Instagram account connected together share the brand the first one made.
     const brand = (await currentLinks(tx, live)).get(id)?.brandId ?? await named(tx, name.trim().slice(0, 80) || 'My brand');
-    await tx`insert into channels (niche_id, platform, postiz_integration_id, automated) values (${brand}, ${identifier}, ${id}, false)
-      on conflict (postiz_integration_id) do nothing`;
+    await tx`insert into channels (niche_id, platform, integration_id, automated) values (${brand}, ${identifier}, ${id}, false)
+      on conflict (integration_id) do nothing`;
   }
 }
 
@@ -30,11 +30,11 @@ export async function moveToBrand(tx: Tx, id: string, to: { id: string } | { nam
   if (!account) return 'This account is no longer connected.';
   const brand = 'name' in to ? await named(tx, to.name) : (await tx<{ id: string }[]>`select id from niches where id = ${to.id}`)[0]?.id;
   if (!brand) return 'This brand no longer exists. Reload the page.';
-  const [old] = await tx<{ niche_id: string }[]>`select niche_id from channels where postiz_integration_id = ${id}`;
+  const [old] = await tx<{ niche_id: string }[]>`select niche_id from channels where integration_id = ${id}`;
   if (old?.niche_id === brand) return '';
   // Automatic posting is a choice made for one brand, so it doesn't move along.
-  await tx`insert into channels (niche_id, platform, postiz_integration_id, automated) values (${brand}, ${account.platform}, ${id}, false)
-    on conflict (postiz_integration_id) do update set niche_id = excluded.niche_id, automated = false`;
+  await tx`insert into channels (niche_id, platform, integration_id, automated) values (${brand}, ${account.platform}, ${id}, false)
+    on conflict (integration_id) do update set niche_id = excluded.niche_id, automated = false`;
   // Nothing is lost: a brand with settings, replies, topics or products of its own stays.
   if (old) await tx`delete from niches n where id = ${old.niche_id} and default_caption = '' and hashtags = '' and publish_times = '{}'
     and not exists (select 1 from channels where niche_id = n.id)

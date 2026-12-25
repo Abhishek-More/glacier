@@ -70,7 +70,7 @@ export const brands = () => read(tx => tx<{ id: string; name: string }[]>`
   select id, coalesce(nullif(n.brand_name, ''), n.name) as name from niches n order by 2`.then(rows => [...rows]));
 
 export const accounts = () => read(tx => tx<Account[]>`
-  select s.channel_id, s.account_id, ch.platform, ch.postiz_integration_id as integration, n.id as brand_id, coalesce(nullif(n.brand_name, ''), n.name) as brand,
+  select s.channel_id, s.account_id, ch.platform, ch.integration_id as integration, n.id as brand_id, coalesce(nullif(n.brand_name, ''), n.name) as brand,
     s.mode, s.first_enabled, s.replies_enabled, s.daily_limit, s.enabled_at, s.last_poll_at, s.error,
     exists(select 1 from comment_templates where niche_id = n.id and video_id is null and approved_at is not null) as defaults_approved,
     (select count(*)::int from comments c where c.channel_id = s.channel_id and c.state in ('sending', 'replied', 'unknown')
@@ -103,7 +103,7 @@ export const inbox = (filter: Filter) => read(async tx => {
   const total = count(filter.states);
   const page = Math.max(1, Math.min(filter.page, Math.ceil(total / PAGE_SIZE)));
   const rows = await tx<Comment[]>`
-    select c.id, c.channel_id, ch.platform, ch.postiz_integration_id as integration, n.id as brand_id,
+    select c.id, c.channel_id, ch.platform, ch.integration_id as integration, n.id as brand_id,
       coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id, c.video_id,
       coalesce(v.script->>'title', v.narration->>'title') as title, v.preview_url, c.external_id, c.body, c.occurred_at,
       c.state, c.response, c.manual, c.error, n.status = 'active' and s.mode = 'live' as eligible
@@ -115,7 +115,7 @@ export const inbox = (filter: Filter) => read(async tx => {
 export const replyVideos = (brand: string) => read(tx => tx<{ id: string; title: string }[]>`
   select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title
   from videos v join tips t on t.id = v.tip_id
-  where t.niche_id = ${brand} and (cardinality(v.postiz_post_ids) > 0
+  where t.niche_id = ${brand} and (cardinality(v.post_ids) > 0
     or exists (select 1 from deliveries d where d.video_id = v.id and d.post_id is not null)
     or exists (select 1 from comment_templates ct where ct.video_id = v.id))
   order by v.created_at desc, v.id`);

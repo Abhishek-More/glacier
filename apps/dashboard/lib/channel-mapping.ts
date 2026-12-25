@@ -32,7 +32,7 @@ export function channelLinks(live: Pick<Channel, 'id' | 'name'>[], brands: Brand
 }
 
 export const savedChannels = (sql: postgres.Sql | postgres.TransactionSql) => sql`
-  coalesce((select json_agg(json_build_object('id', c.postiz_integration_id, 'platform', c.platform, 'automated', c.automated)
+  coalesce((select json_agg(json_build_object('id', c.integration_id, 'platform', c.platform, 'automated', c.automated)
     order by c.platform) from channels c where c.niche_id = n.id), '[]')`;
 
 /** Recheck the same matches against current data before a write. */

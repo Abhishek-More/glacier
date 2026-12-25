@@ -125,8 +125,6 @@ On Vercel you add it yourself. Set `CRON_SECRET` on the dashboard first (`openss
 - **Update or change a setting:** run `git pull`, edit `deploy/.env` if needed, then run `./deploy/setup.sh` again.
 - **Stop:** run `docker compose down` in `deploy/`. Your data is kept.
 
-If you installed Glacier while it still used Postiz, `setup.sh` moves your accounts, posts and videos over the first time you run it. Your old data stays in the database as `postiz_old`.
-
 > [!IMPORTANT]
 > Back up `deploy/.env`. The database and connected accounts depend on the secrets in it.
 

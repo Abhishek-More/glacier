@@ -53,7 +53,7 @@ async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchPa
 async function Accounts({ open }: { open: boolean }) {
   const [connected, recent, saved, options] = await Promise.all([
     settle(channels()), settle(posts(today())),
-    settle(read(tx => tx<Saved[]>`select c.postiz_integration_id as id, n.id as brand, c.platform, coalesce(nullif(n.brand_name, ''), n.name) as name
+    settle(read(tx => tx<Saved[]>`select c.integration_id as id, n.id as brand, c.platform, coalesce(nullif(n.brand_name, ''), n.name) as name
       from channels c join niches n on n.id = c.niche_id`)),
     settle(brands()),
   ]);

@@ -119,7 +119,7 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
       if (settings.queue_low) {
         // Automated brands make each video shortly before its slot, so an empty calendar is normal. They run out of topics.
         const brands = await sql`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, cardinality(n.publish_times) as daily,
-            array_agg(c.postiz_integration_id) as channels, bool_or(c.automated) and cardinality(n.publish_times) > 0 as automated,
+            array_agg(c.integration_id) as channels, bool_or(c.automated) and cardinality(n.publish_times) > 0 as automated,
             (select count(*)::int from tips t where t.niche_id = n.id and (t.status = 'approved' or (n.cloud_pilot_start is not null and t.status = 'draft'))
               and not exists (select 1 from videos v where v.tip_id = t.id and (v.pipeline_niche_id is not null
                 or v.status in ('drafted', 'scheduled', 'published') or v.submission_started_at is not null))) as topics

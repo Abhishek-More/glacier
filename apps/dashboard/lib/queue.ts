@@ -58,7 +58,7 @@ export async function tick(ms: number) {
 
 /** Brings a video's status, posts and history in line with the queue, in the transaction that changed its posts. */
 export const syncVideo = (tx: postgres.TransactionSql, videoId: string, stage: string) => tx`
-  update videos v set postiz_post_ids = p.ids, stage = ${stage}, updated_at = now(),
+  update videos v set post_ids = p.ids, stage = ${stage}, updated_at = now(),
     stages = v.stages || jsonb_build_array(jsonb_build_object('name', ${stage}::text, 'at', now())),
     -- A pipeline video keeps its slot and submission_started_at, so a cancelled one is never made or posted again.
     status = case when v.status not in ('rendered', 'drafted', 'scheduled') then v.status

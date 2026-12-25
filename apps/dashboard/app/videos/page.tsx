@@ -57,7 +57,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
   const filtered = !!(query.q || query.status || query.brand || query.days);
   if (!filtered && !count) return <Empty>No videos yet.</Empty>;
 
-  const ids = new Set(list.flatMap(v => v.status === 'published' ? v.postiz_post_ids : []));
+  const ids = new Set(list.flatMap(v => v.status === 'published' ? v.post_ids : []));
   const linked = published.filter(p => ids.has(p.id));
   for (const p of linked) ids.delete(p.id);
   const counters = await videoCounters(linked, [...ids]);
@@ -65,7 +65,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
   for (const video of list) {
     if (video.status !== 'published') continue;
     const sums: Totals = { views: null, likes: null, comments: null };
-    for (const id of new Set(video.postiz_post_ids)) {
+    for (const id of new Set(video.post_ids)) {
       const counter = counters.get(id);
       for (const [key] of STATS) {
         const n = counter?.[key];

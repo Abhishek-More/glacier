@@ -27,7 +27,7 @@ export function scheduleVideo(
   file: string,
   title: string,
   caption: string,
-  channels: { platform: string; postiz_integration_id: string }[],
+  channels: { platform: string; integration_id: string }[],
   date: Date,
   pilot?: boolean,
 ): Promise<'scheduled' | 'drafted'>;

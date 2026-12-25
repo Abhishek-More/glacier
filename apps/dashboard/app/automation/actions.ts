@@ -110,9 +110,9 @@ export async function saveAutomation(form: FormData) {
         if (!['youtube', 'instagram', 'facebook', 'tiktok'].includes(key) || (link.platform && link.platform !== key)) {
           return { error: 'This channel is registered as another platform.' };
         }
-        const { count } = await tx`insert into channels (niche_id, platform, postiz_integration_id, automated)
+        const { count } = await tx`insert into channels (niche_id, platform, integration_id, automated)
           values (${s.niche}, ${key}, ${channel.id}, ${automated})
-          on conflict (postiz_integration_id) do update set automated = excluded.automated
+          on conflict (integration_id) do update set automated = excluded.automated
           where channels.niche_id = excluded.niche_id and channels.platform = excluded.platform`;
         if (!count) return { error: 'The channel changed. Reload before saving.' };
       }

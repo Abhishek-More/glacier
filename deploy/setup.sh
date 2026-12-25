@@ -76,9 +76,6 @@ add PUBLISHED_SECRET 'Lets the publisher, and nobody else, tell the comments ser
 docker compose up -d --build --remove-orphans
 docker compose up -d --wait dashboard
 
-# What the move from Postiz could not bring along as it was.
-docker compose logs --no-log-prefix bootstrap | grep '^! ' || true
-
 value() { sed -n "s/^$1='\(.*\)'\$/\1/p" .env; }
 dashboard=$(value DASHBOARD_URL)
 cat <<EOF

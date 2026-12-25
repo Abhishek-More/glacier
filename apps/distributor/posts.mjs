@@ -66,7 +66,7 @@ export async function draftFile(sql, file, title, caption, accountIds) {
 // Locks the video row and checks every gate distribute relies on; returns the row.
 async function vetted(tx, id, date, check) {
   const [row] = await tx`
-    select v.status, v.pipeline_niche_id, v.qa_passed_at, v.submission_started_at, v.postiz_post_ids,
+    select v.status, v.pipeline_niche_id, v.qa_passed_at, v.submission_started_at, v.post_ids,
       v.preview_url, v.distribution_lease, coalesce(v.distribution_lease_until > now(), false) as leased,
       v.scheduled_at, v.scheduled_at is null or v.scheduled_at = ${date} as slot_matches,
       ${date}::timestamptz > now() + interval '5 minutes' as future,
@@ -81,14 +81,14 @@ async function vetted(tx, id, date, check) {
       (select coalesce(array_agg(distinct btrim(p.affiliate_url) order by btrim(p.affiliate_url)), '{}')
          from tip_products tp join products p on p.id = tp.product_id
          where tp.tip_id = v.tip_id and btrim(p.affiliate_url) <> '') as affiliate_urls,
-      (select coalesce(jsonb_agg(jsonb_build_object('platform', c.platform, 'id', c.postiz_integration_id)), '[]')
+      (select coalesce(jsonb_agg(jsonb_build_object('platform', c.platform, 'id', c.integration_id)), '[]')
          from channels c where c.niche_id = n.id and c.automated and c.platform = any(${PLATFORMS}::text[])) as routes
     from videos v join tips t on t.id = v.tip_id left join niches n on n.id = v.pipeline_niche_id
     where v.id = ${id}
     for update of v`;
   if (!row) throw new Error(`Video ${id} is not in the database`);
-  if (row.postiz_post_ids.length) {
-    throw new Error(`Video ${id} already has posts (${row.postiz_post_ids.join(', ')}). Not posting it again.`);
+  if (row.post_ids.length) {
+    throw new Error(`Video ${id} already has posts (${row.post_ids.join(', ')}). Not posting it again.`);
   }
   // Its posts were cancelled, or it was sent before the queue existed and never confirmed, so it may be live.
   if (row.submission_started_at) {
@@ -140,7 +140,7 @@ async function distribute(sql, id, file, { date, title, channels, check, plan })
       const status = queued ? 'scheduled' : 'drafted';
       const stage = queued ? 'Scheduled' : 'Drafted';
       await tx`
-        update videos set status = ${status}, postiz_post_ids = ${posts.map(post => post.postId)},
+        update videos set status = ${status}, post_ids = ${posts.map(post => post.postId)},
           scheduled_at = coalesce(scheduled_at, ${queued ? date : null}), submission_started_at = now(),
           stage = ${stage}, stages = stages || ${entry(tx, stage)},
           error = null, distribution_lease = null, distribution_lease_until = null, updated_at = now()
@@ -181,7 +181,7 @@ function brandContent(row, caption) {
 export async function scheduleVideo(sql, id, file, title, caption, channels, date, pilot = false) {
   if (!title?.trim() || title.length > 100 || !caption?.trim()) throw new Error('Title (max 100 chars) and caption are required');
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) throw new Error('Invalid schedule date');
-  const routed = channels.map(({ platform, postiz_integration_id: id }) => ({ id, platform }));
+  const routed = channels.map(({ platform, integration_id: id }) => ({ id, platform }));
   if (!routed.length || routed.some(c => !c.id?.trim() || !PLATFORMS.includes(c.platform)) ||
       new Set(routed.map(c => c.id)).size !== routed.length) {
     throw new Error('Channels must be unique accounts on supported platforms');

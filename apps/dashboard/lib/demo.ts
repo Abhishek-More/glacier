@@ -16,6 +16,6 @@ export const demoPosts = (start: Date, end: Date) => read(async tx => {
       case when state = 'PUBLISHED' then release_url end as "releaseURL", case when state = 'PUBLISHED' then id end as "releaseId",
       false as started, case when state = 'ERROR' then 'Instagram timed out while processing the video.' end as error,
       json_build_object('id', integration_id, 'providerIdentifier', platform, 'name', name, 'picture', '') as integration
-    from postiz_posts where publish_at >= ${start} and publish_at < ${end} order by publish_at, id`;
+    from calendar_posts where publish_at >= ${start} and publish_at < ${end} order by publish_at, id`;
   return rows.map(({ at, ...post }): Post => ({ ...post, publishDate: at.toISOString() }));
 });

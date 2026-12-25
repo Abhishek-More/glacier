@@ -8,7 +8,6 @@ COPY packages/storage/package.json packages/storage/
 RUN corepack enable && pnpm install --filter @glacier/distributor... --prod --frozen-lockfile
 COPY packages/accounts/*.ts packages/accounts/
 WORKDIR /glacier/apps/distributor
-COPY apps/distributor/import-accounts.mjs apps/distributor/import-posts.mjs ./
 COPY apps/distributor/comments ./comments
 USER node
 CMD ["node", "comments/server.mjs"]

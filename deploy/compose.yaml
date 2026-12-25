@@ -100,21 +100,17 @@ services:
       YOUTUBE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
 
-  # Migrations, then moving an older install off Postiz. Exits when done.
+  # Database migrations. Exits when done.
   bootstrap:
     <<: *service
     restart: 'no'
-    # Root only to hand the upload folder over from the user Postiz ran as.
+    # Root only to give the upload folder to the user Glacier runs as.
     user: root
     command: sh bootstrap.sh
     depends_on:
       postgres: { condition: service_healthy }
     environment:
       <<: *glacier
-      POSTIZ_DATABASE_URL: postgres://glacier:${POSTGRES_PASSWORD}@postgres:5432/postiz_moving
-      # Only in an older install's .env.
-      POSTIZ_MEDIA_URL: ${POSTIZ_PUBLIC_URL:-}/uploads
-      TOKEN_KEY: ${TOKEN_KEY}
     volumes: ['uploads:/uploads']
 
   postgres:

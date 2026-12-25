@@ -23,7 +23,7 @@ const LOCK = 0x676c6163; // 'glac': session advisory lock key shared by every pi
 const LEAD = 300; // seconds a slot must be ahead to start, resume or schedule a job (scheduleVideo enforces the same)
 const OUT = fileURLToPath(new URL('../generator/out/', import.meta.url));
 
-type Channel = { platform: string; postiz_integration_id: string };
+type Channel = { platform: string; integration_id: string };
 type Job = {
   status: string; script: unknown; narration: unknown; rendered_at: Date | null; duration_seconds: number | null; artifact_dir: string | null;
   // Studio jobs (dashboard-selected drafts) have no niche slot: scheduled_at, in_schedule and ahead are null.
@@ -139,7 +139,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
     if (!job) throw new Error(`Video ${id} is not an automated pipeline or studio job`);
     if (job.studio) return { job, channels: [] };
     const channels = await sql<Channel[]>`
-      select platform, postiz_integration_id from channels
+      select platform, integration_id from channels
       where niche_id = ${job.niche_id} and automated and platform in ('youtube', 'instagram', 'facebook')
       order by platform, created_at`;
     return { job, channels };
@@ -348,7 +348,7 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
       await heartbeat();
       // videos_pipeline_slot_check guarantees a slot on automated rows. The niche's approval mode, brand copy
       // and the publication pause are read under lock inside scheduleVideo.
-      if (cloud && await slotOccupied(sql, current.scheduled_at!, channels.map(c => c.postiz_integration_id))) {
+      if (cloud && await slotOccupied(sql, current.scheduled_at!, channels.map(c => c.integration_id))) {
         throw new Error(`Another post already occupies this ${current.niche_slug} slot`);
       }
       const status = await scheduleVideo(sql, id, video.file, script.title, script.caption, channels, current.scheduled_at!, cloud);
@@ -554,8 +554,8 @@ async function main(sql: postgres.Sql, lock: postgres.Sql, retryId: string | und
           continue;
         }
         if (cloud) {
-          const routes = await sql<Channel[]>`select platform, postiz_integration_id from channels where niche_id = ${slot.niche_id} and automated`;
-          if (await slotOccupied(sql, slot.at, routes.map(c => c.postiz_integration_id))) {
+          const routes = await sql<Channel[]>`select platform, integration_id from channels where niche_id = ${slot.niche_id} and automated`;
+          if (await slotOccupied(sql, slot.at, routes.map(c => c.integration_id))) {
             console.log(`${slot.slug} ${when}: another post already occupies this slot`);
             continue;
           }

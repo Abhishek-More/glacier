@@ -33,7 +33,7 @@ export async function disconnect(_: string, form: FormData) {
       if (waiting.some(p => p.state === 'publishing')) return 'A post is going out on this account right now. Try again in a few minutes.';
       const removed = await tx<{ video: string | null }[]>`delete from posts where account_id = ${id} and state <> 'published' returning video_id as video`;
       for (const video of new Set(removed.map(p => p.video))) if (video) await syncVideo(tx, video, 'Channel disconnected');
-      await tx`delete from channels where postiz_integration_id = ${id}`;
+      await tx`delete from channels where integration_id = ${id}`;
       await tx`update accounts set disconnected_at = now(), access_token = null, access_expires_at = null, refresh_token = null, reconnect = true, updated_at = now()
         where id = ${id}`;
       return '';
@@ -73,7 +73,7 @@ export async function forget(_: string, form: FormData) {
   if (refused) return refused;
   const id = String(form.get('id') ?? '');
   try {
-    const { count } = await write(tx => tx`delete from channels where postiz_integration_id = ${id}
+    const { count } = await write(tx => tx`delete from channels where integration_id = ${id}
       and not exists (select 1 from accounts where id = ${id} and disconnected_at is null)`);
     if (!count) return 'This channel is still connected.';
   } catch (error) {

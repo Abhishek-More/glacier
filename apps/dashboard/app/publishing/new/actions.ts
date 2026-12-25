@@ -145,7 +145,7 @@ export async function requestPreview(videoId: string): Promise<string> {
     const problem = await write(async tx => {
       // NOTIFY is delivered on commit only, and RETURNING skips ineligible rows.
       const { count } = await tx`update videos set preview_requested_at = now(), preview_error = null
-        where id = ${videoId} and pipeline_niche_id is null and status = 'rendered' and cardinality(postiz_post_ids) = 0
+        where id = ${videoId} and pipeline_niche_id is null and status = 'rendered' and cardinality(post_ids) = 0
           and submission_started_at is null and preview_url is null
         returning pg_notify('glacier_studio', '')`;
       if (count) return null;
