@@ -45,7 +45,8 @@ const Fix = ({ title, children }: { title: string; children: ReactNode }) => <de
 async function Guide() {
   const studio = await isStudio();
   const [app] = studio ? [] : await read(tx => tx<{ app_id: string; name: string }[]>`select app_id, name from meta_apps`);
-  const dashboard = app ? `${META}${app.app_id}/` : META;
+  // Straight to the right page once the app is known. Before that, Meta's list of apps.
+  const link = (path: string) => app ? `${META}${app.app_id}/${path}/` : META;
   return <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
     <div className="space-y-2 leading-relaxed">
       <p>Meta owns Facebook and Instagram. Before Glacier can post for you, Meta wants you to have your own “app”. It’s just a page of settings on Meta’s website. It’s free, there’s no coding, and you only do this once.</p>
@@ -69,18 +70,18 @@ async function Guide() {
           <li>Log in with the Facebook account that manages your Page.</li>
           <li>First time here? Meta asks you to sign up as a developer. Accept the terms, confirm your phone and email, and pick any job title.</li>
           <li>Give the app a name, such as “Sunny Bakery posts”. Meta doesn’t allow “Facebook”, “FB” or “Instagram” in it. Add your email and press <b>Next</b>.</li>
-          <li>Tick <b>Manage everything on your Page</b> and <b>Manage messaging &amp; content on Instagram</b>. Press <b>Next</b>.</li>
+          <li>On the left, choose <b>Content management</b>. Tick <b>Manage everything on your Page</b> and <b>Manage messaging &amp; content on Instagram</b>. Press <b>Next</b>.</li>
           <li>Choose <b>I don’t want to connect a business portfolio yet</b>. Press <b>Next</b>.</li>
-          <li>Press <b>Next</b> again, then <b>Go to dashboard</b>.</li>
+          <li>Press <b>Next</b> again, then <b>Create app</b>. Meta asks for your Facebook password.</li>
         </Todo>
       </Step>
 
       <Step n={3} title="Copy two codes into Glacier">
         <p>They let Glacier use your app. Treat the secret like a password: only paste it here, and never send it to anyone.</p>
         <Todo>
-          <li>In Meta’s left menu, press <b>App settings</b>, then <b>Basic</b>.</li>
+          <li>In Meta’s left menu, near the bottom, press <b>App settings</b>, then <b>Basic</b>.</li>
           <li>Copy the <b>App ID</b> at the top and paste it below.</li>
-          <li>Next to <b>App secret</b>, press <b>Show</b>. Meta may ask for your Facebook password. Copy the secret and paste it below.</li>
+          <li>Next to <b>App secret</b>, press <b>Show</b>. Meta asks for your Facebook password again. Copy the secret and paste it below.</li>
         </Todo>
         {studio ? <p className="text-muted-foreground">The people you invite get two boxes here to paste them into.</p>
           : !app ? <Keys />
@@ -92,51 +93,49 @@ async function Guide() {
       </Step>
 
       <Step n={4} title="Fill in the rest of that page">
-        <p>Stay on <b>App settings</b>, <b>Basic</b>. {app && <Away href={`${META}${app.app_id}/settings/basic/`}>Open it again</Away>}</p>
+        <p>Stay on <b>App settings</b>, <b>Basic</b>. {app && <Away href={link('settings/basic')}>Open it again</Away>}</p>
         <Todo>
-          <li>Paste these two addresses into the boxes with the same names. If <b>User data deletion</b> has a menu, choose <b>Data deletion instructions URL</b>.</li>
+          <li>Paste these two addresses into the boxes with the same names. For <b>User data deletion</b>, use the box under <b>Data deletion instructions URL</b>.</li>
         </Todo>
-        <Value label="Privacy Policy URL" text="https://glaciersocials.com/privacy" />
+        <Value label="Privacy policy URL" text="https://glaciersocials.com/privacy" />
         <Value label="User data deletion" text="https://glaciersocials.com/data-deletion" />
         <ol start={2} className="list-[lower-alpha] space-y-2 pl-5 marker:text-muted-foreground">
-          <li>For <b>App icon</b>, upload a square picture between 512 and 1024 pixels wide. Your logo is fine, but not a Facebook or Instagram logo.</li>
           <li>For <b>Category</b>, choose <b>Business and pages</b>.</li>
-          <li>Press <b>Save changes</b> at the bottom.</li>
+          <li>Leave everything else as it is, and press <b>Save changes</b> at the bottom.</li>
         </ol>
       </Step>
 
       <Step n={5} title="Turn on what Glacier needs">
-        <p>These let Glacier post, show comments and count views. <Away href={dashboard}>Open your app</Away></p>
+        <p>These let Glacier post, show comments and count views. <Away href={link('use_cases')}>Open Use cases</Away></p>
         <Todo>
           <li>In the left menu, press <b>Use cases</b>. Next to <b>Manage everything on your Page</b>, press <b>Customize</b>.</li>
-          <li>Find each name below in the list and press <b>Add</b> next to it. Skip any that are already added.</li>
+          <li>Find each name below in the list and press <b>Add</b> next to it. The button changes to <b>Actions</b> when it’s done. If Meta warns that it affects other use cases, press <b>Add</b> again.</li>
         </Todo>
         <Permissions names={PAGE_PERMISSIONS} />
         <ol start={3} className="list-[lower-alpha] space-y-2 pl-5 marker:text-muted-foreground">
-          <li>Go back to <b>Use cases</b>. Next to <b>Manage messaging &amp; content on Instagram</b>, press <b>Customize</b>.</li>
-          <li>Choose <b>API setup with Facebook Login</b>, not the one with Instagram Login. Press <b>Add all required permissions</b>.</li>
-          <li>Open <b>Permissions and features</b> and add any of these that are missing:</li>
+          <li>Press <b>Use cases</b> at the top. Next to <b>Manage messaging &amp; content on Instagram</b>, press <b>Customize</b>.</li>
+          <li>Add these four the same way. Some names look alike, so skip the ones that start with <b>instagram_business</b>.</li>
         </ol>
         <Permissions names={INSTAGRAM_PERMISSIONS} />
       </Step>
 
       <Step n={6} title="Tell Meta where Glacier is">
-        <p>This lets Meta send you back to Glacier after you sign in. <Away href={dashboard}>Open your app</Away></p>
+        <p>This lets Meta send you back to Glacier after you sign in. <Away href={link('business-login/settings')}>Open the settings</Away></p>
         <Todo>
           <li>In the left menu, press <b>Facebook Login for Business</b>, then <b>Settings</b>.</li>
-          <li>Paste this address into <b>Valid OAuth Redirect URIs</b> and press Enter:</li>
+          <li>Paste this address into <b>Valid OAuth Redirect URIs</b> and press Enter. It turns into a small gray label.</li>
         </Todo>
         <Value text={`${publicOrigin(await headers())}/channels/callback/meta`} />
-        <ol start={3} className="list-[lower-alpha] space-y-2 pl-5 marker:text-muted-foreground"><li>Press <b>Save changes</b>.</li></ol>
+        <ol start={3} className="list-[lower-alpha] space-y-2 pl-5 marker:text-muted-foreground"><li>Press <b>Save Changes</b> further down the page.</li></ol>
       </Step>
 
       <Step n={7} title="Publish your app">
-        <p>Until you do this, you’re the only one who can see what Glacier posts. <Away href={dashboard}>Open your app</Away></p>
+        <p>Until you do this, you’re the only one who can see what Glacier posts. <Away href={link('go_live')}>Open Publish</Away></p>
         <Todo>
           <li>In the left menu, press <b>Publish</b>.</li>
-          <li>Press <b>Publish</b> in the bottom right corner.</li>
+          <li>Press <b>Publish</b> in the bottom right corner and wait for <b>Your app was successfully published</b>.</li>
         </Todo>
-        <p className="text-muted-foreground">You can ignore <b className="text-foreground">App Review</b>, <b className="text-foreground">Business verification</b> and <b className="text-foreground">Become a Tech Provider</b>. Those are for apps that other people sign in to. Yours is only for you.</p>
+        <p className="text-muted-foreground">Meta says the public can use your app now, but nobody gets into your accounts or Glacier with it. You can ignore <b className="text-foreground">App Review</b>, <b className="text-foreground">Business verification</b> and <b className="text-foreground">Become a Tech Provider</b>. Those are for apps that other people sign in to. Yours is only for you.</p>
       </Step>
 
       <Step n={8} title="Connect your accounts">
@@ -157,7 +156,7 @@ async function Guide() {
         <Fix title="Meta says “Invalid Scopes”">Meta lists one or more names after that message. Add those names in step 5, then connect again.</Fix>
         <Fix title="Meta says the app isn’t available or isn’t active">You’re probably logged in to a different Facebook account. Log in with the one you used to create the app, then connect again.</Fix>
         <Fix title="Glacier says it needs every permission">A switch was turned off on Meta’s page. Connect again and leave them all on.</Fix>
-        <Fix title="I can’t press Publish on Meta">Something in step 4 is missing. Check the privacy address, the data deletion address, the icon and the category, then save again.</Fix>
+        <Fix title="I can’t press Publish on Meta">Something in step 4 is missing. Check the privacy address, the data deletion address and the category, then save again.</Fix>
         <Fix title="My posts go out, but nobody else can see them">Your app isn’t published yet. Do step 7.</Fix>
         <Fix title="My Instagram account doesn’t show up">It has to be a professional account that is linked to the Facebook Page you picked. Check step 1, then connect again.</Fix>
       </div>
