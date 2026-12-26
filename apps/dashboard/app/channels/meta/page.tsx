@@ -6,7 +6,7 @@ import { PlatformIcon } from '../../../components/platform-icon';
 import { Shell } from '../../../components/shell';
 import { buttonVariants } from '../../../components/ui/button';
 import { isStudio, read } from '../../../lib/data';
-import { publicOrigin } from '../../../lib/studio';
+import { can, publicOrigin } from '../../../lib/studio';
 import { Keys, RemoveApp } from './form';
 
 const META = 'https://developers.facebook.com/apps/';
@@ -50,7 +50,7 @@ const Fix = ({ title, children }: { title: string; children: ReactNode }) => <de
   <summary className="cursor-pointer font-medium">{title}</summary><div className="pt-2 leading-relaxed text-muted-foreground">{children}</div></details>;
 
 async function Guide() {
-  const studio = await isStudio();
+  const [studio, owner] = await Promise.all([isStudio(), can('owner')]);
   const [app] = studio ? [] : await read(tx => tx<{ app_id: string; name: string }[]>`select app_id, name from meta_apps`);
   // Straight to the right page once the app is known. Before that, Meta's list of apps.
   const link = (path: string) => app ? `${META}${app.app_id}/${path}/` : META;
@@ -93,11 +93,11 @@ async function Guide() {
           <li>Next to <b>App secret</b>, press <b>Show</b>. Meta asks for your Facebook password again. Copy the secret and paste it below.</li>
         </Todo>
         {studio ? <p className="text-muted-foreground">The people you invite get two boxes here to paste them into.</p>
-          : !app ? <Keys />
+          : !app ? owner ? <Keys /> : <p className="rounded-lg bg-muted px-4 py-3">Only the owner of this workspace can save them.</p>
           : <>
             <p role="status" className="flex items-start gap-2 font-medium"><Check size={18} className="mt-1 shrink-0 text-success" aria-hidden />Saved. Glacier is using your app “{app.name}”.</p>
-            <details><summary className="cursor-pointer text-muted-foreground">Change or remove this app</summary>
-              <div className="flex flex-col gap-6 pt-4"><Keys /><RemoveApp /></div></details>
+            {owner && <details><summary className="cursor-pointer text-muted-foreground">Change or remove this app</summary>
+              <div className="flex flex-col gap-6 pt-4"><Keys /><RemoveApp /></div></details>}
           </>}
       </Step>
 
@@ -153,7 +153,7 @@ async function Guide() {
       <Step n={8} title="Connect your accounts">
         {studio || app ? <>
           <p>Meta asks what your app may do. Pick your Page, and your Instagram account if you have one. <b>Leave every switch on</b>, then press <b>Save</b>.</p>
-          {!studio && <div className="flex flex-wrap gap-2.5">
+          {!studio && owner && <div className="flex flex-wrap gap-2.5">
             {(['facebook', 'instagram'] as const).map(id => <a key={id} href={`/channels/connect/${id}`} className={buttonVariants({ variant: 'outline', size: 'lg' })}>
               <PlatformIcon identifier={id} size={20} />Connect {id === 'facebook' ? 'Facebook' : 'Instagram'}</a>)}
           </div>}

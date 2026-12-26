@@ -1,16 +1,17 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { ALL, CUSTOMER, offers, runTool, save } from '../../lib/assistant';
+import { ALL, CUSTOMER, offers, ROLES, runTool, save } from '../../lib/assistant';
 import type { Offer } from '../../lib/assistant-changes';
 import { commentItem, directory, postItems, Refs, TOOLS, videoItem, type Found, type Items } from '../../lib/assistant-tools';
 import type { ChangeView } from '../../lib/chat';
 import { accessWorkspace } from '../../lib/mcp-access';
 import { inbox, isId, STATES } from '../../lib/comments';
 import { read, video } from '../../lib/data';
-import { today, ZONE } from '../../lib/format';
+import { today, zoneLabel } from '../../lib/format';
 import { posts } from '../../lib/posts';
 import { viaMcp } from '../../lib/session';
 import { publicOrigin } from '../../lib/studio';
+import { zone } from '../../lib/zone';
 import { decide } from '../chat-actions';
 
 // The chat's tools for Claude, ChatGPT and other AI apps, over MCP. Every request carries the access the app got at /auth/token and stands alone.
@@ -18,9 +19,11 @@ export const maxDuration = 300;
 
 const INSTRUCTIONS = `Glacier runs several short-form video brands for one operator. It schedules their videos to YouTube, Facebook and Instagram, and collects viewer comments, analytics and costs.
 
-Answer from the tools, and never guess a number, time, title or status. If a tool fails, say what you couldn't check. Missing analytics are unreported, not zero. Times are New York time, and each result says what time it is now. read_brands lists the brands.
+Answer from the tools, and never guess a number, time, title or status. If a tool fails, say what you couldn't check. Missing analytics are unreported, not zero. Times are in the workspace's time zone. Each result names it and says what time it is now. read_brands lists the brands.
 
 Changing things: change_posts, answer_comment, post_video, pause, change_brand and change_alerts only prepare a change. Each returns a label and a preview. Tell the operator what will change, then call confirm_change to do it. Only prepare what the operator asked for, and never say a change is done until confirm_change says so. To revise a change, prepare it again. Call post_video for one video at a time, so each gets its own free time.
+
+Roles: ${ROLES}
 
 Refs such as video:... name an item. Copy them exactly, and don't show them to the operator. Videos can't be attached here. The operator can upload one in the dashboard.
 
@@ -101,15 +104,16 @@ async function confirm(id: string, given: string): Promise<Result> {
   return { status: decision.state, results: decision.results };
 }
 
-const clock = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, dateStyle: 'full', timeStyle: 'short' });
-
 /** Runs a call and answers in JSON, with links that work outside the dashboard. */
 async function respond(run: () => Promise<Result>) {
+  // Before the call, so a problem here can't hide a change that went through.
+  const timeZone = await zone();
   const result = await run().catch((error): Result => {
     console.error(error);
     return { error: 'Glacier could not finish this. If it was a change, check whether it went through before trying again.' };
   });
-  const text = JSON.stringify({ now: clock.format(Date.now()), ...result })
+  const now = new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'full', timeStyle: 'short' }).format(Date.now());
+  const text = JSON.stringify({ now: `${now}, ${zoneLabel(timeZone)}`, ...result })
     .replace(/("(?:link|href)":"|\]\()\/(?!\/)/g, (_, before: string) => `${before}${viaMcp.getStore()!.origin}/`);
   return { content: [{ type: 'text' as const, text }], isError: !!result.error || result.status === 'failed' };
 }
@@ -123,8 +127,9 @@ const tools = Object.entries(ALL).map(([name, { about, input }]) => ({
 }));
 
 const handler = createMcpHandler(() => {
-  const { studio } = viaMcp.getStore()!;
-  const server = new McpServer({ name: 'glacier', title: 'Glacier', version: '1.0.0' }, { instructions: studio ? INSTRUCTIONS : `${INSTRUCTIONS}\n\n${CUSTOMER}` });
+  const { studio, role } = viaMcp.getStore()!;
+  const instructions = `${INSTRUCTIONS}\n\nThe role of the person using this: ${role}.`;
+  const server = new McpServer({ name: 'glacier', title: 'Glacier', version: '1.0.0' }, { instructions: studio ? instructions : `${instructions}\n\n${CUSTOMER}` });
   // Videos can't be attached here, so without a library there is nothing to post.
   for (const { name, ...config } of tools) if (offers(name, studio) && (studio || name !== 'post_video')) server.registerTool(name, config, args => respond(() => prepare(name, args)));
   server.registerTool('confirm_change', {

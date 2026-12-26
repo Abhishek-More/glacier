@@ -1,7 +1,8 @@
 import 'server-only';
 import { z } from 'zod';
 import { loadReport } from '../app/analytics/report';
-import { parseRange } from '../app/analytics/range';
+import { loadInsights } from '../app/analytics/insights';
+import { parseRange, span } from '../app/analytics/range';
 import type { Offer } from './assistant-changes';
 import { brandSettings } from './brands';
 import { channelLinks } from './channel-mapping';
@@ -10,13 +11,20 @@ import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
 import { accounts, commentControl, inbox, QUEUES, type Comment } from './comments';
 import { costs } from './costs';
 import { alertSettings, library, postVideos, video, type Video } from './data';
-import { platform, today, ZONE } from './format';
+import { platform, today } from './format';
 import { channels, excerpt, POST_STATE, posts, settle, type Post } from './posts';
+import type { Role } from './session';
+import { tags } from './tags';
+import { zone } from './zone';
 
 const MAX_ROWS = 40;
-const day = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });
-const moment = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const when = (date: Date | string) => moment.format(new Date(date));
+/** Writes days and moments on the workspace's clock. */
+async function dates() {
+  const timeZone = await zone();
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone });
+  const moment = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return { day: (date: Date | string) => day.format(new Date(date)), when: (date: Date | string) => moment.format(new Date(date)) };
+}
 const has = (text: string | null | undefined, part: string) => !!text?.toLowerCase().includes(part.toLowerCase());
 
 export type Items = { posts: PostItem; videos: VideoItem; comments: CommentItem };
@@ -98,33 +106,35 @@ const BRAND = text('Brand, niche or account name. Null for all.');
 
 /** `slots` are the free times already offered in this reply, so several videos don't land on the same one. */
 export type Context = { refs: Refs; uploads: Map<string, Upload>; slots: Set<string>; brands: Directory; offer: (offer: Offer) => void };
-export type Tool<T extends z.ZodObject> = { doing: string; did: string; about: string; input: T; run: (input: z.infer<T>, context: Context) => Promise<unknown> };
+/** `needs` is the least role that can confirm what the tool offers. runTool() refuses it to anyone else. */
+export type Tool<T extends z.ZodObject> = { doing: string; did: string; about: string; needs?: Exclude<Role, 'viewer'>; input: T; run: (input: z.infer<T>, context: Context) => Promise<unknown> };
 export const tool = <T extends z.ZodObject>(definition: Tool<T>) => definition;
 
 export const TOOLS = {
   list_posts: tool({
     doing: 'Reading the schedule', did: 'Read the schedule',
-    about: 'Scheduled, draft, published and failed social posts from 30 days ago to 30 days ahead. Dates are New York days, inclusive.',
+    about: 'Scheduled, draft, published and failed social posts from 30 days ago to 30 days ahead. Dates are days in the workspace’s time zone, inclusive.',
     input: z.object({
       from: text('First day, YYYY-MM-DD. Null for no limit.'), to: text('Last day, YYYY-MM-DD. Null for no limit.'),
       state: z.enum(['Scheduled', 'Draft', 'Publishing', 'Published', 'Failed']).nullable(), brand: BRAND, search: text('Words in the title. Null for any.'),
     }),
     async run({ from, to, state: wanted, brand, search }, { refs, brands }) {
-      const data = await posts(today());
+      const [data, { day, when }] = await Promise.all([posts(today()), dates()]);
       const match = brandOf(brands, brand);
       if (brand && !match) return { error: `No brand called ${brand}.` };
       const ids = match && new Set(match.accounts.map(a => a.id));
       const list = data.filter(p => {
-        const date = day.format(new Date(p.publishDate));
+        const date = day(p.publishDate);
         return (!from || date >= from) && (!to || date <= to) && (!ids || ids.has(p.integration.id)) && (!wanted || state(p) === wanted);
       }).sort((a, b) => Date.parse(a.publishDate) - Date.parse(b.publishDate));
       const items = (await postItems(refs, list)).filter(i => !search || has(i.title, search));
       // A long list keeps the rows nearest to now.
       const near = items.length <= MAX_ROWS ? items : [...items].sort((a, b) => Math.abs(Date.parse(a.at) - Date.now()) - Math.abs(Date.parse(b.at) - Date.now()))
         .slice(0, MAX_ROWS).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      const waiting = new Set(data.filter(p => p.needsApproval).map(p => p.id));
       return { total: items.length, posts: near.map(i => ({
         ref: i.ref, time: when(i.at), title: i.title, account: i.account, link: i.href,
-        channels: i.channels.map(c => ({ platform: platform(c.platform).name, state: c.state, ...(c.error && { error: c.error }) })),
+        channels: i.channels.map(c => ({ platform: platform(c.platform).name, state: c.state, ...(waiting.has(c.id) && { needs_approval: true }), ...(c.error && { error: c.error }) })),
       })) };
     },
   }),
@@ -140,6 +150,7 @@ export const TOOLS = {
       if (brand && !match) return { error: `No brand called ${brand}.` };
       const { list, counts } = await library({ q: search ?? undefined, status: status ?? undefined, brand: match?.id },
         Math.max(1, Math.min(limit, MAX_ROWS)));
+      const { when } = await dates();
       return { counts: Object.fromEntries(counts), videos: list.map(v => {
         const item = refs.add('videos', videoItem(v));
         return { ref: item.ref, title: item.title, topic: v.tip, brand: v.niche, status: v.status, created: when(v.created_at), link: item.href };
@@ -163,8 +174,8 @@ export const TOOLS = {
     async run({ queue, brand, search }, { refs, brands }) {
       const match = brandOf(brands, brand);
       if (brand && !match) return { error: `No brand called ${brand}.` };
-      const [{ rows, count, total }, control] = await Promise.all([
-        inbox({ states: QUEUES[queue], brand: match?.id, q: search ?? undefined, page: 1 }), commentControl(),
+      const [{ rows, count, total }, control, { when }] = await Promise.all([
+        inbox({ states: QUEUES[queue], brand: match?.id, q: search ?? undefined, page: 1 }), commentControl(), dates(),
       ]);
       return { total, waiting: count(QUEUES.review), sending_paused: control.paused, comments: rows.map(c => {
         const item = refs.add('comments', commentItem(c));
@@ -175,21 +186,43 @@ export const TOOLS = {
   }),
   read_analytics: tool({
     doing: 'Checking the numbers', did: 'Checked the numbers',
-    about: 'Views, likes, comments, followers gained and engagement by brand and account, compared with the period before, plus the top posts. Days are UTC. Null means the platform has not reported it, not zero.',
-    input: z.object({ from: text('First day, YYYY-MM-DD, up to a year back.'), to: text('Last day, YYYY-MM-DD. Null from and to give the last 30 days.') }),
-    async run({ from, to }) {
-      const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today()), today());
+    about: 'Views, likes, comments, followers and engagement by brand and account, compared with the period before, plus the top posts with their all-time numbers, how tags compare, the best hours to post and what stands out. Days are UTC. Null means the platform has not reported it, not zero.',
+    input: z.object({
+      from: text('First day, YYYY-MM-DD, up to two years back.'), to: text('Last day, YYYY-MM-DD. Null from and to give the last 30 days.'),
+      brand: BRAND, platform: z.enum(['youtube', 'instagram', 'facebook']).nullable().describe('Null for all.'),
+      tag: text('A post tag. Narrows posts only, not account totals. Null for all.'),
+    }),
+    async run({ from, to, brand, platform: network, tag }, { brands }) {
+      const match = brandOf(brands, brand);
+      if (brand && !match) return { error: `No brand called ${brand}.` };
+      const known = tag ? await tags() : [];
+      const label = known.find(t => t.name.toLowerCase() === tag?.trim().toLowerCase());
+      if (tag && !label) return { error: `No tag called ${tag}.${known.length ? ` There are: ${known.map(t => t.name).join(', ')}.` : ''}` };
+      const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today()), today(),
+        { brand: match?.id ?? null, channel: null, platforms: network ? [network] : [], tag: label?.id ?? null });
       if (!report) return { error: "The numbers can't be loaded right now." };
+      // The report ignores a filter that names no connected account, which would pass off everything as the answer.
+      if ((match && report.filter.brand !== match.id) || (network && !report.filter.platforms.length) || !report.accounts.length) return { error: 'No connected accounts match that.' };
+      const [insights, { when }] = await Promise.all([settle(loadInsights(report, today(), false)), dates()]);
       const round = (n: number | null) => n == null ? null : Math.round(n * 10) / 10;
       const row = (r: typeof report.total) => ({ views: r.views, views_change_percent: round(r.change), likes: r.likes, comments: r.comments,
-        followers_gained: r.followers, engagement_percent: round(r.engagement), posts: r.posts });
-      return { period: report.period, gaps: report.gaps, total: row(report.total), previous: report.previous,
+        followers_gained: r.followers, followers_lost: r.lost, followers_total: r.total, engagement_percent: round(r.engagement), posts: r.posts });
+      const { previous, youtube } = report;
+      return { period: report.period, compared_with: report.range.compare && span(report.range.compare), gaps: report.gaps, total: row(report.total),
+        previous: { views: previous.views, likes: previous.likes, comments: previous.comments, followers_gained: previous.followers, engagement_percent: round(previous.engagement), posts: previous.posts },
+        youtube_only: youtube && { shares: youtube.now.shares, watch_minutes: youtube.now.minutes, average_view_seconds: round(youtube.now.seconds) },
         brands: report.brands.map(b => ({ brand: b.name, ...row(b) })),
         accounts: report.accounts.map(a => ({ account: a.name, platform: platform(a.identifier).name, brand: a.brand, trend: a.momentum, ...row(a) })),
-        top_posts: [...report.videos].sort((a, b) => (b.views ?? -1) - (a.views ?? -1)).slice(0, 10).map(v => ({
-          title: v.title, account: report.accounts.find(a => a.id === v.channelId)?.name, platform: platform(report.accounts.find(a => a.id === v.channelId)?.identifier ?? '').name,
-          published: when(v.date), views: v.views, likes: v.likes, comments: v.comments, link: v.href,
-        })) };
+        top_posts: report.posts.toSorted((a, b) => (b.views ?? -1) - (a.views ?? -1)).slice(0, 10).map(p => {
+          const account = report.accounts.find(a => a.id === p.channelId);
+          return { title: p.title, account: account?.name, platform: platform(account?.identifier ?? '').name, published: when(new Date(p.at)), link: p.library ?? p.url, posted_with_glacier: !p.outside,
+            tags: p.tags.map(id => report.options.tags.find(t => t.id === id)?.name), views: p.views, likes: p.likes, comments: p.comments, engagement_percent: round(p.engagement),
+            shares: p.shares, saves: p.saves, reach: p.reach, follows: p.follows, watch_seconds: p.watch, average_watch_seconds: round(p.average), average_percent_viewed: round(p.percent), skip_rate_percent: round(p.skip) };
+        }),
+        tags: report.tags.map(t => ({ tag: t.name, posts: t.posts, median_views: t.typical, engagement_percent: round(t.engagement), median_percent_viewed: round(t.percent) })),
+        best_times: insights && { clock: insights.times.zone, posts_needed: insights.times.needs, brands: insights.times.brands.map(b => ({ brand: b.name, posts: b.posts,
+          hours: b.times.map(t => ({ hour: t.time, more_views_percent: Math.round(100 * (t.lift - 1)), posts: t.posts })) })) },
+        takeaways: insights?.takeaways.map(t => `${t.title}. ${t.detail}`) };
     },
   }),
   read_costs: tool({
@@ -206,7 +239,7 @@ export const TOOLS = {
     doing: 'Checking connections', did: 'Checked connections', about: 'Whether the social accounts and comment checks are working.',
     input: z.object({}),
     async run() {
-      const [connected, replies] = await Promise.all([settle(channels()), settle(accounts())]);
+      const [connected, replies, { when }] = await Promise.all([settle(channels()), settle(accounts()), dates()]);
       return {
         accounts: connected?.map(c => ({ account: c.name, platform: platform(c.identifier).name, status: c.disabled ? 'turned off' : c.reconnect ? 'needs reconnecting' : 'connected' })) ?? 'unknown',
         comment_checks: replies?.filter(a => a.mode !== 'off').map(a => ({ brand: a.brand, platform: platform(a.platform).name, last_checked: a.last_poll_at && when(a.last_poll_at), error: a.error })) ?? 'unknown',
@@ -214,7 +247,7 @@ export const TOOLS = {
     },
   }),
   read_brands: tool({
-    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual New York posting times and whether its comment replies are on, plus whether comments are paused everywhere, which stops both loading and sending them, and which email alerts are on.",
+    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual posting times in the workspace’s time zone and whether its comment replies are on, plus whether comments are paused everywhere, which stops both loading and sending them, and which email alerts are on.",
     input: z.object({}),
     async run(_, { brands }) {
       const [setup, control, alerts] = await Promise.all([brandSettings(), commentControl(), alertSettings()]);

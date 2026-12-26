@@ -2,12 +2,11 @@ import { Film } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PlatformIcon } from '../components/platform-icon';
+import { useWorkspaceZone } from '../components/zone';
 import type { Block } from '../lib/chat';
-import { platform, ZONE } from '../lib/format';
+import { platform } from '../lib/format';
 import { cn } from '../lib/utils';
 
-const clock = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' });
-const date = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' });
 const TONES: Record<string, string> = {
   failed: 'text-destructive', unknown: 'text-warning', quarantined: 'text-destructive', review: 'text-warning', generating: 'text-primary', draft: 'text-muted-foreground', drafted: 'text-muted-foreground',
 };
@@ -33,6 +32,7 @@ function Row({ href, lead, preview, title, detail, children }: {
 
 /** Posts, videos or comments the assistant chose to show. They arrive whole, never row by row. */
 export function Items({ block }: { block: Block }) {
+  const timeZone = useWorkspaceZone();
   if (block.type === 'comments') {
     return <ul className="rise space-y-3">{block.items.map(c => <li key={c.ref}>
       <Link href={c.href} className="group block rounded-2xl border bg-card px-5 py-4 hover:border-primary/40">
@@ -51,12 +51,14 @@ export function Items({ block }: { block: Block }) {
       </Link>
     </li>)}</ul>;
   }
+  const date = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' });
   if (block.type === 'videos') {
     return <ul className="rise divide-y border-y">{block.items.map(v => <Row key={v.ref} href={v.href} preview={v.preview} title={v.title}
       detail={`${v.brand} · ${date.format(new Date(v.at))}`}>
       <span className={cn('text-sm font-medium', tone(v.status))}>{label(v.status)}</span>
     </Row>)}</ul>;
   }
+  const clock = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
   const days = new Set(block.items.map(p => date.format(new Date(p.at))));
   return <ul className="rise divide-y border-y">{block.items.map(p => {
     const at = new Date(p.at);

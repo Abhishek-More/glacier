@@ -3,8 +3,6 @@ import { within } from '@glacier/accounts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const ZONE = 'America/New_York';
-const when = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const NAMES = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
 const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const escape = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -40,14 +38,15 @@ async function send(to, message, id) {
 export async function alerts(db, options = {}) {
   for (const { workspace_id } of await db`select workspace_id from alert_settings`) {
     // Each query runs limited to the workspace, so nobody is emailed about someone else's posts.
-    const sql = (...query) => within(db, workspace_id, tx => tx(...query));
+    const sql = (...query) => within(db, workspace_id, null, tx => tx(...query));
     await check(sql, workspace_id, options).catch(error => console.error('Alert check failed for a workspace', error.message));
   }
 }
 
 /** Every rule for one workspace. Each problem is emailed once; `ongoing` ones can be emailed again after they clear. */
 async function check(sql, workspace, { now = new Date(), deliver = send }) {
-  const [settings] = await sql`select * from alert_settings`;
+  const [settings] = await sql`select s.*, w.time_zone from alert_settings s join workspaces w on w.id = s.workspace_id`;
+  const when = new Intl.DateTimeFormat('en-US', { timeZone: settings.time_zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const since = new Date(Math.max(+settings.created_at, +now - DAY));
   const link = path => new URL(path, settings.url).href;
 
@@ -134,7 +133,7 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
     },
     async comments() {
       if (!settings.comments_waiting) return;
-      const local = new Intl.DateTimeFormat('sv-SE', { timeZone: ZONE, dateStyle: 'short', timeStyle: 'short' }).format(now);
+      const local = new Intl.DateTimeFormat('sv-SE', { timeZone: settings.time_zone, dateStyle: 'short', timeStyle: 'short' }).format(now);
       if (Number(local.slice(11, 13)) < 8) return;
       const waiting = await sql`select coalesce(nullif(n.brand_name, ''), n.name) as brand, count(*)::int as count
         from comments c join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id where c.state = 'review' and c.external_id is not null group by n.id order by 2 desc`;

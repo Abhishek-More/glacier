@@ -7,16 +7,19 @@ import { ChatGPTMark, ClaudeMark } from '../../../components/app-marks';
 import { Logo } from '../../../components/nav';
 import { Button, buttonVariants } from '../../../components/ui/button';
 import { backToApp, findClient, readSignIn } from '../../../lib/mcp-access';
-import { owner } from '../../../lib/data';
-import { signedIn, studioNeedsLogin } from '../../../lib/session';
+import { read } from '../../../lib/data';
+import { session, studioNeedsLogin, type Role } from '../../../lib/session';
 import { publicOrigin } from '../../../lib/studio';
 import { cn } from '../../../lib/utils';
 import { allow } from '../../connect-actions';
 
-const ACCESS = [
-  { icon: Search, title: 'Look things up', detail: 'Posts, videos, comments, analytics and costs' },
-  { icon: PencilLine, title: 'Make changes', detail: 'Publish, move and cancel posts, answer comments and change settings' },
-];
+const LOOK = { icon: Search, title: 'Look things up', detail: 'Posts, videos, comments, analytics and costs' };
+const CHANGE = { icon: PencilLine, title: 'Make changes', detail: 'Publish, move and cancel posts, answer comments and change settings' };
+/** An app can do what the person who allows it can. */
+const ACCESS: Record<Role, (typeof LOOK)[]> = {
+  viewer: [LOOK], contributor: [LOOK, { ...CHANGE, title: 'Write drafts', detail: 'An editor or the owner approves them before they go out' }],
+  editor: [LOOK, CHANGE], owner: [LOOK, CHANGE],
+};
 
 /** Where an AI app sends someone to say yes. */
 export default function Page({ searchParams }: PageProps<'/auth/authorize'>) {
@@ -47,24 +50,26 @@ async function Allow({ searchParams }: Pick<PageProps<'/auth/authorize'>, 'searc
   if (!request) return broken;
   if (!studioNeedsLogin()) return <Refused title="Google sign-in isn’t set up">Glacier needs it to know that it’s you. Set it up, then connect again.</Refused>;
   const fields = Object.entries(request) as [string, string][];
-  const workspace = await signedIn();
-  if (!workspace) redirect(`/auth/login?${new URLSearchParams({ next: `/auth/authorize?${new URLSearchParams(fields)}` })}`);
+  const who = await session();
+  if (!who?.member) redirect(`/auth/login?${new URLSearchParams({ next: `/auth/authorize?${new URLSearchParams(fields)}` })}`);
   const client = await findClient(request);
   if (!client) return broken;
   const { name, app } = client;
+  const { member, role } = who;
+  const [me] = await read(tx => tx<{ email: string }[]>`select email from members where id = ${member}`);
   const back = destination(request.redirect_uri);
   return <>
     <form action={allow} className={cn(CARD, 'space-y-5 sm:space-y-6')}>
-      <input type="hidden" name="workspace" value={workspace} />
+      <input type="hidden" name="member" value={member} />
       {fields.map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
       <div className="space-y-3.5">
         {app === 'chatgpt' ? <ChatGPTMark size={32} /> : app ? <ClaudeMark size={32} /> : <Sparkles size={32} className="text-primary" aria-hidden />}
         <div className="space-y-1">
           <h1 className="text-[22px] leading-7 font-semibold tracking-tight">Let {app ? name : 'this app'} use Glacier?</h1>
-          <p className="wrap-anywhere text-muted-foreground">You’re signed in as {await owner()}.</p>
+          <p className="wrap-anywhere text-muted-foreground">You’re signed in as {me.email}.</p>
         </div>
       </div>
-      <ul className="space-y-4">{ACCESS.map(({ icon: Icon, title, detail }) => <li key={title} className="flex items-start gap-3.5">
+      <ul className="space-y-4">{ACCESS[role].map(({ icon: Icon, title, detail }) => <li key={title} className="flex items-start gap-3.5">
         <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-tint text-primary"><Icon size={18} /></span>
         <div><p className="font-[570]">{title}</p><p className="text-muted-foreground">{detail}</p></div>
       </li>)}</ul>

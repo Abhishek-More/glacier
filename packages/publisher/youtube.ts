@@ -1,6 +1,7 @@
 import { call, mediaSize, Refused, sendMedia, SignedOut, type Job, type Release } from './platform.ts';
 
 const INSERT = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
+const THUMBNAIL = 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId=';
 const LIMITS = ['quotaExceeded', 'uploadLimitExceeded', 'dailyLimitExceeded'];
 const DAY = 86_400_000;
 // An upload address answers 308 for "not finished". It is no redirect, but fetch would treat it as one.
@@ -14,6 +15,19 @@ async function refuse(response: Response): Promise<never> {
   if (LIMITS.includes(reason)) throw new Refused('YouTube’s daily upload limit is reached. Try again tomorrow.');
   if (response.status >= 500 || response.status === 408 || response.status === 429 || reason === 'rateLimitExceeded') throw new Error(`YouTube failed (${response.status})`);
   throw new Refused(`YouTube refused the video: ${(body?.error?.message ?? reason) || response.status}`);
+}
+
+/** Sets the cover of an uploaded video. */
+export async function youtubeCover(job: Job, id: string, image: Blob) {
+  const response = await call(THUMBNAIL + encodeURIComponent(id), {
+    method: 'POST', headers: { Authorization: `Bearer ${job.token}`, 'Content-Type': 'image/jpeg' }, body: image,
+  }, job.signal);
+  if (response.ok) return response.body?.cancel();
+  const body = await response.json().catch(() => null) as { error?: { message?: string; errors?: { reason?: string }[] } } | null;
+  if (response.status === 403 && body?.error?.errors?.[0]?.reason === 'forbidden') {
+    throw new Error('YouTube only takes covers from accounts with a verified phone number. Verify yours at youtube.com/verify');
+  }
+  throw new Error(`YouTube refused it: ${body?.error?.message ?? response.status}`);
 }
 
 async function released(response: Response): Promise<Release> {

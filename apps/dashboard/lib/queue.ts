@@ -7,12 +7,12 @@ import { systemDb } from './db';
 
 const DUE = 'posts-due';
 
-/** Frees customers' storage: uploads no post uses after a week, and the rest 30 days after their posts went out, when the calendar stops showing them. */
+/** Frees customers' storage: videos and covers no post uses after a week, and the rest 30 days after their posts went out, when the calendar stops showing them. */
 async function sweepUploads(sql: postgres.Sql) {
   const old = await sql<{ path: string }[]>`delete from manual_uploads where id in (
     select u.id from manual_uploads u join workspaces w on w.id = u.workspace_id and not w.studio
-    where u.created_at < now() - interval '7 days' and not exists (select 1 from posts p where p.media_url = u.path
-      and (p.state <> 'published' or p.publish_at > now() - interval '30 days')) limit 20) returning path`;
+    where u.created_at < now() - interval '7 days' and not exists (select 1 from posts p cross join lateral (values (p.media_url), (p.cover_url)) used(path)
+      where used.path = u.path and (p.state <> 'published' or p.publish_at > now() - interval '30 days')) limit 20) returning path`;
   // ponytail: a file that can't be deleted now is left behind for good. List the bucket against the table if that ever adds up.
   await Promise.all(old.map(({ path }) => remove(path).catch(error => console.error('Could not delete an old upload:', error.message))));
 }

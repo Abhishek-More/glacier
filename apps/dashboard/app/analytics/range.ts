@@ -1,19 +1,34 @@
 const DAY = 86_400_000;
-/** The furthest back a custom range can start. */
-export const MAX_DAYS = 365;
+/** The furthest back a range can start. */
+export const MAX_DAYS = 730;
 
 /** Inclusive UTC days, YYYY-MM-DD. */
-export type Range = { key: string; label: string; from: string; to: string; compare: boolean };
+export type Span = { from: string; to: string };
+export const COMPARISONS = { previous: 'Previous period', month: 'Same days last month', year: 'Same days last year', custom: 'Another start date' };
+/** What a range is measured against: always the same number of days, so the totals are comparable. */
+export type Compare = Span & { key: keyof typeof COMPARISONS };
+export type Range = Span & { key: string; label: string; compare: Compare | null };
 
 export const shift = (day: string, days: number) => new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10);
-export const length = ({ from, to }: Pick<Range, 'from' | 'to'>) => (Date.parse(to) - Date.parse(from)) / DAY + 1;
+export const length = ({ from, to }: Span) => (Date.parse(to) - Date.parse(from)) / DAY + 1;
+
+/** The same day some months earlier, or that month's last day when it is shorter. */
+function monthsBefore(day: string, months: number) {
+  const [year, month, date] = day.split('-').map(Number);
+  const last = new Date(Date.UTC(year, month - months, 0));
+  last.setUTCDate(Math.min(date, last.getUTCDate()));
+  return last.toISOString().slice(0, 10);
+}
 
 const short = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-/** "Nov 24 – Dec 23", "Nov 1 – 30" or "Nov 1". By hand: formatRange spaces the dash differently in Node and Safari. */
-export function span({ from, to }: Pick<Range, 'from' | 'to'>) {
-  const start = short.format(Date.parse(from));
-  if (from === to) return start;
-  return `${start} – ${from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : short.format(Date.parse(to))}`;
+/** "Nov 24 – Dec 23", "Nov 1 – 30" or "Nov 1", with the year unless it's this one. By hand: formatRange spaces the dash differently in Node and Safari. */
+export function span({ from, to }: Span) {
+  const [start, end] = [short.format(Date.parse(from)), short.format(Date.parse(to))];
+  const [first, last] = [from.slice(0, 4), to.slice(0, 4)];
+  if (first !== last) return `${start}, ${first} – ${end}, ${last}`;
+  const year = last === String(new Date().getUTCFullYear()) ? '' : `, ${last}`;
+  if (from === to) return start + year;
+  return `${start} – ${from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : end}${year}`;
 }
 
 export function presets(today: string) {
@@ -25,19 +40,52 @@ export function presets(today: string) {
     { key: 'month', label: 'This month', from: month, to: today },
     { key: 'last-month', label: 'Last month', from: `${lastMonth.slice(0, 8)}01`, to: lastMonth },
     { key: '90', label: 'Last 90 days', from: shift(today, -89), to: today },
+    { key: '365', label: 'Last 12 months', from: shift(today, -364), to: today },
+    { key: '730', label: 'Last 2 years', from: shift(today, 1 - MAX_DAYS), to: today },
   ];
 }
 
 const valid = (day: unknown): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
   && Number.isFinite(Date.parse(day)) && shift(day, 0) === day;
 
-/** Reads ?range= or ?from=&to=. Anything invalid falls back to the last 30 days. */
-export function parseRange(query: Record<string, string | string[] | undefined>, today: string): Range {
-  const compare = query.compare !== '0';
+/** `value` is ?compare=: a key of COMPARISONS, an earlier first day, or 0 for none. Anything else is the previous period. */
+function comparison(range: Span, value: unknown): Compare | null {
+  if (value === '0') return null;
+  const days = length(range);
+  const against = (key: Compare['key'], from: string) => ({ key, from, to: shift(from, days - 1) });
+  if (value === 'month') return against('month', monthsBefore(range.from, 1));
+  if (value === 'year') return against('year', monthsBefore(range.from, 12));
+  if (valid(value) && value < range.from) return against('custom', value);
+  return against('previous', shift(range.from, -days));
+}
+
+type Query = Record<string, string | string[] | undefined>;
+
+/** Reads ?range= or ?from=&to=, and ?compare=. Anything invalid falls back to the last 30 days. */
+export function parseRange(query: Query, today: string): Range {
   const { from, to } = query;
-  if (valid(from) && valid(to) && from <= to && to <= today && from > shift(today, -MAX_DAYS)) {
-    return { key: 'custom', label: 'Custom range', from, to, compare };
-  }
   const options = presets(today);
-  return { ...(options.find(p => p.key === query.range) ?? options[1]), compare };
+  const range = valid(from) && valid(to) && from <= to && to <= today && from > shift(today, -MAX_DAYS)
+    ? { key: 'custom', label: 'Custom range', from, to } : options.find(p => p.key === query.range) ?? options[1];
+  return { ...range, compare: comparison(range, query.compare) };
+}
+
+/** Ids as the URL has them. The report drops ones it doesn't know. */
+export type Filter = { brand: string | null; channel: string | null; platforms: string[]; tag: string | null };
+export const EVERYTHING: Filter = { brand: null, channel: null, platforms: [], tag: null };
+
+/** Reads ?brand=, ?channel=, ?tag= and any number of ?platform=. */
+export function parseFilter(query: Query): Filter {
+  const one = (value: Query[string]) => typeof value === 'string' && value ? value : null;
+  return { brand: one(query.brand), channel: one(query.channel), tag: one(query.tag), platforms: [query.platform ?? []].flat() };
+}
+
+/** The page's address with these parameters changed and the rest kept. Null removes one. */
+export function address(current: string | URLSearchParams, change: Record<string, string | string[] | null>) {
+  const next = new URLSearchParams(current);
+  for (const [key, value] of Object.entries(change)) {
+    next.delete(key);
+    for (const one of [value ?? []].flat()) next.append(key, one);
+  }
+  return `/analytics?${next}`;
 }

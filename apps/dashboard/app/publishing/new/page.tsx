@@ -4,18 +4,22 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { z } from 'zod';
 import { Access } from '../../../components/access';
-import { Panel, Unavailable } from '../../../components/bits';
+import { Empty, Panel, Unavailable } from '../../../components/bits';
 import { Shell } from '../../../components/shell';
 import { Logo } from '../../../components/nav';
+import { brandBestTimes } from '../../../lib/best-times';
 import { lastMadeWithAi, localTimes } from '../../../lib/brands';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read, videoDisplayStatus } from '../../../lib/data';
 import { platform, today } from '../../../lib/format';
 import { channels, posts, settle, timer } from '../../../lib/posts';
-import { isDemo, studioNeedsLogin } from '../../../lib/session';
+import { session, studioNeedsLogin } from '../../../lib/session';
 import { openSlots } from '../../../lib/slots';
-import { studioAccess } from '../../../lib/studio';
+import { can, studioAccess } from '../../../lib/studio';
+import { tags } from '../../../lib/tags';
+import { zone } from '../../../lib/zone';
 import { Composer } from './composer';
+import { copyOf, postToCopy } from './copy';
 import { publishableRenders, type Brand, type Destination, type Product, type Render } from './types';
 
 export default function Page({ searchParams }: PageProps<'/publishing/new'>) {
@@ -38,11 +42,11 @@ function UnavailableComposer({ children }: { children?: React.ReactNode }) {
   </Shell>;
 }
 
-const composerData = (wanted: string | null) => read(async tx => {
+const composerData = (wanted: string | null, zone: string) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
     tx<(Brand & { times: string[]; channels: { id: string; platform: string }[] })[]>`
       select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
-        ${lastMadeWithAi(tx)} as "madeWithAi", ${localTimes(tx)} as times, ${savedChannels(tx)} as channels from niches n order by 2`,
+        ${lastMadeWithAi(tx)} as "madeWithAi", ${localTimes(tx, zone)} as times, ${savedChannels(tx)} as channels from niches n order by 2`,
     tx<Product[]>`select p.id, p.niche_id as "brandId", p.name, p.category, coalesce(nullif(btrim(p.affiliate_url), ''), p.url) as link,
         nullif(btrim(p.affiliate_url), '') is not null as affiliate,
         coalesce(array_agg(tp.tip_id) filter (where tp.tip_id is not null), '{}') as "tipIds"
@@ -61,12 +65,20 @@ const composerData = (wanted: string | null) => read(async tx => {
 async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'>['searchParams'] }) {
   await io();
   if (await studioAccess() !== 'open') return <UnavailableComposer />;
-  const { video, day } = await searchParams;
+  if (!await can('contributor')) return <UnavailableComposer>
+    <Panel title="New post"><Empty>Your role can see posts but not write them. Ask the owner of this workspace.</Empty></Panel>
+  </UnavailableComposer>;
+  const { video, day, from } = await searchParams;
   const initialDate = z.iso.date().safeParse(day).data ?? '';
-  const wanted = typeof video === 'string' && UUID.test(video) ? video : null;
-  const [feed, live, clock] = await Promise.all([settle(posts(today())), settle(channels()), settle(timer())]);
+  const preselect = typeof video === 'string' && UUID.test(video) ? video : null;
+  const [feed, live, clock, local, who, canPublish, allTags, original] = await Promise.all([
+    settle(posts(today())), settle(channels()), settle(timer()), zone(), session(), can('editor'), tags(),
+    !preselect && typeof from === 'string' && /^[\w-]{1,64}$/.test(from) ? postToCopy(from) : null,
+  ]);
   if (!live) return <UnavailableComposer><Panel title="Channels"><Unavailable /></Panel></UnavailableComposer>;
-  const data = await composerData(wanted);
+  const data = await composerData(preselect ?? original?.video ?? null, local);
+  // Only a suggestion, so Compose works without it.
+  const best = data.brands.every(b => b.times.length) ? null : await settle(brandBestTimes());
 
   const links = channelLinks(live, data.brands);
   const destinations: Destination[] = live.filter(c => SUPPORTED[platform(c.identifier).key]).map(c => ({
@@ -82,10 +94,15 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   </UnavailableComposer>;
 
   const now = Date.now();
+  const bestTimes = (brand: typeof data.brands[number]) => brand.times.length ? [] : best?.get(brand.id)?.map(b => b.time).sort() ?? [];
   // Without the calendar there is no telling which times are free.
   const slots = !feed ? {} : Object.fromEntries(data.brands.map(b => [b.id, openSlots({
-    times: b.times, now,
+    times: b.times.length ? b.times : bestTimes(b), now, zone: local,
     taken: feed.filter(p => links.get(p.integration.id)?.brandId === b.id).map(p => Date.parse(p.publishDate)),
   })]));
-  return <Composer {...data} slots={slots} destinations={destinations} preselect={wanted} initialDate={initialDate} logo={<Logo />} timerStopped={!!clock?.stopped} lockable={studioNeedsLogin() && !await isDemo()} />;
+  return <Composer {...data} slots={slots} best={data.brands.filter(b => bestTimes(b).length).map(b => b.id)} destinations={destinations} tags={allTags} zone={local}
+    preselect={preselect} copy={original && copyOf(original, data.renders, destinations, links.get(original.account)?.brandId)} initialDate={initialDate}
+    // Per person, because they may share a browser. Visitors to the demo can't save anything, so there is nothing to finish.
+    saveKey={who && `glacier-unfinished:${who.workspace}:${who.member ?? ''}`}
+    canPublish={canPublish} canRewrite={!!process.env.OPENAI_API_KEY} logo={<Logo />} timerStopped={!!clock?.stopped} lockable={studioNeedsLogin() && !!who} />;
 }

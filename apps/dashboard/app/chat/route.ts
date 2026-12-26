@@ -1,13 +1,16 @@
 import { after } from 'next/server';
+import postgres from 'postgres';
 import { z } from 'zod';
 import { answer, nameChat } from '../../lib/assistant';
 import { DECISION_COLUMNS } from '../../lib/assistant-changes';
 import { MAX_MESSAGE, MAX_VIDEOS, type Decision, type Event, type Message } from '../../lib/chat';
 import { read, write, writer } from '../../lib/data';
 import { isDemo } from '../../lib/session';
-import { requireWrite } from '../../lib/studio';
+import { can, requireWrite } from '../../lib/studio';
 
 // GET lists chats, or reads ?id. POST sends a message and streams the reply as JSON lines. PATCH stops a reply.
+// Chats are private to the member who started them, and row security keeps them so. Viewers may chat, because every tool
+// that changes something refuses them.
 export const maxDuration = 300;
 
 const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -33,10 +36,11 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  try { await requireWrite(); } catch (error) { return fail(403, (error as Error).message); }
+  try { await requireWrite('viewer'); } catch (error) { return fail(403, (error as Error).message); }
   const parsed = Send.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, `Write a message of up to ${MAX_MESSAGE} characters.`);
   const { id, text, keep, videos } = parsed.data;
+  if (videos.length && !await can('contributor')) return fail(403, 'Your role doesn’t allow attaching videos. Ask the owner of this workspace.');
   const save = await writer();
   const run = crypto.randomUUID();
   // The browser only names an upload; where its file is comes from the record made when it was stored.
@@ -46,11 +50,17 @@ export async function POST(request: Request) {
   const message: Message = { role: 'user', text, ...(videos.length && { videos: videos.map(v => ({ ...v, url: stored.get(v.id)! })) }) };
   const topic = text || videos[0].name;
   // `keep` drops the messages an edit or a retry replaces.
-  const [chat] = await save(tx => tx<{ messages: Message[] }[]>`
+  const chat = await save(async tx => (await tx<{ messages: Message[] }[]>`
     insert into chats (id, title, messages, run, run_at) values (${id}, ${topic.slice(0, 60)}, ${tx.json([message] as never)}, ${run}, now())
     on conflict (id) do update set run = excluded.run, run_at = now(), updated_at = now(),
       messages = coalesce((select jsonb_agg(m order by n) from jsonb_array_elements(chats.messages) with ordinality e(m, n) where n <= ${keep}), '[]') || excluded.messages
-    returning messages`);
+    returning messages`)[0]).catch(error => {
+    // The address names someone else's chat, which row security won't let this member continue.
+    if (error instanceof postgres.PostgresError && error.code === '42501') return null;
+    throw error;
+  });
+  if (!chat) return fail(404, 'This chat no longer exists.');
+  const { messages } = chat;
 
   const encoder = new TextEncoder();
   const stopped = new AbortController();
@@ -68,12 +78,12 @@ export async function POST(request: Request) {
       const [row] = await save(tx => tx`select 1 from chats where id = ${id} and run = ${run}`).catch(() => [1]);
       if (!row) stopped.abort();
     }, 2000);
-    const naming = chat.messages.length > 1 ? null : nameChat(topic).then(async title => {
+    const naming = messages.length > 1 ? null : nameChat(topic).then(async title => {
       await save(tx => tx`update chats set title = ${title} where id = ${id}`);
       send({ title });
     }).catch(console.error);
     try {
-      const reply = await answer(id, chat.messages, stopped.signal, AbortSignal.timeout((maxDuration - 20) * 1000), send);
+      const reply = await answer(id, messages, stopped.signal, AbortSignal.timeout((maxDuration - 20) * 1000), send);
       await save(tx => tx`update chats set messages = messages || ${tx.json([reply] as never)}, run = null, updated_at = now() where id = ${id} and run = ${run}`);
       send({ done: true });
       await naming;
@@ -91,7 +101,7 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  try { await requireWrite(); } catch (error) { return fail(403, (error as Error).message); }
+  try { await requireWrite('viewer'); } catch (error) { return fail(403, (error as Error).message); }
   const parsed = Stop.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, 'Reload the page and try again.');
   const { id, reply } = parsed.data;

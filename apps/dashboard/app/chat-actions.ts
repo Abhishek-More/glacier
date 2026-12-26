@@ -79,10 +79,11 @@ const Input = z.object({ id: z.uuid(), choice: z.enum(['confirm', 'dismiss', 'un
 
 /**
  * Decides one card. The browser sends only which card, plus an edited comment reply: what the card does was saved when it was
- * offered. Claiming the row first means a double click, or two tabs, run it once.
+ * offered. Claiming the row first means a double click, or two tabs, run it once. The role asked for here is the least any
+ * card needs: the action behind the card checks its own.
  */
 export async function decide(input: z.input<typeof Input>): Promise<Decision | { error: string }> {
-  try { await requireWrite(); } catch (error) { return { error: (error as Error).message }; }
+  try { await requireWrite('contributor'); } catch (error) { return { error: (error as Error).message }; }
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { error: 'Reload the page and try again.' };
   const { id, choice, reply } = parsed.data;

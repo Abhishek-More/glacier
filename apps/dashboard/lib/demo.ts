@@ -12,10 +12,14 @@ export const demoChannels = () => read(tx => tx<Channel[]>`
 
 export const demoPosts = (start: Date, end: Date) => read(async tx => {
   const rows = await tx<(Omit<Post, 'publishDate'> & { at: Date })[]>`
-    select id, content, publish_at as at, state,
-      case when state = 'PUBLISHED' then release_url end as "releaseURL", case when state = 'PUBLISHED' then id end as "releaseId",
-      false as started, case when state = 'ERROR' then 'Instagram timed out while processing the video.' end as error,
-      json_build_object('id', integration_id, 'providerIdentifier', platform, 'name', name, 'picture', '') as integration
-    from calendar_posts where publish_at >= ${start} and publish_at < ${end} order by publish_at, id`;
+    select c.id, c.content, c.publish_at as at, c.state,
+      case when c.state = 'PUBLISHED' then c.release_url end as "releaseURL", case when c.state = 'PUBLISHED' then c.id end as "releaseId",
+      false as started, case when c.state = 'ERROR' then 'Instagram timed out while processing the video.' end as error,
+      '' as version, case when c.platform = 'instagram' then '' else k.script->>'title' end as title, 'public' as visibility,
+      p.made_with_ai as "madeWithAi", null::json as cover, p.video_id as "videoId", k.preview_url as media,
+      p.needs_approval as "needsApproval", null::text as author,
+      json_build_object('id', c.integration_id, 'providerIdentifier', c.platform, 'name', c.name, 'picture', '') as integration
+    from calendar_posts c join posts p using (id) join clips k on k.slug = c.slug
+    where c.publish_at >= ${start} and c.publish_at < ${end} order by c.publish_at, c.id`;
   return rows.map(({ at, ...post }): Post => ({ ...post, publishDate: at.toISOString() }));
 });

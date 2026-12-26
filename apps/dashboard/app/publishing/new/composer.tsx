@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { TimerStopped } from '../../../components/bits';
+import { CoverPicker, type Cover } from '../../../components/cover-picker';
 import { PlatformIcon } from '../../../components/platform-icon';
+import { TagPicker } from '../../../components/tag-picker';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -15,74 +17,125 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
-import { platform, ZONE } from '../../../lib/format';
+import { ago, platform, zoneLabel } from '../../../lib/format';
 import { captionLimit as limit, postCopy, tagList } from '../../../lib/hashtags';
+import { instant, wall } from '../../../lib/slots';
+import type { Tag as PostTag } from '../../../lib/tags';
 import { cn } from '../../../lib/utils';
 import { signOut } from '../../auth/actions';
 import { publish, type Result } from './actions';
 import { account, ChannelPicker } from './channel-picker';
 import { Hashtags } from './hashtags';
-import { MAX_CHANNELS, type Brand, type Destination, type Product, type PublishInput, type Render, type Visibility } from './types';
-import { Library, Media, type Source } from './video';
+import { RewriteMenu } from './rewrite';
+import {
+  MAX_CHANNELS, NONE, SHARED, type Brand, type Destination, type Fields, type Product, type PublishInput, type Render, type Source, type Start, type Visibility,
+} from './types';
+import { clear, load, save, type Unfinished } from './unfinished';
+import { Library, Media } from './video';
 
 type Props = {
   brands: Brand[]; destinations: Destination[]; products: Product[]; renders: Render[];
   /** Free posting times by brand id, soonest first. */
   slots: Record<string, string[]>;
+  /** Brands whose free times come from how their posts did. */
+  best: string[];
+  tags: PostTag[]; zone: string;
   preselect: string | null; initialDate: string; logo: React.ReactNode; lockable: boolean; timerStopped: boolean;
+  /** Contributors only send posts for approval. */
+  canPublish: boolean;
+  canRewrite: boolean;
+  /** Where this browser keeps an unfinished post. */
+  saveKey: string | null;
 };
-type Fields = { title: string; body: string; hashtags: string; visibility: Visibility };
 type Mode = PublishInput['type'];
 type Post = { channel: Destination; key: string; fields: Fields; caption: string; hashtags: string; text: string };
-const NONE = 'none';
-const SHARED = 'shared';
 const VISIBILITY: Record<Visibility, string> = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
 const MODES = [
   ['schedule', 'Schedule', CalendarDays], ['now', 'Publish now', Send], ['draft', 'Save as draft', Bookmark],
 ] as const;
 const hint = 'text-sm font-normal text-muted-foreground';
-const slotDay = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' });
-const slotTime = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' });
+const DAY: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' };
+const TIME: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
 
-export function Composer(props: Props) {
+export function Composer({ copy, ...props }: Props & { copy: Start | null }) {
   const [round, setRound] = useState(0);
+  const [start, setStart] = useState(copy);
+  const [unfinished, setUnfinished] = useState<Unfinished | null>(null);
   const router = useRouter();
-  return <Form key={round} {...props} preselect={round ? null : props.preselect} restart={() => {
+  const { saveKey } = props;
+  const offers = !!saveKey && !copy && !props.preselect;
+  useEffect(() => {
+    if (!offers) return;
+    let gone = false;
+    void load(saveKey, props).then(found => { if (!gone) setUnfinished(found); });
+    return () => { gone = true; };
+    // Once, when Compose opens. What is written after that is this post.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  function open(next: Start | null) {
+    setStart(next);
+    setUnfinished(null);
     setRound(r => r + 1);
-    router.refresh();
     window.scrollTo(0, 0);
-  }} />;
+  }
+  return <Form key={round} {...props} start={start} preselect={round ? null : props.preselect} restart={() => { open(null); router.refresh(); }}
+    offer={unfinished && <section aria-label="Unfinished post" className="flex flex-wrap items-center gap-3 rounded-xl border bg-tint/50 px-4 py-3">
+      <div className="min-w-48 flex-1">
+        <p className="truncate font-[570]" title={unfinished.name}>{unfinished.name}</p>
+        <p className={hint}>Unfinished post from {ago(unfinished.at)}. Starting another one replaces it.</p>
+      </div>
+      <Button variant="ghost" onClick={() => { clear(saveKey!); setUnfinished(null); }}>Discard</Button>
+      <Button onClick={() => open(unfinished.start)}>Resume unfinished post</Button>
+    </section>} />;
 }
 
-function Form({ brands, destinations, products, renders, slots, preselect, initialDate, logo, lockable, timerStopped, restart }: Props & { restart: () => void }) {
-  const initial = preselect ? renders.find(r => r.id === preselect) : renders[0];
-  const [source, setSource] = useState<Source | null>(initial ? { kind: 'video', id: initial.id } : null);
+function Form({
+  brands, destinations, products, renders, slots, best, tags, zone, preselect, initialDate, logo, lockable, timerStopped, canPublish, canRewrite, saveKey,
+  start, offer, restart,
+}: Props & { start: Start | null; offer: React.ReactNode; restart: () => void }) {
+  const initial = start ? undefined : preselect ? renders.find(r => r.id === preselect) : renders[0];
+  const [source, setSource] = useState<Source | null>(start ? start.source : initial ? { kind: 'video', id: initial.id } : null);
   const [uploading, setUploading] = useState(false);
-  const [brandKey, setBrandKey] = useState(initial?.brandId ?? '');
+  const [brandKey, setBrandKey] = useState(start?.brandKey ?? initial?.brandId ?? '');
   // Unmatched channels belong to nobody, so "No brand" starts empty. Accounts that would fail are left out too.
   const defaults = (brandId: string) => destinations.filter(d => d.brandId === brandId && !d.disabled && !d.reconnect).slice(0, MAX_CHANNELS).map(d => d.id);
-  const [selected, setSelected] = useState(() => defaults(initial?.brandId ?? ''));
-  const [productIds, setProductIds] = useState<string[]>([]);
-  const [edits, setEdits] = useState<Record<string, Partial<Fields>>>({});
+  const [selected, setSelected] = useState(() => start?.selected ?? defaults(initial?.brandId ?? ''));
+  const [productIds, setProductIds] = useState(start?.productIds ?? []);
+  const [edits, setEdits] = useState(start?.edits ?? {});
+  // What AI last wrote in each tab, and the caption typed there before, if it had its own.
+  const [rewrites, setRewrites] = useState<Record<string, { before?: string; after: string }>>({});
+  const [tagIds, setTagIds] = useState(start?.tags ?? []);
+  const [cover, setCover] = useState<Cover | null>(start?.cover ?? null);
+  const [coverBusy, setCoverBusy] = useState(false);
   // null: whatever the brand's last Instagram post said.
-  const [ai, setAi] = useState<boolean | null>(null);
+  const [ai, setAi] = useState<boolean | null>(start?.ai ?? null);
   const [tab, setTab] = useState(SHARED);
   const [shown, setShown] = useState('');
-  const [step, setStep] = useState(0);
-  const [mode, setMode] = useState<Mode>('schedule');
-  const [date, setDate] = useState(initialDate);
-  const [time, setTime] = useState('');
-  const [utc, setUtc] = useState(false);
+  const [step, setStep] = useState(start?.source ? 1 : 0);
+  const [mode, setMode] = useState<Mode>(canPublish ? start?.type ?? 'schedule' : 'draft');
+  const [date, setDate] = useState(initialDate || (start?.date ?? ''));
+  const [time, setTime] = useState(start?.time ?? '');
   // undefined: the first free time. null: a date and time picked by hand.
-  const [slot, setSlot] = useState<string | null | undefined>(initialDate ? null : undefined);
+  const [slot, setSlot] = useState<string | null | undefined>(initialDate ? null : start?.slot);
   const [timingError, setTimingError] = useState('');
   const [result, setResult] = useState<Result | null>(null);
   const [sending, startSending] = useTransition();
   const busy = useRef(false);
   const submitted = useRef<PublishInput | null>(null);
+  const requestId = useRef(start?.requestId);
   const heading = useRef<HTMLHeadingElement>(null);
   const objectUrl = source?.kind === 'upload' ? source.url : '';
   useEffect(() => () => { if (objectUrl) URL.revokeObjectURL(objectUrl); }, [objectUrl]);
+
+  const written = source?.kind === 'upload' || !!cover || !!tagIds.length || !!productIds.length || Object.values(edits).some(e => Object.keys(e).length);
+  const state = JSON.stringify({ source, brandKey, selected, productIds, edits, ai, tags: tagIds, cover, type: mode, date, time, slot } satisfies Start);
+  const opened = useRef(state);
+  useEffect(() => {
+    // Looking around isn't a post yet, and a sent one is finished.
+    if (!saveKey || result?.ok || state === opened.current) return;
+    if (written) save(saveKey, { ...JSON.parse(state), requestId: requestId.current ??= crypto.randomUUID() });
+    else if (requestId.current) clear(saveKey);
+  }, [saveKey, result, state, written]);
 
   const render = source?.kind === 'video' ? renders.find(r => r.id === source.id) : undefined;
   const title = source?.kind === 'upload' ? source.name : render?.title;
@@ -117,52 +170,79 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
     else if (text.length > limit(key)) problems.push(`Shorten ${name} text by ${text.length - limit(key)} characters.`);
   }
   // The page can stay open for hours, so times that are now too close are dropped here.
-  const free = step === 2 ? (slots[brandKey] ?? []).filter(at => Date.parse(at) > Date.now() + 5 * 60_000).slice(0, 3) : [];
+  const free = step ? (slots[brandKey] ?? []).filter(at => Date.parse(at) > Date.now() + 5 * 60_000).slice(0, 3) : [];
   const picked = mode !== 'schedule' ? null : slot === undefined ? free[0] ?? null : slot;
-  const scheduled = picked ? new Date(picked) : mode !== 'now' && date && time ? new Date(`${date}T${time}${utc ? 'Z' : ''}`) : null;
-  const zone = step === 2 ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
+  const scheduled = picked ? new Date(picked) : mode !== 'now' && date && time ? new Date(instant(date, time, zone)) : null;
+  const inZone = (at: string, options: Intl.DateTimeFormatOptions) => new Date(at).toLocaleString('en-US', { timeZone: zone, ...options });
+  // The weekday alone is clear for the coming days.
+  const next = free[0] && (Date.parse(free[0]) - Date.now() < 6 * 86_400_000 ? inZone(free[0], { weekday: 'short', ...TIME }) : inZone(free[0], { ...DAY, ...TIME }));
   const n = posts.length;
   const plural = n === 1 ? '' : 's';
-  const action = { schedule: `Schedule ${n} post${plural}`, now: `Publish to ${n} channel${plural}`, draft: `Save ${n} draft${plural}` }[mode];
+  const action = {
+    schedule: `Schedule ${n} post${plural}`, now: `Publish to ${n} channel${plural}`, draft: canPublish ? `Save ${n} draft${plural}` : `Send ${n} post${plural} for approval`,
+  }[mode];
   const done = result?.ok;
-  const receipt = { schedule: `${n} post${plural} scheduled`, now: `Publishing ${n} post${plural}`, draft: `${n} draft${plural} saved` }[mode];
+  const receipt = {
+    schedule: `${n} post${plural} scheduled`, now: `Publishing ${n} post${plural}`, draft: canPublish ? `${n} draft${plural} saved` : `${n} post${plural} sent for approval`,
+  }[mode];
   const locked = sending || !!result;
 
   function go(next: number) {
     setStep(next);
+    setTimingError('');
     heading.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
-  function changeBrand(id: string) {
+  function changeBrand(id: string, keepText: boolean) {
     setBrandKey(id);
     setSelected(defaults(id));
     setSlot(initialDate ? null : undefined);
     setProductIds([]);
+    if (keepText) return;
     setAi(null);
     setTab(SHARED);
     setEdits({});
   }
   function pick(next: Source) {
     if (next.id === source?.id) return;
+    // A resumed or copied post that lost its video only needs a new one.
+    const keepText = !source && !!start;
+    const owner = next.kind === 'video' ? renders.find(r => r.id === next.id)!.brandId : keepText ? brandKey : brands.length === 1 ? brands[0].id : '';
     setSource(next);
-    changeBrand(next.kind === 'video' ? renders.find(r => r.id === next.id)!.brandId : brands.length === 1 ? brands[0].id : '');
+    setCover(null);
+    if (!keepText) setTagIds([]);
+    if (!keepText || owner !== brandKey) changeBrand(owner, keepText);
   }
-  function send() {
+  function undoRewrite(tab: string) {
+    const { before } = rewrites[tab];
+    setEdits(({ [tab]: { body: _, ...own }, ...rest }) => {
+      if (before !== undefined) return { ...rest, [tab]: { ...own, body: before } };
+      return Object.keys(own).length ? { ...rest, [tab]: own } : rest;
+    });
+  }
+  /** Sends the post as set up, or straight to one free time. */
+  function send(at?: string) {
     if (busy.current || !source || problems.length || videoProblem) return;
     if (!submitted.current) {
-      if (mode !== 'now' && (mode === 'schedule' || date || time)) {
-        if (!scheduled) return setTimingError('Choose both a date and a time.');
-        const lead = scheduled.getTime() - Date.now();
+      const type = at ? 'schedule' : mode;
+      const when = at ? new Date(at) : scheduled;
+      if (type !== 'now' && (type === 'schedule' || date || time)) {
+        if (!when) return setTimingError('Choose both a date and a time.');
+        const lead = when.getTime() - Date.now();
         if (!Number.isFinite(lead) || lead < 300_000 || lead > 365 * 86_400_000) return setTimingError('Pick a time between 5 minutes and 365 days from now.');
-        if (!picked && !utc && scheduled.getHours() !== Number(time.slice(0, 2))) return setTimingError('That time does not exist in your time zone. Choose another time.');
+        if (!at && !picked && wall(when.getTime(), zone).slice(0, 16) !== `${date} ${time.slice(0, 5)}`) return setTimingError('The clocks change that day and skip this time. Choose another time.');
+      }
+      if (at) {
+        setMode('schedule');
+        go(2);
       }
       // Sending takes the slot, and the refreshed list would then suggest the next one: keep the time that was sent.
-      setSlot(picked);
+      setSlot(at ?? picked);
       // A retry must repeat the same request, even if the first response was lost.
       submitted.current = {
-        requestId: crypto.randomUUID(), type: mode, date: (scheduled ?? new Date()).toISOString(),
+        requestId: requestId.current ??= crypto.randomUUID(), type, date: (when ?? new Date()).toISOString(),
         source: source.kind === 'video' ? { videoId: source.id } : { uploadId: source.id },
-        brandId: brandKey === NONE ? null : brandKey, madeWithAi,
+        brandId: brandKey === NONE ? null : brandKey, madeWithAi, tags: tagIds, cover: cover && { uploadId: cover.uploadId, ms: cover.ms },
         destinations: posts.map(({ channel, key, fields, caption, hashtags }) => ({
           id: channel.id, title: fields.title.trim(), caption, hashtags,
           visibility: key === 'youtube' ? fields.visibility : 'public',
@@ -174,6 +254,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
     startSending(async () => {
       try {
         const outcome = await publish(input);
+        if (outcome.ok && saveKey) clear(saveKey);
         setResult(outcome);
         if (outcome.ok) window.scrollTo(0, 0);
       } catch {
@@ -187,6 +268,9 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
   const active = platforms.find(p => p.key === tab);
   const current = active?.key ?? SHARED;
   const fields = active?.fields ?? shared;
+  const video = source?.kind === 'upload' ? source.url : render?.preview;
+  // Other tabs may read the shared caption, so each remembers its own.
+  const rewritten = rewrites[current]?.after === fields.body;
   const preview = active ?? platforms.find(p => p.key === shown) ?? platforms[0];
   const issue = step === 0 ? videoProblem : videoProblem || problems.join(' ');
   return <div className="min-h-[calc(100dvh-var(--demo-banner,0px))] text-[15px] leading-[21px] tracking-[-0.01em]">
@@ -216,15 +300,18 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
       <div className="mx-auto flex min-w-0 w-full max-w-[744px] flex-col px-5 sm:px-8 lg:min-h-[calc(100dvh-76px)]">
         <div className={cn('flex flex-1 flex-col gap-[22px] py-6 lg:pt-[46px]', done && 'gap-8 lg:pt-[110px]')}>
           {timerStopped && <TimerStopped />}
+          {step < 2 && offer}
           {done && <span className="grid size-[54px] place-items-center rounded-full bg-success/10 text-success"><Check size={30} /></span>}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 tabIndex={-1} ref={heading} className="text-[27px] leading-10 font-[650] tracking-[-0.04em] outline-none sm:text-[32px]">{done ? receipt : ['Choose a video', 'Compose post', 'Review and schedule'][step]}</h1>
-            {step === 1 && <NativeSelect aria-label="Brand" className="max-w-full" value={brandKey} onChange={e => changeBrand(e.target.value)}>
+            <h1 tabIndex={-1} ref={heading} className="text-[27px] leading-10 font-[650] tracking-[-0.04em] outline-none sm:text-[32px]">{done ? receipt : ['Choose a video', 'Compose post', canPublish ? 'Review and schedule' : 'Review and send'][step]}</h1>
+            {/* Text written before there was a brand stays. */}
+            {step === 1 && <NativeSelect aria-label="Brand" className="max-w-full" value={brandKey} onChange={e => changeBrand(e.target.value, !brandKey)}>
               <NativeSelectOption value="" disabled>Choose a brand</NativeSelectOption>
               {brands.filter(b => !render || b.id === render.brandId).map(b => <NativeSelectOption key={b.id} value={b.id}>{b.name}</NativeSelectOption>)}
               <NativeSelectOption value={NONE}>No brand (unmatched)</NativeSelectOption>
             </NativeSelect>}
           </div>
+          {start?.note && step === (start.source ? 1 : 0) && <p role="status" className="rounded-lg bg-muted px-4 py-3">{start.note}</p>}
           {step === 0 && <>
             <p className="-mt-4 text-base text-muted-foreground">{renders.length ? 'Pick a video from your library or upload a finished MP4.' : 'Upload a finished MP4.'}</p>
             <Library brands={brands} renders={renders} source={source} onPick={pick} uploading={uploading} onUploading={setUploading} />
@@ -238,51 +325,65 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
                 </TabsTrigger>)}
               </TabsList>
             </Tabs>
-            <Editor fields={fields} active={active} platforms={platforms} customized={!!edits[current]}
+            {/* A new one for each tab and brand, so a rewrite that arrives late can't land in another. */}
+            <Editor key={`${brandKey} ${current}`} fields={fields} active={active} platforms={platforms} customized={!!edits[current]}
               onChange={change => setEdits(all => ({ ...all, [current]: { ...all[current], ...change } }))}
-              reset={() => setEdits(({ [current]: _, ...rest }) => rest)} />
+              reset={() => setEdits(({ [current]: _, ...rest }) => rest)}
+              rewriting={canRewrite ? {
+                disclosure: brand?.disclosure ?? '',
+                onText(after) {
+                  setRewrites(all => ({ ...all, [current]: { before: edits[current]?.body, after } }));
+                  setEdits(all => ({ ...all, [current]: { ...all[current], body: after } }));
+                },
+                onUndo: rewritten ? () => undoRewrite(current) : undefined,
+              } : undefined} />
             {platforms.some(p => p.key === 'instagram') && (!active || active.key === 'instagram') && <Label className="items-start font-normal">
               <Checkbox className="mt-0.5" checked={madeWithAi} onCheckedChange={setAi} />
               <span><span className="block font-[570]">Made with AI</span>
                 <span className={hint}>Glacier tells Instagram, which may show a label on the post.</span></span>
             </Label>}
+            {video && <CoverPicker key={source!.id} video={video} value={cover} onChange={setCover} onBusy={setCoverBusy} />}
+            <section className="flex flex-col gap-2 border-t pt-5">
+              <h2 className="font-[570]">Tags</h2>
+              <TagPicker tags={tags} value={tagIds} onChange={setTagIds} />
+              <p className={hint}>Only you and your team see these. Use them to compare posts in Analytics.</p>
+            </section>
             {brand && <Products key={brand.id} products={products.filter(p => p.brandId === brand.id)} tipId={render?.tipId} selected={productIds}
               onToggle={id => setProductIds(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])} />}
           </>}
           {step === 2 && !done && <>
             <fieldset disabled={locked} className="flex min-w-0 flex-col gap-5" onChange={() => setTimingError('')}>
               <legend className="sr-only">When to post</legend>
-              <RadioGroup variant="pills" disabled={locked} aria-label="When to post"
+              {canPublish && <RadioGroup variant="pills" disabled={locked} aria-label="When to post"
                 value={mode} onValueChange={next => { setMode(next as Mode); setTimingError(''); }}>
                 {MODES.map(([id, text, Icon]) => <RadioGroupPill key={id} value={id} className="min-h-10">
                   <Icon className="hidden sm:block" />{text}
                 </RadioGroupPill>)}
-              </RadioGroup>
+              </RadioGroup>}
               {mode === 'now' ? <p className={hint}>Posts go out within a minute or two.</p> : <>
-                {mode === 'draft' && <p className={hint}>Planned time is optional. Drafts won’t publish until you approve them.</p>}
+                {mode === 'draft' && <p className={hint}>{canPublish ? 'Planned time is optional. Drafts won’t publish until you approve them.'
+                  : 'An editor or the owner has to approve this before it goes out. Suggest a time if you have one in mind.'}</p>}
                 {mode === 'schedule' && free.length > 0 && <div>
                   <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <h2 id="open-slots" className="font-[570]">Next open slots</h2><span className={hint}>New York time</span>
+                    <h2 id="open-slots" className="font-[570]">Next open slots</h2><span className={hint}>{zoneLabel(zone)}</span>
                   </div>
+                  {best.includes(brandKey) && <p className={cn(hint, '-mt-1.5 mb-2.5')}>Best times are when this brand’s past posts got more views than usual.</p>}
                   <RadioGroup aria-labelledby="open-slots" className="grid-cols-2 gap-2.5 sm:grid-cols-4" disabled={locked}
                     value={picked ?? 'custom'} onValueChange={next => { setSlot(next === 'custom' ? null : String(next)); setTimingError(''); }}>
                     {[...free, 'custom'].map(at => <RadioGroupPill key={at} value={at}
                       className="min-h-16 flex-col items-start justify-center gap-0.5 rounded-[10px] border bg-card px-3.5 data-checked:border-primary data-checked:bg-tint dark:data-checked:bg-tint data-checked:shadow-none data-checked:ring-primary">
                       {at === 'custom' ? <span className="flex items-center gap-1.5 self-center"><CalendarDays />Pick a time</span> : <>
-                        <span className="text-[13px] font-medium">{slotDay.format(new Date(at))}</span>
-                        <span className="text-base font-semibold text-foreground group-data-checked/pill:text-primary">{slotTime.format(new Date(at))}</span>
+                        <span className="text-[13px] font-medium">{inZone(at, DAY)}</span>
+                        <span className="text-base font-semibold text-foreground group-data-checked/pill:text-primary">{inZone(at, TIME)}</span>
+                        {best.includes(brandKey) && <span className="text-[13px] text-success">Best time</span>}
                       </>}
                     </RadioGroupPill>)}
                   </RadioGroup>
                 </div>}
-                {!picked && <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-[1fr_0.8fr_1.2fr]">
+                {!picked && <div className="grid min-w-0 grid-cols-2 gap-3">
                   <Field className="min-w-0"><FieldLabel htmlFor="post-date">Date</FieldLabel><Input id="post-date" type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
                   <Field className="min-w-0"><FieldLabel htmlFor="post-time">Time</FieldLabel><Input id="post-time" type="time" value={time} onChange={e => setTime(e.target.value)} /></Field>
-                  <Field className="col-span-2 min-w-0 sm:col-span-1"><FieldLabel htmlFor="post-zone">Time zone</FieldLabel>
-                    <NativeSelect id="post-zone" className="w-full" value={utc ? 'utc' : 'local'} onChange={e => setUtc(e.target.value === 'utc')}>
-                      <NativeSelectOption value="local">{zone.replaceAll('_', ' ')}</NativeSelectOption>{zone !== 'UTC' && <NativeSelectOption value="utc">UTC</NativeSelectOption>}
-                    </NativeSelect>
-                  </Field>
+                  <p className={cn(hint, 'col-span-2')}>{zoneLabel(zone)}</p>
                 </div>}
               </>}
             </fieldset>
@@ -295,7 +396,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
             <p role="status" className="-mt-6 text-base text-muted-foreground">{result.message}</p>
             <div className="flex flex-wrap items-center justify-between gap-3 border-y py-5">
               <div className="min-w-0"><h2 className="truncate text-lg font-semibold">{title}</h2><p className={hint}>{brand?.name ?? 'No brand'}</p></div>
-              {scheduled && <time className="font-medium" dateTime={scheduled.toISOString()}>{scheduled.toLocaleString('en-US', { timeZone: picked ? ZONE : utc ? 'UTC' : zone, dateStyle: 'medium', timeStyle: 'short' })} · {picked ? 'New York time' : utc ? 'UTC' : zone}</time>}
+              {scheduled && <time className="font-medium" dateTime={scheduled.toISOString()}>{scheduled.toLocaleString('en-US', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' })} · {zoneLabel(zone)}</time>}
             </div>
           </>}
           {step === 2 && <ul className="-mt-5 divide-y">
@@ -303,7 +404,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <PlatformIcon identifier={key} size={26} /><span className="w-[90px] text-base font-semibold">{platform(key).name}</span>
                 <span className="min-w-0 flex-1 truncate text-muted-foreground" title={channel.name}>{account(channel)}</span>
-                <span className={done ? 'font-medium text-success' : hint}>{done ? { schedule: 'Scheduled', draft: 'Draft', now: 'Publishing' }[mode] : `${VISIBILITY[fields.visibility]}${key === 'instagram' && madeWithAi ? ' · Made with AI' : ''}`}</span>
+                <span className={done ? 'font-medium text-success' : hint}>{done ? { schedule: 'Scheduled', draft: canPublish ? 'Draft' : 'Waiting for approval', now: 'Publishing' }[mode] : `${VISIBILITY[fields.visibility]}${key === 'instagram' && madeWithAi ? ' · Made with AI' : ''}`}</span>
               </div>
               {!done && <div className="space-y-2 leading-[23px] wrap-anywhere sm:pl-[38px]">
                 {key !== 'instagram' && fields.title.trim() && <p className="font-semibold">{fields.title.trim()}</p>}
@@ -312,7 +413,7 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
             </li>)}
           </ul>}
           {done && <div className="flex flex-wrap gap-3">
-            <Button size="lg" nativeButton={false} render={<Link href={scheduled ? `/publishing?day=${scheduled.toLocaleDateString('en-CA')}` : '/publishing'} />}>View calendar <ArrowRight /></Button>
+            <Button size="lg" nativeButton={false} render={<Link href={scheduled ? `/publishing?day=${wall(scheduled.getTime(), zone).slice(0, 10)}` : '/publishing'} />}>View calendar <ArrowRight /></Button>
             <Button size="lg" variant="outline" onClick={restart}>Create another post</Button>
           </div>}
           {result && !done && <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-destructive">
@@ -322,13 +423,16 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
         </div>
         {!done && <footer className="sticky bottom-0 z-20 border-t bg-background py-4 sm:py-[26px]">
           {issue && <p role="status" className="mb-3 text-sm text-muted-foreground">{issue}</p>}
-          {step === 2 && timingError && <p role="alert" className="mb-3 text-sm text-destructive">{timingError}</p>}
+          {timingError && <p role="alert" className="mb-3 text-sm text-destructive">{timingError}</p>}
           <div className="flex flex-wrap items-center justify-between gap-3">
             {step === 0 ? <Button variant="ghost" size="lg" nativeButton={false} render={<Link href="/publishing" />}>Cancel</Button>
               : result ? <Button variant="link" size="lg" disabled={sending} onClick={restart}>Create another post</Button>
               : <Button variant="ghost" size="lg" disabled={sending} onClick={() => go(step - 1)}><ArrowLeft />Back</Button>}
-            {step < 2 ? <Button size="lg" disabled={!!issue || uploading} onClick={() => go(step + 1)}>{step === 0 ? 'Continue' : 'Review post'} <ArrowRight /></Button>
-              : <Button size="lg" aria-busy={sending} disabled={!!issue || sending} onClick={send}>
+            {step < 2 ? <div className="ml-auto flex flex-wrap justify-end gap-2">
+              {step === 1 && canPublish && next && <Button size="lg" variant="outline" title={zoneLabel(zone)} disabled={!!issue || coverBusy} onClick={() => send(free[0])}><CalendarDays />Schedule for {next}</Button>}
+              <Button size="lg" disabled={!!issue || uploading || coverBusy} onClick={() => go(step + 1)}>{step === 0 ? 'Continue' : 'Review post'} <ArrowRight /></Button>
+            </div>
+              : <Button size="lg" aria-busy={sending} disabled={!!issue || sending || coverBusy} onClick={() => send()}>
                   {sending ? <><LoaderCircle className="animate-spin" />Sending…</> : <>{result ? `Retry: ${action.toLowerCase()}` : action}{mode === 'schedule' && <CalendarDays />}</>}
                 </Button>}
           </div>
@@ -338,9 +442,13 @@ function Form({ brands, destinations, products, renders, slots, preselect, initi
   </div>;
 }
 
-function Editor({ fields, active, platforms, customized, onChange, reset }: {
+function Editor({ fields, active, platforms, customized, onChange, reset, rewriting }: {
   fields: Fields; active?: Post; platforms: Post[]; customized: boolean; onChange: (change: Partial<Fields>) => void; reset: () => void;
+  /** Missing without an OpenAI key. */
+  rewriting?: { disclosure: string; onText: (text: string) => void; onUndo?: () => void };
 }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
   const targets = active ? [active] : platforms;
   const titled = targets.filter(p => p.key !== 'instagram').map(p => platform(p.key).name);
   const key = active?.key;
@@ -357,15 +465,21 @@ function Editor({ fields, active, platforms, customized, onChange, reset }: {
     <Field>
       <div className="flex flex-wrap items-center justify-between gap-1">
         <FieldLabel htmlFor="caption">{key === 'youtube' ? 'Description' : 'Caption'}</FieldLabel>
-        <span className={hint}>{targets.map(p => platform(p.key).name).join(', ')}</span>
+        <span className="flex flex-wrap items-center gap-2"><span className={hint}>{targets.map(p => platform(p.key).name).join(', ')}</span>
+          {rewriting && <RewriteMenu busy={busy} onBusy={setBusy} onText={rewriting.onText} onUndo={rewriting.onUndo} onError={setProblem} request={{
+            platform: key ? platform(key).name : null, text: fields.body, disclosure: rewriting.disclosure,
+            // Links and hashtags share the platform's limit with the caption.
+            limit: Math.max(1, Math.min(5000, ...targets.map(p => limit(p.key) - p.text.length + p.fields.body.trim().length))),
+          }} />}</span>
       </div>
       <InputGroup>
-        <InputGroupTextarea id="caption" rows={4} placeholder="Write a caption…" value={fields.body} onChange={e => onChange({ body: e.target.value })} />
+        <InputGroupTextarea id="caption" rows={4} placeholder="Write a caption…" readOnly={busy} value={fields.body} onChange={e => onChange({ body: e.target.value })} />
         <InputGroupAddon align="block-end" className="border-t">
           <Hashtags key={key ?? SHARED} value={fields.hashtags} onChange={hashtags => onChange({ hashtags })} />
           {count && <InputGroupText className={cn('font-normal tabular-nums', count.text.length > limit(count.key) && 'text-destructive')}>{count.text.length.toLocaleString()} / {limit(count.key).toLocaleString()}</InputGroupText>}
         </InputGroupAddon>
       </InputGroup>
+      {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
     </Field>
     {(key === 'youtube' || customized) && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
       {key === 'youtube' && <Field orientation="horizontal" className="w-auto">

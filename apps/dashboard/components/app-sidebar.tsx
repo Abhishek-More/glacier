@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useSyncExternalStore } from 'react';
 import { signOut } from '../app/auth/actions';
+import type { Role } from '../lib/session';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -14,14 +15,14 @@ import {
 } from './ui/sidebar';
 import { Logo, NAV, SECONDARY } from './nav';
 
-/** dashboard-01 inset sidebar; the active item follows the URL so it survives client navigation. */
-export function AppSidebar({ studio }: { studio: boolean }) {
+/** dashboard-01 inset sidebar; the active item follows the URL so it survives client navigation. No `role` in the demo. */
+export function AppSidebar({ studio, role }: { studio: boolean; role?: Role }) {
   const path = usePathname();
   const { setOpenMobile } = useSidebar();
   useEffect(() => setOpenMobile(false), [path, setOpenMobile]);
   // The composer is a full-screen flow with its own header; /auth pages are outside the dashboard.
   if (path === '/publishing/new' || path.startsWith('/auth/')) return null;
-  return <SidebarNav path={path} studio={studio} />;
+  return <SidebarNav path={path} studio={studio} role={role} />;
 }
 
 /**
@@ -41,7 +42,7 @@ export function DemoBanner() {
 type Item = { href: string; label: string; icon: typeof CirclePlus; studio?: boolean };
 
 /** With no path (prerendering) nothing is highlighted, and the links only some people have keep their place without showing. */
-export function SidebarNav({ path, studio }: { path?: string; studio?: boolean }) {
+export function SidebarNav({ path, studio, role }: { path?: string; studio?: boolean; role?: Role }) {
   const item = ({ href, label, icon: Icon, studio: only }: Item) => only && studio === false ? null : (
     <SidebarMenuItem key={href} className={only && studio === undefined ? 'invisible' : undefined}>
       <SidebarMenuButton isActive={href === '/' ? path === '/' : path === href || !!path?.startsWith(`${href}/`)} render={<Link href={href} />}>
@@ -61,7 +62,7 @@ export function SidebarNav({ path, studio }: { path?: string; studio?: boolean }
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
+        {role !== 'viewer' && <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton render={<Link href="/publishing/new" />}
@@ -71,7 +72,7 @@ export function SidebarNav({ path, studio }: { path?: string; studio?: boolean }
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
-        </SidebarGroup>
+        </SidebarGroup>}
         {Object.entries(NAV).map(([category, links]) => (
           <SidebarGroup key={category}>
             <SidebarGroupLabel className="font-semibold tracking-wide text-muted-foreground">{category}</SidebarGroupLabel>
@@ -94,7 +95,7 @@ export function SidebarNav({ path, studio }: { path?: string; studio?: boolean }
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter><NavUser /></SidebarFooter>
+      <SidebarFooter><NavUser role={role} /></SidebarFooter>
     </Sidebar>
   );
 }
@@ -105,7 +106,7 @@ const noop = () => () => {};
 const profileCookie = () => document.cookie.match(/(?:^|; )glacier-profile=([^;]*)/)?.[1] ?? '';
 
 /** dashboard-01 NavUser: the signed-in Google account and Sign out. Hidden without a session (local dev). */
-function NavUser() {
+function NavUser({ role }: { role?: Role }) {
   const { isMobile } = useSidebar();
   const raw = useSyncExternalStore(noop, profileCookie, () => '');
   if (!raw) return null;
@@ -119,7 +120,7 @@ function NavUser() {
   const identity = (
     <div className="grid flex-1 text-left text-sm leading-tight">
       <span className="truncate font-medium">{user.name}</span>
-      <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+      <span className="truncate text-xs text-muted-foreground">{role && <><span className="capitalize">{role}</span> · </>}{user.email}</span>
     </div>
   );
   return (

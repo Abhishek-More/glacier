@@ -3,6 +3,8 @@ export const CHUNK_BYTES = 3 * 1024 * 1024;
 // ponytail: chunks are staged in Postgres, so this cap (and STAGING_BYTES in the route) bounds Neon storage.
 // Raise both together if longer videos are needed; finishing must still fit in the route's maxDuration.
 export const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
+// YouTube's limit for covers.
+export const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const ENDPOINT = '/publishing/new/upload';
 const ATTEMPTS = 3;
 
@@ -22,6 +24,10 @@ async function call<T>(url: string, init: RequestInit, attempts = 1): Promise<T>
     throw new Error(body?.error ?? `Upload failed (${response.status}). Try again.`);
   }
 }
+
+/** Stores a JPEG cover. */
+export const uploadCover = (image: Blob) =>
+  call<{ id: string; path: string }>(`${ENDPOINT}?cover=${image.size}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: image });
 
 /** Uploads an MP4 through the dashboard to video storage. Resolves to the manual_uploads row id and the video's public URL. */
 export async function uploadVideo(file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal) {

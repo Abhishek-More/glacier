@@ -1,8 +1,12 @@
 import { io } from 'next/cache';
 import { Suspense } from 'react';
+import { DEFAULT_ZONE } from '../lib/format';
+import { settle } from '../lib/posts';
+import { zone } from '../lib/zone';
 import { SECTIONS, type Section } from './nav';
 import { Separator } from './ui/separator';
 import { SidebarTrigger } from './ui/sidebar';
+import { ZoneProvider } from './zone';
 
 /** dashboard-01 site header plus page body. The sidebar lives in the root layout. Static frame; children render per request. */
 export function Shell({ title, section, header, children }: {
@@ -28,5 +32,6 @@ export function Shell({ title, section, header, children }: {
 
 async function Live({ children }: { children: React.ReactNode }) {
   await io(); // Pages read the clock and live data on every request.
-  return children;
+  // Without the database, System health still has to open.
+  return <ZoneProvider value={await settle(zone()) ?? DEFAULT_ZONE}>{children}</ZoneProvider>;
 }

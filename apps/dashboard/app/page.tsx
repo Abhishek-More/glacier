@@ -1,13 +1,15 @@
 import { io } from 'next/cache';
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
+import { ZoneProvider } from '../components/zone';
 import { postItems, Refs } from '../lib/assistant-tools';
 import type { Message } from '../lib/chat';
 import { connections } from '../lib/mcp-access';
-import { ago, platform, today, ZONE } from '../lib/format';
+import { ago, platform, today } from '../lib/format';
 import { posts, settle } from '../lib/posts';
 import { isDemo, studioNeedsLogin } from '../lib/session';
 import { publicOrigin } from '../lib/studio';
+import { zone } from '../lib/zone';
 import { loadReport } from './analytics/report';
 import { parseRange } from './analytics/range';
 import { Attention } from './attention';
@@ -24,17 +26,18 @@ export default function Page() {
 async function Overview() {
   await io();
   const connect = <Suspense><Connect /></Suspense>;
-  if (await isDemo()) return <Chat sample={await sample()} connect={connect} />;
-  return <Chat sample={null} connect={connect}><Suspense><Attention /></Suspense></Chat>;
+  return <ZoneProvider value={await zone()}>
+    {await isDemo() ? <Chat sample={await sample()} connect={connect} />
+      : <Chat sample={null} connect={connect}><Suspense><Attention /></Suspense></Chat>}
+  </ZoneProvider>;
 }
-
-const date = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'long', day: 'numeric' });
 
 async function Connect() {
   const demo = await isDemo();
   // Without Google sign-in nobody could press Allow.
   if (!demo && !studioNeedsLogin()) return null;
   const list = demo ? [] : await settle(connections()) ?? [];
+  const date = new Intl.DateTimeFormat('en-US', { timeZone: await zone(), month: 'long', day: 'numeric' });
   // Connecting a known app again adds to it. Other apps each get their own line.
   const apps = Object.fromEntries([...Map.groupBy(list, c => c.app ?? c.id)].map(([key, group]) => {
     const used = Math.max(...group.map(c => +(c.used ?? 0)));
@@ -43,10 +46,9 @@ async function Connect() {
   return <ConnectApps mcp={`${publicOrigin(await headers())}/mcp`} demo={demo} apps={apps} />;
 }
 
-const day = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });
-
 /** What signed-out visitors see: a finished conversation about the demo's own numbers. No model is called. */
 async function sample(): Promise<Message[]> {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: await zone() });
   const tomorrow = day.format(Date.now() + 86_400_000);
   const [feed, report] = await Promise.all([posts(today()), loadReport(parseRange({ range: '30' }, today()), today())]);
   const items = await postItems(new Refs([]), feed.filter(p => day.format(new Date(p.publishDate)) === tomorrow)

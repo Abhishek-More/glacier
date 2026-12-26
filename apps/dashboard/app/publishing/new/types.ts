@@ -1,4 +1,5 @@
 import type postgres from 'postgres';
+import type { Cover } from '../../../components/cover-picker';
 
 export type Visibility = 'public' | 'private' | 'unlisted';
 
@@ -13,12 +14,42 @@ export type PublishInput = {
   requestId: string;
   source: { videoId: string } | { uploadId: string };
   brandId: string | null;
+  tags: string[];
+  /** `ms` is the moment in the video the cover shows, or null for an image of its own. */
+  cover: { uploadId: string; ms: number | null } | null;
   /** Told to Instagram, which may label the post. */
   madeWithAi: boolean;
   type: 'draft' | 'now' | 'schedule';
   date: string;
   destinations: { id: string; title: string; caption: string; hashtags: string; visibility: Visibility }[];
 };
+
+export type Source = { kind: 'video'; id: string } | { kind: 'upload'; id: string; name: string; url: string; /** Its stored address. */ path: string; bytes: number | null };
+export type Fields = { title: string; body: string; hashtags: string; visibility: Visibility };
+
+/** What a new post starts from: an unfinished one, or a copy of another. */
+export type Start = {
+  /** Kept with an unfinished post, so sending it again can't add what an unconfirmed send already did. */
+  requestId?: string;
+  source: Source | null;
+  brandKey: string;
+  selected: string[];
+  productIds: string[];
+  /** By platform, or SHARED for all of them. */
+  edits: Record<string, Partial<Fields>>;
+  ai: boolean | null;
+  tags: string[];
+  cover: Cover | null;
+  type: PublishInput['type'];
+  date: string;
+  time: string;
+  slot?: string | null;
+  /** What couldn't come along. */
+  note?: string;
+};
+/** Stands in for a brand id where there is none. */
+export const NONE = 'none';
+export const SHARED = 'shared';
 
 export type Brand = { id: string; name: string; defaultCaption: string; hashtags: string; disclosure: string; madeWithAi: boolean };
 /** A connected channel; brandId is null if neither a saved route nor a unique name matches. */

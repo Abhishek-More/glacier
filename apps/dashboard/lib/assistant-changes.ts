@@ -3,15 +3,18 @@ import { z } from 'zod';
 import { MAX_CHANNELS, publishableRenders, type PublishInput } from '../app/publishing/new/types';
 import { ALERTS, type AlertSettings } from './alerts';
 import { brandOf, state, text, tool, type Directory } from './assistant-tools';
+import { brandBestTimes } from './best-times';
 import { brandSettings, type Brand } from './brands';
 import { MAX_REPLY, type ChangeView, type Upload } from './chat';
 import { commentControl } from './comments';
 import { alertSettings, read } from './data';
-import { platform, today, ZONE } from './format';
+import { platform, today, zoneLabel } from './format';
 import { captionLimit, postCopy, tagList } from './hashtags';
 import { LEAD_MS, postProblem, type Operation } from './post-rules';
-import { channels, posts, type Post } from './posts';
+import { channels, posts, settle, type Post } from './posts';
 import { instant, openSlots } from './slots';
+import { can } from './studio';
+import { zone } from './zone';
 
 type AlertKey = (typeof ALERTS)[number]['key'];
 /** What a card, or a change offered over /mcp, does when it's confirmed. Stored in chat_changes, run by app/chat-actions.ts through each page's own action. */
@@ -28,13 +31,21 @@ const DAY = 86_400_000;
 const MAX_POSTS = 20;
 const OFFERED = { card: 'Shown below your reply. Nothing has changed yet.' };
 const LOCAL = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
-const TIME = text('New York time, YYYY-MM-DDTHH:MM.');
+const TIME = text('In the workspace’s time zone, YYYY-MM-DDTHH:MM.');
 const PLATFORMS = z.array(z.enum(['YouTube', 'Facebook', 'Instagram'])).nullable().describe('Only these platforms. Null for all.');
 
-const clock = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' });
-const date = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' });
-const longDate = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'long', month: 'long', day: 'numeric' });
-const parseTime = (time: string) => LOCAL.test(time) ? new Date(instant(time.slice(0, 10), time.slice(11))) : null;
+/** Reads and writes times on the workspace's clock, which `label` names. */
+async function clocks() {
+  const timeZone = await zone();
+  return {
+    timeZone, label: zoneLabel(timeZone),
+    clock: new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }),
+    date: new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' }),
+    longDate: new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric' }),
+    parse: (time: string) => LOCAL.test(time) ? new Date(instant(time.slice(0, 10), time.slice(11), timeZone)) : null,
+  };
+}
+type Clocks = Awaited<ReturnType<typeof clocks>>;
 const daily = (time: string) => new Date(`2000-01-01T${time}:00Z`).toLocaleTimeString('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' });
 const onPlatform = (wanted: string[] | null, identifier: string) => !wanted || wanted.includes(platform(identifier).name);
 
@@ -48,7 +59,7 @@ const POST_CARDS = {
 } as const satisfies Record<string, { operation: Operation; button: string; dismiss: string }>;
 
 /** The big "9:00 AM → 12:00 PM" line, and what the receipt says afterwards. */
-function step(action: keyof typeof POST_CARDS, post: Post, at: Date | null) {
+function step(action: keyof typeof POST_CARDS, post: Post, at: Date | null, { clock, date, longDate, label }: Clocks) {
   const was = new Date(post.publishDate);
   const from = state(post) === 'Scheduled' ? clock.format(was) : state(post);
   if (action === 'draft') return { from, to: 'Draft', day: longDate.format(was), said: 'Moved to drafts' };
@@ -58,7 +69,7 @@ function step(action: keyof typeof POST_CARDS, post: Post, at: Date | null) {
   const moved = date.format(was) !== date.format(next);
   return {
     from: moved && from !== 'Draft' ? `${date.format(was)}, ${from}` : from, to: moved ? `${date.format(next)}, ${clock.format(next)}` : clock.format(next),
-    day: moved ? 'New York time' : `${longDate.format(next)}, New York time`,
+    day: moved ? label : `${longDate.format(next)}, ${label}`,
     said: `${action === 'move' ? 'Moved to' : 'Scheduled for'} ${date.format(next)}, ${clock.format(next)}`,
   };
 }
@@ -84,11 +95,11 @@ async function uploadFor({ url }: Upload, brandId: string): Promise<Render> {
 }
 
 /** The next free posting time for a brand, as the composer suggests it. */
-async function nextSlot(brand: Brand, accounts: string[], offered: Set<string>) {
-  const data = await posts(today());
+async function nextSlot(brand: Brand, accounts: string[], offered: Set<string>, zone: string) {
+  const [data, best] = await Promise.all([posts(today()), brand.times.length ? null : settle(brandBestTimes())]);
   const ids = new Set(accounts);
   const slot = openSlots({
-    times: brand.times, now: Date.now(),
+    times: brand.times.length ? brand.times : best?.get(brand.id)?.map(b => b.time).sort() ?? [], now: Date.now(), zone,
     taken: data.filter(p => ids.has(p.integration.id)).map(p => Date.parse(p.publishDate)),
   }).find(at => !offered.has(`${brand.id} ${at}`));
   if (!slot) return null;
@@ -113,6 +124,7 @@ const names = (brands: Directory) => brands.map(b => b.name).join(', ');
 export const CHANGE_TOOLS = {
   change_posts: tool({
     doing: 'Checking the posts', did: 'Checked the posts',
+    needs: 'editor',
     about: `Offers to change scheduled, draft or failed posts from list_posts. move sets a new time; approve schedules a draft, keeping its time when time is null; draft takes a scheduled post off the schedule; cancel deletes it; publish_now is for drafts; retry is for failed posts. Put every post for the same action in one call.`,
     input: z.object({
       action: z.enum(['move', 'approve', 'draft', 'cancel', 'publish_now', 'retry']),
@@ -121,7 +133,7 @@ export const CHANGE_TOOLS = {
     async run({ action, posts: wanted, platforms }, { refs, offer }) {
       if (!wanted.length) return { error: 'Name at least one post.' };
       const { operation, button, dismiss } = POST_CARDS[action];
-      const data = await posts(today());
+      const [data, local] = await Promise.all([posts(today()), clocks()]);
       const live = new Map(data.map(p => [p.id, p]));
       const items: NonNullable<ChangeView['items']> = [];
       const changes: (Action & { type: 'posts' })['posts'] = [];
@@ -130,7 +142,7 @@ export const CHANGE_TOOLS = {
         const found = await refs.find(ref);
         if (found?.kind !== 'posts' || !('channels' in found.item)) return { error: `Unknown post ${ref}. Use list_posts first.` };
         const { item } = found;
-        const at = time && (action === 'move' || action === 'approve') ? parseTime(time) : null;
+        const at = time && (action === 'move' || action === 'approve') ? local.parse(time) : null;
         if (action === 'move' && !at) return { error: 'Give each post a new time as YYYY-MM-DDTHH:MM.' };
         if (at && (at.getTime() < Date.now() + LEAD_MS || at.getTime() > Date.now() + 365 * DAY)) return { error: 'Times must be at least 2 minutes ahead and within a year.' };
         const picked: Post[] = [];
@@ -141,7 +153,7 @@ export const CHANGE_TOOLS = {
           else skipped.push(`${item.title}, ${platform(channel.platform).name}: ${why}`);
         }
         if (!picked.length) continue;
-        const { said, ...change } = step(action, picked[0], at);
+        const { said, ...change } = step(action, picked[0], at, local);
         items.push({ title: item.title, detail: [...new Set(picked.map(p => p.integration.name))].join(', '), preview: item.preview, platforms: picked.map(p => p.integration.providerIdentifier), ...change });
         changes.push(...picked.map(p => ({ id: p.id, date: p.publishDate, ...(at && { at: at.toISOString() }), platform: p.integration.providerIdentifier, title: item.title, said })));
       }
@@ -163,6 +175,7 @@ export const CHANGE_TOOLS = {
   }),
   answer_comment: tool({
     doing: 'Preparing a reply', did: 'Prepared replies',
+    needs: 'editor',
     about: `Offers to reply to one viewer comment from list_comments, or to ignore it. Null text uses the suggested reply. Write replies in the brand's casual voice, up to ${MAX_REPLY} characters. Call once per comment.`,
     input: z.object({ ref: z.string().describe('A comment ref from list_comments.'), action: z.enum(['reply', 'ignore']), text: text('The reply to send.') }),
     async run({ ref, action, text: words }, { refs, offer }) {
@@ -189,13 +202,17 @@ export const CHANGE_TOOLS = {
   }),
   post_video: tool({
     doing: 'Preparing the post', did: 'Prepared the post',
-    about: "Offers to post a finished video from list_videos that isn't scheduled yet, or a video the operator attached. Null time picks the brand's next free time. Null title, caption and hashtags use the video's own with the brand's defaults. Call once per video.",
+    needs: 'contributor',
+    about: "Offers to post a finished video from list_videos that isn't scheduled yet, or a video the operator attached. For a contributor it is always a draft for approval. Null time picks the brand's next free time. Null title, caption and hashtags use the video's own with the brand's defaults. Call once per video.",
     input: z.object({
       ref: z.string().describe('A video ref from list_videos, or an attached one, such as u1.'), brand: text('Brand or account name for an attached video, which needs one. Null for the others.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
       title: text('Up to 100 characters. An attached video needs one.'), caption: text('Without hashtags.'), hashtags: text('Separated by spaces.'),
       made_with_ai: z.boolean().nullable().describe("Whether AI made the video, which Instagram may label. Only set it when the operator says so. Null repeats the brand's last Instagram post."),
     }),
-    async run({ ref, brand: wanted, when, time, platforms, title, caption, hashtags, made_with_ai }, { refs, uploads, slots, brands, offer }) {
+    async run({ ref, brand: wanted, when: asked, time, platforms, title, caption, hashtags, made_with_ai }, { refs, uploads, slots, brands, offer }) {
+      const [editor, { timeZone, label, clock, date, longDate, parse }] = await Promise.all([can('editor'), clocks()]);
+      // publish() saves a contributor's post this way whatever is asked, so the card has to say it.
+      const when = editor ? asked : 'draft';
       const upload = uploads.get(ref.trim());
       const found = await refs.find(ref);
       if (!upload && found?.kind !== 'videos') return { error: `Unknown video ${ref}. Use list_videos first.` };
@@ -214,7 +231,7 @@ export const CHANGE_TOOLS = {
         return { error: posted.length ? `This video already has a post on ${posted.map(c => `${c.name}, ${platform(c.identifier).name}`).join(' and ')}. A video goes to each account once.`
           : 'No connected account can take this video. The account may need reconnecting in [Channels](/channels).' };
       }
-      const at = when === 'now' ? new Date() : time ? parseTime(time) : await nextSlot(brand, accounts, slots);
+      const at = when === 'now' ? new Date() : time ? parse(time) : await nextSlot(brand, accounts, slots, timeZone);
       if (!at) return { error: time ? 'Write the time as YYYY-MM-DDTHH:MM.' : 'There is no free time in the next two weeks. Ask for one.' };
       if (when === 'schedule' && (at.getTime() < Date.now() + 5 * 60_000 || at.getTime() > Date.now() + 365 * DAY)) return { error: 'Schedule at least 5 minutes ahead and within a year.' };
       const copy = postCopy(render.caption, { defaultCaption: brand.default_caption, hashtags: brand.hashtags });
@@ -232,20 +249,22 @@ export const CHANGE_TOOLS = {
         action: { type: 'publish', title: name, input: {
           requestId: crypto.randomUUID(), source: upload ? { uploadId: id } : { videoId: id }, brandId: brand.id, madeWithAi, type: when, date: at.toISOString(),
           destinations: targets.map(c => ({ id: c.id, title: platform(c.identifier).key === 'instagram' ? '' : name, caption: body, hashtags: tags, visibility: 'public' })),
+          tags: [], cover: null,
         } },
         view: {
           items: [{ title: name, detail: [...new Set(targets.map(c => c.name))].join(', '), preview: render.preview, platforms: targets.map(c => c.identifier),
-            ...when === 'now' ? { to: 'Now' } : when === 'draft' ? { to: 'Draft', day: `${longDate.format(at)}, ${clock.format(at)}` } : { to: clock.format(at), day: `${longDate.format(at)}, New York time` } }],
-          text: full, confirm: { now: 'Publish now', draft: 'Save draft', schedule: 'Schedule' }[when], dismiss: 'Not now',
-          note: [when === 'now' && 'It goes out publicly right away.',
+            ...when === 'now' ? { to: 'Now' } : when === 'draft' ? { to: 'Draft', day: `${longDate.format(at)}, ${clock.format(at)}` } : { to: clock.format(at), day: `${longDate.format(at)}, ${label}` } }],
+          text: full, confirm: editor ? { now: 'Publish now', draft: 'Save draft', schedule: 'Schedule' }[when] : 'Save for approval', dismiss: 'Not now',
+          note: [when === 'now' && 'It goes out publicly right away.', !editor && 'It goes out once an editor or the owner approves it.',
             onInstagram && `Instagram is told it was ${madeWithAi ? '' : 'not '}made with AI.`].filter(Boolean).join(' ') || undefined,
         },
       });
-      return { ...OFFERED, time: when === 'now' ? 'now' : `${date.format(at)}, ${clock.format(at)}`, accounts: targets.map(c => `${c.name} on ${platform(c.identifier).name}`), title: name };
+      return { ...OFFERED, ...(!editor && { saves_as: 'a draft that an editor or the owner has to approve' }), time: when === 'now' ? 'now' : `${date.format(at)}, ${clock.format(at)}`, accounts: targets.map(c => `${c.name} on ${platform(c.identifier).name}`), title: name };
     },
   }),
   pause: tool({
     doing: 'Checking comments', did: 'Checked comments',
+    needs: 'editor',
     about: 'Offers to pause or resume comments for every brand. While paused, new comments are not loaded and nothing is sent. For one brand use change_brand. Posts can only be held one by one, by moving them to drafts with change_posts.',
     input: z.object({ paused: z.boolean() }),
     async run({ paused }, { offer }) {
@@ -265,7 +284,8 @@ export const CHANGE_TOOLS = {
   }),
   change_brand: tool({
     doing: 'Checking the brand', did: 'Checked the brand',
-    about: "Offers to change one brand's settings: whether its comment replies are on, its usual New York posting times, default caption and hashtags. The times are only suggested when scheduling; nothing posts by itself. Null leaves a setting as it is.",
+    needs: 'editor',
+    about: "Offers to change one brand's settings: whether its comment replies are on, its usual posting times in the workspace’s time zone, default caption and hashtags. The times are only suggested when scheduling; nothing posts by itself. Null leaves a setting as it is.",
     input: z.object({
       brand: z.string(), replies: z.enum(['active', 'paused']).nullable(), times: z.array(z.string()).nullable().describe('Every time, HH:MM in 24 hours. Replaces the current list.'),
       default_caption: text('Up to 1,000 characters. Empty clears it.'), hashtags: text('Up to 300 characters. Empty clears them.'),
@@ -292,7 +312,7 @@ export const CHANGE_TOOLS = {
     },
   }),
   change_alerts: tool({
-    doing: 'Checking your alerts', did: 'Checked your alerts', about: `Offers to turn email alerts on or off: ${ALERTS.map(a => `${a.key} (${a.label})`).join(', ')}.`,
+    doing: 'Checking your alerts', did: 'Checked your alerts', needs: 'owner', about: `Offers to turn email alerts on or off: ${ALERTS.map(a => `${a.key} (${a.label})`).join(', ')}.`,
     input: z.object({ alerts: z.array(z.object({ key: z.enum(ALERTS.map(a => a.key) as [AlertKey, ...AlertKey[]]), on: z.boolean() })) }),
     async run({ alerts }, { offer }) {
       const now = currentAlerts(await alertSettings());

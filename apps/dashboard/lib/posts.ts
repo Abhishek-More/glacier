@@ -4,6 +4,7 @@ import { cache } from 'react';
 import { read } from './data';
 import { demoChannels, demoPosts } from './demo';
 import { today } from './format';
+import type { Tone } from '../components/bits';
 import { isDemo } from './session';
 
 export type Channel = {
@@ -29,6 +30,22 @@ export type Post = {
   error: string | null;
   /** The upload began, so the platform may have it. */
   started: boolean;
+  /** Changes with every save, so nobody saves over a change they haven't seen. */
+  version: string;
+  /** Instagram has none. */
+  title: string;
+  visibility: 'public' | 'unlisted' | 'private';
+  madeWithAi: boolean;
+  /** `ms` is the moment in the video, unless the cover is its own picture. */
+  cover: { url: string; ms: number | null } | null;
+  /** The generated video it came from. */
+  videoId: string | null;
+  /** The video file. */
+  media: string;
+  /** A contributor's draft, which an editor has to approve. */
+  needsApproval: boolean;
+  /** Who made it, by email, when known. */
+  author: string | null;
   integration: { id: string; providerIdentifier: string; name: string; picture: string };
 };
 
@@ -50,12 +67,15 @@ export const timer = cache(() => read(async tx => {
   return { last: row?.last_seen ?? null, stopped: !row || Date.now() - row.last_seen.getTime() > TIMER_MS };
 }));
 
-/** `from` + columns for a Post; append `where ...`. Aliases p, a. */
+/** `from` + columns for a Post; append `where ...`. Aliases p, a, m. Not for the demo, which has no members. */
 export const postRows = (sql: Sql) => sql`
   select p.id, p.caption as content, p.publish_at as at, p.release_url as "releaseURL", p.release_id as "releaseId", p.error,
     case p.state when 'queued' then 'QUEUE' when 'failed' then 'ERROR' else upper(p.state) end as state, p.upload is not null as started,
+    p.xmin::text as version, p.title, p.visibility, p.made_with_ai as "madeWithAi", p.video_id as "videoId", p.media_url as media,
+    case when p.cover_url is not null then json_build_object('url', p.cover_url, 'ms', p.cover_ms) end as cover,
+    p.state = 'draft' and p.needs_approval as "needsApproval", m.email as author,
     json_build_object('id', a.id, 'providerIdentifier', a.platform, 'name', a.name, 'picture', a.picture) as integration
-  from posts p join accounts a on a.id = p.account_id`;
+  from posts p join accounts a on a.id = p.account_id left join members m on m.id = p.created_by`;
 export const toPost = ({ at, ...post }: Row): Post => ({ ...post, publishDate: at.toISOString() });
 
 /** Posts from `from` up to, not including, `to`. */
@@ -94,3 +114,4 @@ export const POST_STATE = {
   PUBLISHED: ['Published', 'success'],
   ERROR: ['Failed', 'danger'],
 } as const;
+export const postStatus = (post: Post): readonly [string, Tone] => post.needsApproval ? ['Needs approval', 'warning'] : POST_STATE[post.state];

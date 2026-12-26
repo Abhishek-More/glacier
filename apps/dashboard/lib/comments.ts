@@ -120,6 +120,12 @@ export const replyVideos = (brand: string) => read(tx => tx<{ id: string; title:
     or exists (select 1 from comment_templates ct where ct.video_id = v.id))
   order by v.created_at desc, v.id`);
 
+/** The approved replies a person can start from when answering this comment: its video's own first, then the brand's. */
+export const savedReplies = ({ brand_id, video_id }: Pick<Comment, 'brand_id' | 'video_id'>) => read(async tx => (await tx<{ topic: string; text: string }[]>`
+  select r->>'intent' as topic, r->>'text' as text from comment_templates t, jsonb_array_elements(t.replies) with ordinality e(r, n)
+  where t.niche_id = ${brand_id} and t.approved_at is not null and (t.video_id is null or t.video_id = ${video_id})
+  order by t.video_id is null, n`).map(({ topic, text }) => ({ topic: topic[0] + topic.slice(1).toLowerCase().replaceAll('_', ' '), text })));
+
 const UUID = z.uuid();
 export const isId = (value: unknown): value is string => UUID.safeParse(value).success;
 

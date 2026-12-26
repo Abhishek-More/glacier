@@ -23,12 +23,13 @@ function groupTopics(replies: Reply[]) {
   return [...groups.values()];
 }
 
-export function BankEditor({ brand, brandId, video, bank }: {
-  brand: string; brandId: string; video: { id: string; title: string } | null; bank: Bank | null;
+/** Everyone can read a set. Only an `editor` gets the buttons that change it. */
+export function BankEditor({ brand, brandId, video, bank, editor }: {
+  brand: string; brandId: string; video: { id: string; title: string } | null; bank: Bank | null; editor: boolean;
 }) {
   const [topics, setTopics] = useState(() => groupTopics(bank?.replies ?? []));
   const [first, setFirst] = useState(bank?.first_comment ?? '');
-  const [editing, setEditing] = useState<number | 'first' | null>(bank ? null : 'first');
+  const [editing, setEditing] = useState<number | 'first' | null>(bank || !editor ? null : 'first');
   const [dirty, setDirty] = useState(false);
   const [result, run, pending] = useActionState(async (_: Result, data: FormData) => {
     const action = data.get('action');
@@ -55,7 +56,7 @@ export function BankEditor({ brand, brandId, video, bank }: {
     setDirty(true);
   };
   const count = topics.reduce((sum, topic) => sum + topic.variations.length, 0);
-  const editButton = (index: number | 'first') => <Button type="button" variant="ghost" className="text-muted-foreground" onClick={() => setEditing(index === editing ? null : index)}>
+  const editButton = (index: number | 'first') => editor && <Button type="button" variant="ghost" className="text-muted-foreground" onClick={() => setEditing(index === editing ? null : index)}>
     {index === editing ? <><Check />Done</> : <><Pencil />Edit</>}
   </Button>;
   return <form action={run}>
@@ -80,10 +81,10 @@ export function BankEditor({ brand, brandId, video, bank }: {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 pt-5 pb-2">
         <h3 className="text-lg font-semibold">Replies by topic</h3>
-        <Button type="button" variant="outline" disabled={count >= 40} onClick={() => {
+        {editor && <Button type="button" variant="outline" disabled={count >= 40} onClick={() => {
           setEditing(topics.length); setDirty(true);
           setTopics([...topics, { name: '', description: '', keyword: '', variations: [''] }]);
-        }}><Plus />Add topic</Button>
+        }}><Plus />Add topic</Button>}
       </div>
       {topics.map((topic, i) => <div key={i} className="space-y-2.5 border-b py-4">
         <div className="flex items-center justify-between gap-2">
@@ -109,8 +110,9 @@ export function BankEditor({ brand, brandId, video, bank }: {
       </div>)}
       <div className="flex flex-wrap items-center justify-between gap-3 py-6">
         <div><p className="text-[15px] font-semibold">{first.trim() && '1 first comment and '}{count} {count === 1 ? 'reply' : 'replies'}</p>
-          <p className="mt-1 text-muted-foreground">{bank?.approved_at ? 'Saving changes removes approval until you approve again.' : 'Only the saved version can be approved.'}</p></div>
-        {dirty || !bank ? <div className="flex gap-2">
+          <p className="mt-1 text-muted-foreground">{!editor ? 'Only an editor or the owner can change these.'
+            : bank?.approved_at ? 'Saving changes removes approval until you approve again.' : 'Only the saved version can be approved.'}</p></div>
+        {!editor ? null : dirty || !bank ? <div className="flex gap-2">
           {dirty && <Button variant="outline" type="button" onClick={() => { setTopics(groupTopics(bank?.replies ?? [])); setFirst(bank?.first_comment ?? ''); setEditing(null); setDirty(false); }}>Discard changes</Button>}
           <Button type="submit" name="action" value="save" size="lg" disabled={!dirty}>Save draft</Button>
         </div> : bank.approved_at ? <Button type="submit" name="action" value="revoke" variant="destructive">Revoke approval</Button>

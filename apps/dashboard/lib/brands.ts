@@ -2,8 +2,8 @@ import 'server-only';
 import type postgres from 'postgres';
 import { currentLinks, savedChannels } from './channel-mapping';
 import { read } from './data';
-import { ZONE } from './format';
 import { currentChannels } from './posts';
+import { zone } from './zone';
 
 type Tx = postgres.TransactionSql;
 
@@ -16,7 +16,7 @@ export type Brand = {
   niche: string;
   /** Paused holds comment replies, not posts or first comments. */
   status: 'active' | 'paused';
-  /** Usual 'HH:MM' posting times in ZONE, which Compose suggests. */
+  /** Usual 'HH:MM' posting times in the workspace's zone, which Compose suggests. */
   times: string[];
   default_caption: string;
   hashtags: string;
@@ -25,18 +25,30 @@ export type Brand = {
   channels: { id: string; platform: string }[];
 };
 
-/** A niche's (alias n) posting times as today's 'HH:MM' in ZONE. */
-export const localTimes = (tx: Tx) => tx`array(select to_char(((now() at time zone n.time_zone)::date + t)
-  at time zone n.time_zone at time zone ${ZONE}, 'HH24:MI') from unnest(n.publish_times) t order by 1)`;
+/** A niche's (alias n) posting times as today's 'HH:MM' in `zone`. */
+export const localTimes = (tx: Tx, zone: string) => tx`array(select to_char(((now() at time zone n.time_zone)::date + t)
+  at time zone n.time_zone at time zone ${zone}, 'HH24:MI') from unnest(n.publish_times) t order by 1)`;
+
+/** Moves the workspace to another zone. A brand that posts at 9:00 still posts at 9:00, on the new clock. */
+export async function moveZone(tx: Tx, zone: string) {
+  const [{ old }] = await tx<{ old: string }[]>`select time_zone as old from workspaces for update`;
+  await tx`update workspaces set time_zone = ${zone}`;
+  // Brands not saved since zones were added can still be in another one, so theirs are read on the old clock first.
+  await tx`update niches n set time_zone = ${zone},
+    publish_times = case when n.time_zone = ${old} then n.publish_times else ${localTimes(tx, old)}::time[] end`;
+}
 
 /** Whether a niche's (alias n) latest Instagram post was marked as made with AI. */
 export const lastMadeWithAi = (tx: Tx) => tx`coalesce((select p.made_with_ai from posts p join channels c on c.integration_id = p.account_id
   where c.niche_id = n.id and c.platform = 'instagram' order by p.publish_at desc limit 1), false)`;
 
-export const brandSettings = () => read(async tx => [...await tx<Brand[]>`
-  select n.id, n.xmin::text as version, coalesce(nullif(n.brand_name, ''), n.name) as name, n.name as niche, n.status,
-    ${localTimes(tx)} as times, n.default_caption, n.hashtags, ${lastMadeWithAi(tx)} as made_with_ai, ${savedChannels(tx)} as channels
-  from niches n order by 3`]);
+export async function brandSettings() {
+  const local = await zone();
+  return read(async tx => [...await tx<Brand[]>`
+    select n.id, n.xmin::text as version, coalesce(nullif(n.brand_name, ''), n.name) as name, n.name as niche, n.status,
+      ${localTimes(tx, local)} as times, n.default_caption, n.hashtags, ${lastMadeWithAi(tx)} as made_with_ai, ${savedChannels(tx)} as channels
+    from niches n order by 3`]);
+}
 
 /** The brand with this name, made if there is none. */
 async function named(tx: Tx, name: string) {

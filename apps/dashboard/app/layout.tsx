@@ -6,7 +6,7 @@ import { AppSidebar, DemoBanner, SidebarNav } from '../components/app-sidebar';
 import { ThemeSync } from '../components/theme';
 import { SidebarInset, SidebarProvider } from '../components/ui/sidebar';
 import { isStudio } from '../lib/data';
-import { isDemo } from '../lib/session';
+import { isDemo, session } from '../lib/session';
 import './globals.css';
 
 export const metadata = { title: 'Glacier', description: 'Social media manager' };
@@ -29,10 +29,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 async function Navigation() {
   await io();
   // Without the database, show everything: each page says what is wrong.
-  return <AppSidebar studio={await isStudio().catch(() => true)} />;
+  const [studio, who] = await Promise.all([isStudio(), session()]).catch(() => [true, null] as const);
+  return <AppSidebar studio={studio} role={who?.role} />;
 }
 
 async function Demo() {
   await io(); // Checking a session reads the clock.
-  return await isDemo() && <DemoBanner />;
+  return await isDemo().catch(() => false) && <DemoBanner />;
 }

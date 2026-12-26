@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { video as getVideo, read, studioPage, type Script, type Visual } from '../../../lib/data';
-import { studioAccess } from '../../../lib/studio';
+import { can, studioAccess } from '../../../lib/studio';
 import { publishableRenders } from '../../publishing/new/types';
 import { clock, compact, today } from '../../../lib/format';
 import { POST_STATE, posts, released, settle } from '../../../lib/posts';
@@ -32,12 +32,12 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const v = await getVideo(id);
   if (!v) notFound();
-  const [scheduled, [{ eligible }], access] = await Promise.all([
+  const [scheduled, [{ eligible }], access, contributor] = await Promise.all([
     v.post_ids.length ? settle(posts(today())) : null,
     read(tx => tx<{ eligible: boolean }[]>`select exists(select 1 from ${publishableRenders(tx)} and v.id = ${id}) as eligible`),
-    studioAccess(),
+    studioAccess(), can('contributor'),
   ]);
-  const publishable = eligible && access !== 'disabled';
+  const publishable = eligible && access !== 'disabled' && contributor;
   const linked = scheduled?.filter(p => v.post_ids.includes(p.id)) ?? [];
   const published = linked.filter(released);
   const counters = await videoCounters(published, linked.filter(p => !released(p)).map(p => p.id));

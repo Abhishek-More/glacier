@@ -3,13 +3,13 @@ import { realpath, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { ReadableStream } from 'node:stream/web';
 
-// Serves stored videos on installs without R2. Public on purpose: platforms and the publisher fetch without a session.
-const SEGMENT = /^[\w-]+(\.mp4)?$/;
+// Serves stored videos and covers on installs without R2. Public on purpose: platforms and the publisher fetch without a session.
+const SEGMENT = /^[\w-]+(\.(mp4|jpg))?$/;
 
 /** The real file behind a path, or null when there is none inside the folder. */
 async function locate(path: string[]) {
   const folder = process.env.UPLOAD_DIRECTORY;
-  if (!folder || !path.at(-1)?.endsWith('.mp4') || !path.every(part => SEGMENT.test(part))) return null;
+  if (!folder || !/\.(mp4|jpg)$/.test(path.at(-1) ?? '') || !path.every(part => SEGMENT.test(part))) return null;
   try {
     const root = await realpath(/* turbopackIgnore: true */ folder);
     // Follows links before checking, so one that points out of the folder is not served.
@@ -47,7 +47,9 @@ export async function GET(request: Request, { params }: RouteContext<'/media/[..
     status: range ? 206 : 200,
     headers: {
       // Next 16.5 drops Content-Length from route handlers, so the publisher reads the size from Content-Range.
-      'Content-Type': 'video/mp4', 'Content-Length': String(end - start + 1), 'Accept-Ranges': 'bytes',
+      'Content-Type': file.endsWith('.jpg') ? 'image/jpeg' : 'video/mp4', 'Content-Length': String(end - start + 1), 'Accept-Ranges': 'bytes',
+      // Lets the cover picker read a frame when the dashboard is open at another address than MEDIA_URL.
+      'Access-Control-Allow-Origin': '*',
       // Stored names are random and never reused.
       'Cache-Control': 'public, max-age=31536000, immutable',
       ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }),

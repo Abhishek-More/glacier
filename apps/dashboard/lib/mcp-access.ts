@@ -6,9 +6,9 @@ import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { z } from 'zod';
 import { read, write } from './data';
 import { systemDb } from './db';
-import { signature, studioNeedsLogin } from './session';
+import { signature, studioNeedsLogin, type Role } from './session';
 
-// OAuth 2.1 for /mcp: someone signed in allows an app once for their workspace, then it renews its own access.
+// OAuth 2.1 for /mcp: someone signed in allows an app once to act as them, then it renews its own access.
 /** The apps Glacier knows, by the client metadata address each one publishes. Any other app can ask too, and is shown as unknown. */
 const CLIENTS = {
   'https://claude.ai/oauth/mcp-oauth-client-metadata': { name: 'Claude', app: 'claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] },
@@ -154,7 +154,7 @@ export function backToApp({ redirect_uri, state }: SignIn, origin: string, answe
   return url.href;
 }
 
-/** Records the yes for the signed-in workspace and returns the one-time code. Call requireWrite() first. */
+/** Records the signed-in member's yes and returns the one-time code. Call requireWrite() first. */
 export async function grant({ client_id, redirect_uri, code_challenge }: SignIn, name: string) {
   const id = await write(async tx => {
     await tx`delete from mcp_connections where connected_at is null and created_at < now() - interval '10 minutes'`;
@@ -201,16 +201,21 @@ export async function exchange(form: URLSearchParams) {
   }
 }
 
-/** The workspace an /mcp request may act for, or null when its access was never given or was taken back. */
+/**
+ * The member an /mcp request acts for, with their role as it is now. Null when access was never given or was taken back,
+ * or once that member was removed.
+ */
 export async function accessWorkspace(token: string) {
   const access = verify('access', token);
   if (!access) return null;
-  const [row] = await systemDb()<{ workspace: string; studio: boolean }[]>`update mcp_connections c set last_used_at = now() from workspaces w
-    where c.id = ${access.id} and c.connected_at is not null and w.id = c.workspace_id returning w.id as workspace, w.studio`;
+  const [row] = await systemDb()<{ workspace: string; member: string; role: Role; studio: boolean }[]>`
+    update mcp_connections c set last_used_at = now() from members m join workspaces w on w.id = m.workspace_id
+    where c.id = ${access.id} and c.connected_at is not null and m.id = c.member_id and m.workspace_id = c.workspace_id
+    returning w.id as workspace, m.id as member, m.role, w.studio`;
   return row ?? null;
 }
 
-/** Everything with access, oldest first. `app` is null for apps Glacier doesn't know. */
+/** Every app this member allowed, oldest first. `app` is null for apps Glacier doesn't know. */
 export async function connections() {
   const rows = await read(tx => tx<{ id: string; client_id: string; name: string; since: Date; used: Date | null }[]>`
     select id, client_id, name, connected_at as since, last_used_at as used from mcp_connections

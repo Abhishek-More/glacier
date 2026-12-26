@@ -129,6 +129,22 @@ create view demo.follower_daily as
     rows between unbounded preceding and 1 preceding), 0))::bigint as followers
   from demo.daily d join demo.accounts a on a.id = d.integration_id where d.day > (now() at time zone 'UTC')::date - 180;
 
+-- Posted before the clips below, straight on the platforms. The evening ones did better, so there is a best time to find.
+create view demo.native_posts as
+  select a.id || ':native-' || n.i as id, a.id as integration_id, 'native-' || n.i as video_id, n.title, null::text as url, null::text as thumbnail_url,
+    (((now() at time zone 'America/New_York')::date - n.days) + make_interval(hours => n.hour, mins => 5)) at time zone 'America/New_York' as published_at,
+    now() - interval '20 minutes' as listed_at
+  from demo.accounts a join (values
+    (1, 'bouldering', 9, 19, 'Three warm-ups before you touch the wall'), (2, 'bouldering', 16, 12, 'Heel hook or toe hook?'),
+    (3, 'bouldering', 23, 19, 'Why your forearms give up first'), (4, 'bouldering', 31, 8, 'Chalk does less than you think'),
+    (5, 'bouldering', 38, 19, 'Read the route before you leave the mat'), (6, 'bouldering', 47, 12, 'How to fall without fear'),
+    (7, 'bouldering', 58, 8, 'Slopers: trust the friction'), (8, 'bouldering', 72, 19, 'One drill for better balance'),
+    (9, 'pickleball', 8, 20, 'The third shot drop, slowly'), (10, 'pickleball', 14, 12, 'Stop backing up on the return'),
+    (11, 'pickleball', 22, 20, 'Where to stand when your partner serves'), (12, 'pickleball', 30, 9, 'Soft hands win the kitchen'),
+    (13, 'pickleball', 39, 20, 'Call the middle ball early'), (14, 'pickleball', 46, 12, 'A return that buys you time'),
+    (15, 'pickleball', 57, 9, 'Two grips, one paddle'), (16, 'pickleball', 70, 20, 'When to speed it up')
+  ) n(i, niche, days, hour, title) on n.niche = a.niche;
+
 do $$
 declare
   p text;
@@ -140,26 +156,25 @@ begin
         case when s.platform = 'instagram' then (s.views * demo.noise('v' || s.post_id, 0.006, 0.02))::bigint end as saves,
         case when s.platform <> 'youtube' then (s.views * demo.noise('r' || s.post_id, 0.68, 0.86))::bigint end as reach,
         case when s.platform <> 'instagram' then (s.views * demo.noise('f' || s.post_id, 0.001, 0.004))::bigint end as follows,
-        (s.views * w.kept * c.duration)::bigint as watch_seconds, (w.kept * c.duration)::real as average_seconds,
+        (s.views * w.kept * s.duration)::bigint as watch_seconds, (w.kept * s.duration)::real as average_seconds,
         case when s.platform = 'youtube' then (100 * w.kept)::real end as average_percent,
         case when s.platform = 'instagram' then demo.noise('k' || s.post_id, 18, 42)::real end as skip_percent,
         case when s.platform <> 'instagram' then (select array_agg(greatest(0.08, w.kept * 1.9 * exp(-1.6 * i / 40.0) + demo.noise(s.post_id || i, -0.02, 0.02))::real order by i)
           from generate_series(0, 39) i) end as retention,
         s.checked_at as details_at
-      from demo.post_stats s join demo.calendar_posts p on p.id = s.post_id join demo.clips c on c.slug = p.slug
-      cross join lateral (select demo.noise('w' || s.post_id, 0.42, 0.78) as kept) w
+      from (
+        select s.*, c.duration from demo.post_stats s join demo.calendar_posts p on p.id = s.post_id join demo.clips c on c.slug = p.slug
+        union all
+        select n.id, n.integration_id, a.platform, n.video_id, n.published_at, n.listed_at, v.views, (v.views * demo.noise('l' || n.id, 0.035, 0.07))::bigint,
+          (v.views * demo.noise('c' || n.id, 0.002, 0.006))::bigint, demo.noise('d' || n.video_id, 24, 48)
+        from demo.native_posts n join demo.accounts a on a.id = n.integration_id cross join lateral (select (a.daily * demo.noise(n.id, 1.1, 2.4)
+          * case when extract(hour from n.published_at at time zone 'America/New_York') >= 18 then 1.6 else 1 end)::bigint as views) v
+      ) s cross join lateral (select demo.noise('w' || s.post_id, 0.42, 0.78) as kept) w
       where s.platform = %2$L$view$, p || '_videos', p);
   end loop;
 end
 $$;
 
-create view demo.native_posts as
-  select a.id || ':native-' || n.i as id, a.id as integration_id, 'native-' || n.i as video_id, n.title, null::text as url, null::text as thumbnail_url,
-    now() - make_interval(days => n.days) as published_at, now() - interval '20 minutes' as listed_at
-  from demo.accounts a join (values
-    (1, 'bouldering', 9, 'Three warm-ups before you touch the wall'), (2, 'bouldering', 16, 'Heel hook or toe hook?'),
-    (3, 'pickleball', 8, 'The third shot drop, slowly'), (4, 'pickleball', 14, 'Stop backing up on the return')
-  ) n(i, niche, days, title) on n.niche = a.niche where a.platform <> 'facebook';
 create view demo.audience as
   select a.id as integration_id, v.kind, v.key, v.percent::real as percent, now() - interval '3 hours' as synced_at
   from demo.accounts a cross join (values

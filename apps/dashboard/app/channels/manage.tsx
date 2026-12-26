@@ -12,6 +12,7 @@ import { Label } from '../../components/ui/label';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '../../components/ui/popover';
 import { platform } from '../../lib/format';
+import { cn } from '../../lib/utils';
 import { changeBrand, disconnect, forget } from './actions';
 
 const PROVIDERS = [
@@ -45,10 +46,10 @@ export function Connect({ guide }: { guide: boolean }) {
 
 type Brand = { id: string; name: string };
 
-function BrandForm({ id, brand, brands }: { id: string; brand?: string; brands: Brand[] }) {
+function BrandForm({ id, brand, brands, last }: { id: string; brand?: string; brands: Brand[]; last: boolean }) {
   const [error, run, pending] = useActionState(changeBrand, '');
   const [choice, choose] = useState(brand ?? (brands.length ? '' : 'new'));
-  return <form action={run} className="flex flex-col gap-2 border-b px-5 py-4">
+  return <form action={run} className={cn('flex flex-col gap-2 px-5 py-4', !last && 'border-b')}>
     <input type="hidden" name="id" value={id} />
     <Label className="flex-col items-stretch gap-1.5">Brand
       <NativeSelect name="brand" required className="w-full font-normal" value={choice} onChange={e => choose(e.target.value)}>
@@ -64,7 +65,8 @@ function BrandForm({ id, brand, brands }: { id: string; brand?: string; brands: 
   </form>;
 }
 
-export function Manage({ id, name, identifier, queued, brand, brands }: { id: string; name: string; identifier: string; queued: number; brand?: string; brands: Brand[] }) {
+/** Editors choose the brand. `owner` adds signing in again and disconnecting. */
+export function Manage({ id, name, identifier, queued, brand, brands, owner }: { id: string; name: string; identifier: string; queued: number; brand?: string; brands: Brand[]; owner: boolean }) {
   const [removeError, remove, removing] = useActionState(disconnect, '');
   const title = `${name} on ${platform(identifier).name}`;
   return <Popover>
@@ -75,24 +77,26 @@ export function Manage({ id, name, identifier, queued, brand, brands }: { id: st
       <PopoverHeader className="border-b px-5 py-3">
         <PopoverTitle className="truncate font-semibold">{title}</PopoverTitle>
       </PopoverHeader>
-      <BrandForm key={brand} id={id} brand={brand} brands={brands} />
-      <div className="flex flex-col gap-2 border-b px-5 py-4">
-        <Button variant="outline" nativeButton={false} render={<a href={`/channels/connect/${identifier}`} />}>Reconnect</Button>
-        <p className="text-[13px] text-muted-foreground">Sign in with the same account to renew its access.</p>
-      </div>
-      <form action={remove} className="flex flex-col gap-3 px-5 py-4">
-        <input type="hidden" name="id" value={id} />
-        <div className="rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive">
-          <p className="font-semibold">Disconnecting signs this account out</p>
-          <p>Its drafts, scheduled and failed posts are deleted{queued ? ` (${queued} scheduled in the next 30 days)` : ''}. Reconnecting won't restore them.</p>
+      <BrandForm key={brand} id={id} brand={brand} brands={brands} last={!owner} />
+      {owner && <>
+        <div className="flex flex-col gap-2 border-b px-5 py-4">
+          <Button variant="outline" nativeButton={false} render={<a href={`/channels/connect/${identifier}`} />}>Reconnect</Button>
+          <p className="text-[13px] text-muted-foreground">Sign in with the same account to renew its access.</p>
         </div>
-        <Label className="items-start leading-normal font-normal">
-          <Checkbox name="confirm" required className="mt-0.5" />
-          <span>I understand that {name}’s unpublished posts will be deleted.</span>
-        </Label>
-        <Button type="submit" variant="destructive" disabled={removing} aria-busy={removing}>Disconnect</Button>
-        <Alert message={removeError} />
-      </form>
+        <form action={remove} className="flex flex-col gap-3 px-5 py-4">
+          <input type="hidden" name="id" value={id} />
+          <div className="rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive">
+            <p className="font-semibold">Disconnecting signs this account out</p>
+            <p>Its drafts, scheduled and failed posts are deleted{queued ? ` (${queued} scheduled in the next 30 days)` : ''}. Reconnecting won't restore them.</p>
+          </div>
+          <Label className="items-start leading-normal font-normal">
+            <Checkbox name="confirm" required className="mt-0.5" />
+            <span>I understand that {name}’s unpublished posts will be deleted.</span>
+          </Label>
+          <Button type="submit" variant="destructive" disabled={removing} aria-busy={removing}>Disconnect</Button>
+          <Alert message={removeError} />
+        </form>
+      </>}
     </PopoverContent>
   </Popover>;
 }

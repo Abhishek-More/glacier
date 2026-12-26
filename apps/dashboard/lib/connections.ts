@@ -5,13 +5,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { giveBrands } from './brands';
 import { isStudio, write } from './data';
 import { systemDb } from './db';
-import { signedIn } from './session';
+import { session } from './session';
 import { cookie, publicOrigin } from './studio';
 
 type Provider = 'google' | 'meta';
 type Keys = { id: string; secret: string };
 type Found = Omit<Parameters<typeof saveAccount>[1], 'workspace_id' | 'platform'>;
-type Result = 'saved' | 'cancelled' | 'expired' | 'permissions' | 'none' | 'setup' | 'failed';
+type Result = 'saved' | 'cancelled' | 'expired' | 'owner' | 'permissions' | 'none' | 'setup' | 'failed';
 
 const CONNECT = 'glacier-connect';
 const CALLBACK = '/channels/callback';
@@ -58,12 +58,14 @@ export async function addMetaApp(workspace_id: string, { id, secret }: Keys): Pr
   return '';
 }
 
-/** GET /channels/connect/[platform]: sends the admin to Google or Meta with a one-time state cookie. */
+/** GET /channels/connect/[platform]: sends the owner to Google or Meta with a one-time state cookie. */
 export async function startConnection(request: NextRequest, platform: string) {
   if (!isPlatform(platform)) return new Response('Not found', { status: 404 });
   const origin = publicOrigin(request.headers);
-  const workspace = await signedIn();
-  if (!workspace) return NextResponse.redirect(new URL('/auth/login?next=/channels', origin));
+  const who = await session();
+  if (!who) return NextResponse.redirect(new URL('/auth/login?next=/channels', origin));
+  if (who.role !== 'owner') return NextResponse.redirect(new URL('/channels?connection=owner', origin));
+  const { workspace } = who;
   const { provider, scopes } = SIGN_IN[platform];
   const keys = await appKeys(provider, workspace);
   // Customers bring their own Meta app, so they get the guide.
@@ -93,8 +95,10 @@ export async function finishConnection(request: NextRequest, provider: string) {
 }
 
 async function connect(request: NextRequest, provider: Provider, origin: string): Promise<Result> {
-  const workspace_id = await signedIn();
-  if (!workspace_id) return 'expired';
+  const who = await session();
+  if (!who) return 'expired';
+  if (who.role !== 'owner') return 'owner';
+  const workspace_id = who.workspace;
   const { searchParams } = request.nextUrl;
   // The state cookie is the CSRF check: the provider's redirect carries no Origin header.
   const [state = '', platform = '', started] = (request.cookies.get(CONNECT)?.value ?? '').split(':');

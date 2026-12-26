@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { accessToken, metaProof, SignInEnded, type Account, type Platform } from '@glacier/accounts';
 import type postgres from 'postgres';
-import { facebook, instagram } from './meta.ts';
-import { Refused, SignedOut, type Job, type Release, type Upload } from './platform.ts';
-import { youtube } from './youtube.ts';
+import { facebook, facebookCover, instagram } from './meta.ts';
+import { call, Refused, SignedOut, type Job, type Release, type Upload } from './platform.ts';
+import { youtube, youtubeCover } from './youtube.ts';
 
 const PLATFORMS: Record<Platform, (job: Job) => Promise<Release>> = { youtube, facebook, instagram };
+// Set once the post is live. Instagram takes its cover along with the video.
+const COVERS: Partial<Record<Platform, (job: Job, id: string, image: Blob) => Promise<void>>> = { youtube: youtubeCover, facebook: facebookCover };
 // Retries after 2, 4, 8, 16 and 32 minutes, then a person decides.
 const ATTEMPTS = 6;
 // ponytail: five at once keeps a run inside its time; the rest go out on the next minute.
@@ -18,8 +20,25 @@ function readable(url: string) {
   return `http://127.0.0.1:${PORT || 3000}/media${url.slice(MEDIA_URL.length)}`;
 }
 
+/** Sets a live post's cover, or says why it couldn't. Never throws: nothing about a cover may fail or repeat a post that is out. */
+async function setCover(platform: Platform, job: Job, id: string | null): Promise<string | null> {
+  const set = COVERS[platform];
+  if (!set || !job.cover || !id) return null;
+  try {
+    // Not the run's own signal, which a long upload may have used up. The claim lasts longer than this.
+    const signal = AbortSignal.timeout(20_000);
+    const image = await call(readable(job.cover.url), {}, signal);
+    if (!image.ok) throw new Error(`Could not read the image (${image.status})`);
+    await set({ ...job, signal }, id, await image.blob());
+    return null;
+  } catch (error) {
+    return `The video is out, but its cover wasn’t accepted. ${(error as Error).message}`.slice(0, 500);
+  }
+}
+
 type Post = {
   id: string; account_id: string; title: string; caption: string; visibility: Job['visibility']; made_with_ai: boolean; media_url: string;
+  cover_url: string | null; cover_ms: number | null;
   upload: Upload | null; upload_started_at: Date | null; attempts: number;
 };
 export type Summary = { published: number; waiting: number; failed: number };
@@ -58,7 +77,7 @@ export async function publishDue(sql: postgres.Sql, ms: number): Promise<Summary
       where case when p.state = 'queued' then p.publish_at else coalesce(p.next_at, p.publish_at) end <= now()
         and p.state in ('queued', 'publishing') and (p.claimed_until is null or p.claimed_until < now())
       order by next.turn, next.due limit ${BATCH} for update of p skip locked)
-    returning id, account_id, title, caption, visibility, made_with_ai, media_url, upload, upload_started_at, attempts`;
+    returning id, account_id, title, caption, visibility, made_with_ai, media_url, cover_url, cover_ms, upload, upload_started_at, attempts`;
   const signal = AbortSignal.timeout(ms);
   // One post losing the database must not cut the others short. Its claim ends and the next run asks the platform.
   const results = await Promise.allSettled(posts.map(post => publish(sql, post, claim, signal)));
@@ -88,15 +107,19 @@ async function publish(sql: postgres.Sql, post: Post, claim: string, signal: Abo
     if (account.reconnect) return await fail(`This channel is signed out. Reconnect it, then retry.${asked ? ' The post may already be live; retrying checks first.' : ''}`, false);
     const token = await accessToken(sql, account);
     const proof = account.platform === 'youtube' ? '' : await metaProof(sql, account, token);
-    const done = await PLATFORMS[account.platform]({
+    const job: Job = {
       account: account.external_id, token, proof, title: post.title, caption: post.caption,
-      visibility: post.visibility, madeWithAi: post.made_with_ai, mediaUrl: readable(post.media_url), upload: post.upload, startedAt: post.upload_started_at, signal,
+      visibility: post.visibility, madeWithAi: post.made_with_ai, mediaUrl: readable(post.media_url),
+      // As stored: Instagram downloads it itself.
+      cover: post.cover_url === null ? null : { url: post.cover_url, ms: post.cover_ms },
+      upload: post.upload, startedAt: post.upload_started_at, signal,
       async save(upload) {
         startedAt = new Date();
         const { count } = await sql`update posts set upload = ${sql.json(upload)}, upload_started_at = ${startedAt}, updated_at = now() where ${mine()}`;
         if (!count) throw new Error('Another run took over this post');
       },
-    });
+    };
+    const done = await PLATFORMS[account.platform](job);
     if (!done) {
       // Meta finishes a reel within minutes. After a day it won't, and only a person can tell what happened.
       if (startedAt && Date.now() - startedAt.getTime() > 86_400_000) {
@@ -105,8 +128,10 @@ async function publish(sql: postgres.Sql, post: Post, claim: string, signal: Abo
       await sql`update posts set next_at = now() + interval '30 seconds', ${release()} where ${mine()}`;
       return 'waiting';
     }
+    // Before saving that it is out: after a crash here, the next run finds the live post and sets the cover again.
+    const note = await setCover(account.platform, job, done.id);
     await sql`update posts set state = 'published', release_id = ${done.id}, release_url = ${done.url}, published_at = now(),
-      error = null, next_at = null, ${release()} where ${mine()}`;
+      error = ${note}, next_at = null, ${release()} where ${mine()}`;
     return 'published';
   } catch (error) {
     if (error instanceof Refused && (error.failed || !asked)) return fail(error.message, true);

@@ -1,31 +1,70 @@
-import { accessToken } from '@glacier/accounts';
-import { count, saveFollowers, saveVideos, videoUpdates } from './video-counters.mjs';
+import { back, backfilled, daily, KEEP, number, pacificDay, reached, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
+import { MOST, oldest, saveListing, title } from './native-posts.mjs';
+import { count, curve, saveDetails, saveVideos } from './video-counters.mjs';
 
-const day = 86_400_000;
-const pacific = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
 const fields = 'id,from{id},created_time,published,views,likes.limit(0).summary(true),comments.limit(0).summary(true)';
 const metrics = { page_media_view: 'views', page_actions_post_reactions_like_total: 'likes', page_daily_follows: 'followers' };
+// Bad parameter or missing post, no permission. Asking again soon won't change the answer.
+const refused = [10, 100, 200];
 
-/** Up to 50 reads in one request, Meta's limit. One failed read leaves the others intact. */
+export const accountId = /^\d+$/;
+/** Posts read per account in one run. The rest stay due, newest first, so a new account's take a few runs. */
+export const POSTS = 30;
+
+/** 50 reads per request, Meta's limit. One failed read leaves the others intact. */
 export async function graph(token, paths) {
-  const response = await fetch('https://graph.facebook.com/v27.0/', {
-    method: 'POST', headers: { Authorization: `Bearer ${token}` },
-    body: new URLSearchParams({ batch: JSON.stringify(paths.map(relative_url => ({ method: 'GET', relative_url }))) }),
-    redirect: 'error', signal: AbortSignal.timeout(60_000),
-  });
-  if (!response.ok) throw new Error(`Meta HTTP ${response.status}`);
-  const results = await response.json();
-  if (!Array.isArray(results) || results.length !== paths.length) throw new Error('Incomplete Meta batch');
+  const results = [];
+  for (let start = 0; start < paths.length; start += 50) {
+    const batch = paths.slice(start, start + 50);
+    const response = await fetch('https://graph.facebook.com/v27.0/', {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+      body: new URLSearchParams({ batch: JSON.stringify(batch.map(relative_url => ({ method: 'GET', relative_url }))) }),
+      redirect: 'error', signal: AbortSignal.timeout(60_000),
+    });
+    if (!response.ok) throw new Error(`Meta HTTP ${response.status}`);
+    const answers = await response.json();
+    if (!Array.isArray(answers) || answers.length !== batch.length) throw new Error('Incomplete Meta batch');
+    results.push(...answers);
+  }
   return results;
 }
 
-function daily(account, data) {
+/** The answer, null when Meta refused, or undefined when it is worth asking again. */
+export function answer(result) {
+  const body = JSON.parse(result?.body ?? 'null');
+  if (result?.code === 200) return body;
+  return refused.includes(body?.error?.code) ? null : undefined;
+}
+
+/** Reads one of an account's lists, newest first. `pick` returns null for anything that isn't a video. */
+export async function list(token, path, now, pick) {
+  const since = oldest(now);
+  const posts = [];
+  let last = now, after = '';
+  for (let page = 0; page < 4; page++) {
+    const body = answer((await graph(token, [`${path}&limit=100${after && `&after=${encodeURIComponent(after)}`}`]))[0]);
+    if (!body) throw new Error('Could not list posts');
+    const items = body.data.map(item => ({ ...item, published_at: new Date(item.created_time ?? item.timestamp) }));
+    const fresh = items.filter(item => item.published_at >= since);
+    for (const item of fresh) {
+      const post = pick(item);
+      last = Math.min(last, +item.published_at);
+      if (post) posts.push({ ...post, video_id: item.id, published_at: item.published_at });
+      if (posts.length === MOST) return { posts, since: new Date(last) };
+    }
+    after = body.paging?.next && body.paging.cursors?.after;
+    if (!after || items.length && !fresh.length) return { posts, since };
+  }
+  return { posts, since: new Date(last) };
+}
+
+function dailyRows(account, data) {
   const rows = new Map();
   for (const { name, period, values } of data) {
     if (!Object.hasOwn(metrics, name) || period !== 'day') throw new Error('Unexpected Page Insights metric');
     for (const { end_time, value } of values) {
       // Meta timestamps the exclusive end of the reporting day, including across DST.
-      const date = pacific.format(Date.parse(end_time) - 1);
+      const date = pacificDay(Date.parse(end_time) - 1);
       const row = rows.get(date) ?? { integration_id: account.id, day: date, views: null, likes: null, followers: null };
       // Some Pages return paid and organic views separately.
       const parts = value && typeof value === 'object' ? Object.values(value) : [value];
@@ -33,76 +72,108 @@ function daily(account, data) {
       rows.set(date, row);
     }
   }
-  const result = [...rows.values()].filter(row => row.views != null);
-  return result;
+  return [...rows.values()].filter(row => row.views != null);
 }
 
-async function syncPage(db, account, posts, now) {
-  if (!/^\d+$/.test(account.external_id)) throw new Error('Invalid Facebook Page');
-  const token = await accessToken(db, account);
-  const today = Date.parse(pacific.format(now));
-  const until = new Date(today + day).toISOString().slice(0, 10);
-  const since = new Date(today - 60 * day).toISOString().slice(0, 10);
-  const insights = `${account.external_id}/insights?period=day&metric=${Object.keys(metrics).join(',')}&since=${since}&until=${until}`;
-  const paths = [insights, `${account.external_id}?fields=followers_count`, ...posts.map(p => `${p.video_id}?fields=${fields}`)];
+/** Days up to but not including `until`. Three requests, so a refused metric doesn't take the views with it. */
+const window = (id, since, until) => [Object.keys(metrics).join(','), 'page_total_media_view_unique', 'page_follows']
+  .map(metric => `${id}/insights?period=day&metric=${metric}&since=${since}&until=${until}`);
+
+/** False when there were no views to save. */
+async function saveWindow(db, account, [insights, reach, follows]) {
+  const rows = insights ? dailyRows(account, insights.data) : [];
+  if (rows.length) await db`insert into facebook_daily ${db(rows)} on conflict (integration_id, day) do update set
+    views = excluded.views, likes = excluded.likes, followers = excluded.followers, synced_at = excluded.synced_at
+    where (facebook_daily.views, facebook_daily.likes, facebook_daily.followers) is distinct from
+          (excluded.views, excluded.likes, excluded.followers) or facebook_daily.synced_at < now() - interval '1 day'`;
+  await saveReach(db, 'facebook_daily', account.id, series(reach));
+  await saveFollowerDays(db, account.id, series(follows));
+  return rows.length > 0;
+}
+
+async function page(db, account, now, due) {
+  const id = account.external_id, today = pacificDay(now), posts = due.slice(0, POSTS);
+  const [views, reach, follows, profile, ...media] = await graph(account.token,
+    [...window(id, back(today, 60), back(today, -1)), `${id}?fields=followers_count`, ...posts.map(p => `${p.video_id}?fields=${fields}`)]);
   let failed = 0;
-  for (let start = 0; start < paths.length; start += 50) {
-    const results = await graph(token, paths.slice(start, start + 50));
-    const videos = [];
-    for (const [i, result] of results.entries()) {
-      if (result?.code !== 200) {
-        failed++;
-        continue;
-      }
-      const item = JSON.parse(result.body);
-      if (start + i === 0) {
-        const rows = daily(account, item.data);
-        if (!rows.length) {
-          failed++;
-          continue;
-        }
-        await db`insert into facebook_daily ${db(rows)} on conflict (integration_id, day) do update set
-          views = excluded.views, likes = excluded.likes, followers = excluded.followers, synced_at = excluded.synced_at
-          where (facebook_daily.views, facebook_daily.likes, facebook_daily.followers) is distinct from
-                (excluded.views, excluded.likes, excluded.followers) or facebook_daily.synced_at < now() - interval '1 day'`;
-        continue;
-      }
-      if (start + i === 1) {
-        const followers = count(item.followers_count);
-        if (followers == null) failed++;
-        else await saveFollowers(db, account.id, followers);
-        continue;
-      }
-      const post = posts[start + i - 2];
-      if (item.id !== post.video_id || item.from?.id !== account.external_id) {
-        failed++;
-        continue;
-      }
-      videos.push({ ...post, published_at: new Date(item.created_time),
-        views: item.published ? count(item.views) : null,
-        likes: item.published ? count(item.likes?.summary?.total_count) : null,
-        comments: item.published ? count(item.comments?.summary?.total_count) : null });
+  // The reading first, so that today's total is the current one.
+  const followers = count(answer(profile)?.followers_count);
+  if (followers == null) failed++;
+  else await saveFollowers(db, account, followers);
+  if (!await saveWindow(db, account, [views, reach, follows].map(answer))) failed++;
+
+  const videos = [];
+  for (const [i, result] of media.entries()) {
+    const item = answer(result), post = posts[i];
+    // A removed post has no counters. Don't turn missing values into zeroes.
+    if (item === null && JSON.parse(result.body).error.error_subcode === 33) {
+      videos.push({ ...post, details: false, views: null, likes: null, comments: null });
+      continue;
     }
-    if (videos.length) await saveVideos(db, 'facebook_videos', videos);
+    if (item?.id !== post.video_id || item.from?.id !== id) {
+      failed++;
+      continue;
+    }
+    videos.push({ ...post, published_at: new Date(item.created_time),
+      views: item.published ? count(item.views) : null,
+      likes: item.published ? count(item.likes?.summary?.total_count) : null,
+      comments: item.published ? count(item.comments?.summary?.total_count) : null });
   }
+  if (videos.length) await saveVideos(db, 'facebook_videos', videos);
+  await details(db, account, videos.filter(video => video.details));
   if (failed) throw new Error(`${failed} Facebook reads failed; retained previous counts`);
   console.log(`${account.id}: checked Facebook Page and ${posts.length} videos`);
 }
 
-export async function syncFacebook(db, now) {
-  let failed = 0;
-  const accounts = await db`select * from accounts
-    where platform = 'facebook' and not disabled and not reconnect and disconnected_at is null`;
-  const updates = await videoUpdates(db, 'facebook', now);
-  await db`delete from facebook_daily where not (integration_id = any(${accounts.map(a => a.id)}::text[]))
-    or day < current_date - 62 or synced_at < now() - interval '30 days'`;
-  for (const account of accounts) {
-    try {
-      await syncPage(db, account, updates.get(account.id) ?? [], now);
-    } catch (error) {
-      console.error(`${account.id}: Facebook sync failed (${error.code ?? error.name})`);
-      failed++;
-    }
-  }
-  return failed;
+/** Share still watching at each step. Only a percentage goes past 5: replays don't take a share that far. */
+function retention(value) {
+  const points = Object.entries(value ?? {}).sort((a, b) => a[0] - b[0]).map(([, n]) => number(n));
+  if (points.includes(null)) return null;
+  return curve(Math.max(...points) > 5 ? points.map(n => n / 100) : points);
 }
+
+async function details(db, account, videos) {
+  const results = (await graph(account.token, videos.flatMap(({ video_id }) => [
+    `${video_id}/video_insights?metric=post_video_avg_time_watched,post_video_followers,post_video_view_time,post_video_retention_graph,post_video_social_actions`,
+    `${video_id}/video_insights?metric=post_impressions_unique`,
+  ]))).map(answer);
+  const rows = videos.flatMap(({ post_id }, i) => {
+    const [watching, seen] = results.slice(i * 2);
+    if (watching === undefined) return [];
+    const values = Object.fromEntries([...watching?.data ?? [], ...seen?.data ?? []].map(({ name, values }) => [name, values?.[0]?.value]));
+    const average = number(values.post_video_avg_time_watched), total = number(values.post_video_view_time);
+    const actions = values.post_video_social_actions;
+    return { post_id, reach: number(values.post_impressions_unique), follows: number(values.post_video_followers),
+      // Meta leaves out an action nobody took, so comments alone mean no shares.
+      shares: number(actions?.SHARE) ?? (actions?.COMMENT == null ? null : 0),
+      average_seconds: average == null ? null : average / 1000, watch_seconds: total == null ? null : total / 1000,
+      retention: retention(values.post_video_retention_graph) };
+  });
+  if (rows.length) await saveDetails(db, 'facebook_videos', rows);
+}
+
+async function listing(db, account, now) {
+  if (!daily(account, account.listed_at, now)) return;
+  await saveListing(db, account, await list(account.token, `${account.external_id}/video_reels?fields=id,description,created_time,picture`, now,
+    reel => ({ title: title(reel.description), url: `https://www.facebook.com/reel/${reel.id}`, thumbnail_url: reel.picture ?? null })));
+}
+
+async function backfill(db, account, now) {
+  const today = pacificDay(now), floor = back(today, KEEP);
+  const from = await backfilled(db, account, back(today, 60));
+  if (from <= floor) return;
+  // Three pieces a run. Meta allows 90 days each, and the clocks going back would put 90 whole days an hour over.
+  const starts = [89, 178, 267].map(days => back(from, days)).filter(start => back(start, -89) > floor).map(start => start < floor ? floor : start);
+  const results = (await graph(account.token, starts.flatMap((start, i) => window(account.external_id, start, starts[i - 1] ?? from)))).map(answer);
+  for (const [i, start] of starts.entries()) {
+    const piece = results.slice(i * 3, i * 3 + 3);
+    if (piece[0] === undefined) return;
+    // Refused or empty: Meta has nothing older.
+    const found = await saveWindow(db, account, piece);
+    await reached(db, account, found ? start : floor);
+    if (!found) return;
+  }
+}
+
+export const first = [page];
+export const later = [listing, backfill];

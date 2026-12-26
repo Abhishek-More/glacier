@@ -11,16 +11,19 @@ import { buttonVariants } from '../../components/ui/button';
 import { accounts, commentControl } from '../../lib/comments';
 import { costs } from '../../lib/costs';
 import { alertSettings, health, isStudio, owner } from '../../lib/data';
-import { ago, platform, today } from '../../lib/format';
+import { ago, platform, today, zoneLabel } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
-import { managesPeople, people } from '../../lib/people';
+import { managesPeople, people, team } from '../../lib/people';
 import { channels, posts, settle, timer } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
-import { publicOrigin, studioAccess } from '../../lib/studio';
+import { can, publicOrigin, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
+import { zone, ZONES } from '../../lib/zone';
 import { Alerts } from './alerts';
 import { Checked } from './client';
 import { People } from './people';
+import { Team } from './team';
+import { TimeZone } from './time-zone';
 
 type Tone = 'success' | 'warning' | 'danger' | 'neutral';
 type Issue = { id: string; name: string; reason: string; platform?: string; action?: React.ReactNode };
@@ -43,9 +46,12 @@ export default function Page({ searchParams }: PageProps<'/settings'>) {
   return <Suspense fallback={<Shell section="/settings">Loading…</Shell>}><Settings searchParams={searchParams} /></Suspense>;
 }
 
-async function Views({ view }: { view: 'general' | 'health' | 'people' }) {
-  const all = [['general', 'General', '/settings'], ['health', 'System health', '/settings?view=health'], ['people', 'People', '/settings?view=people']] as const;
-  const shown = await settle(managesPeople()) ? all : all.slice(0, 2);
+async function Views({ view }: { view: 'general' | 'team' | 'health' | 'people' }) {
+  const [demo, operator] = await Promise.all([settle(isDemo()), settle(managesPeople())]);
+  const all = [['general', 'General', '/settings'], ['team', 'Team', '/settings?view=team'],
+    ['health', 'System health', '/settings?view=health'], ['people', 'People', '/settings?view=people']] as const;
+  // The demo has no team, and only the operator has customers.
+  const shown = all.filter(([key]) => key === 'team' ? !demo : key !== 'people' || operator);
   return <nav aria-label="Settings" className="-mt-2 flex gap-6 border-b">
     {shown.map(([key, label, href]) =>
       <Link key={key} href={href} aria-current={view === key ? 'page' : undefined}
@@ -59,8 +65,12 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
   if (view === 'health') return <Health />;
   const list = view === 'people' && await settle(people());
   if (list) return <Shell section="/settings"><Views view="people" /><People list={list} address={publicOrigin(await headers())} /></Shell>;
+  const members = view === 'team' && await settle(team());
+  if (members) return <Shell section="/settings"><Views view="team" /><Team list={members} owner={await can('owner')} address={publicOrigin(await headers())} /></Shell>;
   // Signed-out visitors never see a real address.
-  const [alerts, email, studio] = await Promise.all([settle(alertSettings()), await isDemo() ? null : settle(owner()), settle(isStudio())]);
+  const [alerts, email, studio, local, manages] = await Promise.all([
+    settle(alertSettings()), await isDemo() ? null : settle(owner()), settle(isStudio()), zone(), can('owner'),
+  ]);
   return <Shell section="/settings">
     <Views view="general" />
     <section className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-2xl border bg-card px-5 py-4 @xl/main:px-6">
@@ -70,18 +80,27 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
       </div>
       <ThemeToggle />
     </section>
-    <Alerts settings={alerts} email={email ?? ''} studio={studio !== false} />
+    <section className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3 rounded-2xl border bg-card px-5 py-4 @xl/main:px-6">
+      <div className="min-w-0 flex-1 basis-72">
+        <h2 className="text-lg font-semibold tracking-tight">Time zone</h2>
+        <p className="text-muted-foreground">Everyone here sees and picks times in {zoneLabel(local)}.{manages
+          ? ' If you change it, posts already scheduled still go out at the same moment, and brands keep their usual posting times.' : ' Only the owner can change it.'}</p>
+      </div>
+      {manages && <TimeZone zone={local} zones={ZONES} />}
+    </section>
+    {/* The emails go to the owner. */}
+    {manages && <Alerts settings={alerts} email={email ?? ''} studio={studio !== false} />}
   </Shell>;
 }
 
 async function Health() {
-  const [db, connected, feed, clock, replies, control, synced, bills, access, studio] = await Promise.all([
+  const [db, connected, feed, clock, replies, control, synced, bills, access, studio, manages] = await Promise.all([
     settle(health()), settle(channels()), settle(posts(today())), settle(timer()), settle(accounts()), settle(commentControl()),
-    settle(nativeSyncs()), settle(costs()), studioAccess(), settle(isStudio()),
+    settle(nativeSyncs()), settle(costs()), studioAccess(), settle(isStudio()), settle(can('owner')),
   ]);
   const services: [string, LucideIcon, string | null, Check][] = [
     ['Publishing', CalendarDays, '/publishing', publishing(clock, feed)],
-    ['Channels', RadioTower, '/channels', social(connected, access === 'open')],
+    ['Channels', RadioTower, '/channels', social(connected, access === 'open' && !!manages)],
     ['Comments', MessageSquare, '/comments', comments(replies, control)],
     ['Analytics', ChartLine, '/analytics', analytics(synced, connected)],
     ['Costs', Wallet, '/costs', billing(bills)],

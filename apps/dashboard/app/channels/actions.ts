@@ -5,17 +5,16 @@ import { z } from 'zod';
 import { moveToBrand } from '../../lib/brands';
 import { addMetaApp } from '../../lib/connections';
 import { isStudio, write } from '../../lib/data';
-import { ZONE } from '../../lib/format';
 import { expireDue, syncVideo } from '../../lib/queue';
-import { signedIn } from '../../lib/session';
+import { session, type Role } from '../../lib/session';
 import { requireWrite } from '../../lib/studio';
 
 const DB_ERROR = 'Could not update the channel. Nothing was changed. Try again.';
 
 /** requireWrite as a form message: empty when allowed. */
-async function denied() {
+async function denied(needs: Role) {
   try {
-    await requireWrite();
+    await requireWrite(needs);
     return '';
   } catch (error) {
     return error instanceof Error ? error.message : 'Sign in to make changes.';
@@ -24,7 +23,7 @@ async function denied() {
 
 /** Signs the account out of Glacier, with every post that hasn't gone out and its brand mapping. Published posts stay. */
 export async function disconnect(_: string, form: FormData) {
-  const refused = await denied();
+  const refused = await denied('owner');
   if (refused) return refused;
   const id = String(form.get('id') ?? '');
   if (form.get('confirm') !== 'on') return 'Confirm that this deletes its scheduled posts.';
@@ -54,7 +53,7 @@ export async function disconnect(_: string, form: FormData) {
 const NEW = 'new';
 /** Puts an account in one of the brands, or in a new one called `name`. */
 export async function changeBrand(_: string, form: FormData) {
-  const refused = await denied();
+  const refused = await denied('editor');
   if (refused) return refused;
   const id = String(form.get('id') ?? ''), brand = form.get('brand'), name = String(form.get('name') ?? '').replace(/\s+/g, ' ').trim();
   if (brand === NEW && (!name || name.length > 80)) return 'Give the brand a name of up to 80 characters.';
@@ -90,14 +89,14 @@ const Settings = z.object({
 
 /** Saves a brand's settings. Returns a problem to show, or ''. */
 export async function saveBrand(form: FormData) {
-  const refused = await denied();
+  const refused = await denied('editor');
   if (refused) return refused;
   const parsed = Settings.safeParse(Object.fromEntries(form));
   if (!parsed.success) return parsed.error.issues[0].message;
   const s = parsed.data;
   try {
     const { count } = await write(tx => tx`update niches set brand_name = ${s.brand_name}, status = ${s.status},
-      publish_times = ${`{${s.times.join(',')}}`}::time[], time_zone = ${ZONE}, default_caption = ${s.default_caption}, hashtags = ${s.hashtags}
+      publish_times = ${`{${s.times.join(',')}}`}::time[], time_zone = (select time_zone from workspaces), default_caption = ${s.default_caption}, hashtags = ${s.hashtags}
       where id = ${s.niche} and xmin::text = ${s.version}`);
     if (!count) return 'This brand changed. Reload the page before saving.';
   } catch (error) {
@@ -112,14 +111,14 @@ export async function saveBrand(form: FormData) {
 export async function saveMeta(_: { id: string; problem: string }, form: FormData) {
   const id = String(form.get('app_id') ?? '').trim(), secret = String(form.get('app_secret') ?? '').trim();
   const refuse = (problem: string) => ({ id, problem });
-  const refused = await denied();
+  const refused = await denied('owner');
   if (refused) return refuse(refused);
-  const workspace = await signedIn();
-  if (!workspace || await isStudio()) return refuse('This Glacier’s own Meta app is set in its settings file.');
+  const who = await session();
+  if (!who || await isStudio()) return refuse('This Glacier’s own Meta app is set in its settings file.');
   if (!/^\d{5,25}$/.test(id)) return refuse('The App ID is a long number, with no letters or spaces. Copy it again.');
   if (!/^[0-9a-f]{32}$/i.test(secret)) return refuse('The App secret is 32 letters and numbers. In Meta, press Show first, then copy it again.');
   try {
-    const problem = await addMetaApp(workspace, { id, secret });
+    const problem = await addMetaApp(who.workspace, { id, secret });
     if (problem) return refuse(problem);
   } catch (error) {
     console.error('Could not save a Meta app:', (error as Error).message);
@@ -131,7 +130,7 @@ export async function saveMeta(_: { id: string; problem: string }, form: FormDat
 
 /** Forgets a customer's Meta app and the sign-ins it made. */
 export async function removeMeta(_: string) {
-  const refused = await denied();
+  const refused = await denied('owner');
   if (refused) return refused;
   try {
     await write(async tx => {
@@ -149,7 +148,7 @@ export async function removeMeta(_: string) {
 
 /** Cleans up a saved route whose account is gone. */
 export async function forget(_: string, form: FormData) {
-  const refused = await denied();
+  const refused = await denied('owner');
   if (refused) return refused;
   const id = String(form.get('id') ?? '');
   try {

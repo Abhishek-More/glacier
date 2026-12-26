@@ -2,10 +2,10 @@ import { storageReady, store } from '@glacier/storage';
 import type postgres from 'postgres';
 import { write, writer } from '../../../../lib/data';
 import { requireWrite } from '../../../../lib/studio';
-import { CHUNK_BYTES, MAX_UPLOAD_BYTES } from '../upload';
+import { CHUNK_BYTES, MAX_COVER_BYTES, MAX_UPLOAD_BYTES } from '../upload';
 
 // Chunked MP4 upload: POST {name,size} starts, PUT ?id&seq stores chunks in order, POST ?id streams the staged
-// bytes to video storage and records the stored file in manual_uploads, DELETE ?id cancels.
+// bytes to video storage and records the stored file in manual_uploads, DELETE ?id cancels. POST ?cover=<size> stores a JPEG in one go.
 // Finishing streams up to MAX_UPLOAD_BYTES from Postgres to storage, one chunk in memory at a time.
 export const maxDuration = 300;
 
@@ -21,7 +21,7 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 
 async function guard(request: Request) {
   try {
-    await requireWrite();
+    await requireWrite('contributor');
   } catch (error) {
     return { denied: fail(403, (error as Error).message), id: null };
   }
@@ -32,12 +32,25 @@ async function guard(request: Request) {
 const sweep = (tx: postgres.TransactionSql) =>
   tx`delete from upload_staging where updated_at < now() - ${ABANDONED}::interval`;
 
+/** Why `size` more bytes don't fit in this workspace, or null. Locks, so uploads starting together can't overshoot. */
+async function full(tx: postgres.TransactionSql, size: number, what: string) {
+  await tx`select pg_advisory_xact_lock(hashtext('upload_staging' || current_workspace()))`;
+  await sweep(tx);
+  const [{ room, limit }] = await tx<{ room: number | null; limit: number }[]>`select storage_limit::float8 as limit,
+    case when not studio then storage_limit - (select coalesce(sum(size), 0) from manual_uploads)
+      - (select coalesce(sum(size), 0) from upload_staging) end::float8 as room from workspaces`;
+  return room === null || size <= room ? null
+    : `This ${what} doesn’t fit in your ${(limit / 1024 ** 3).toFixed(1).replace('.0', '')} GB of storage. Glacier deletes unused videos after a week, and the rest 30 days after they’re posted. Deleting old drafts and failed posts frees theirs sooner.`;
+}
+
 /** Starts an upload, or finishes one when ?id is given. */
 export async function POST(request: Request) {
   const { denied, id } = await guard(request);
   if (denied) return denied;
   if (new URL(request.url).searchParams.has('id')) return id ? finish(id) : fail(400, 'Unknown upload.');
   if (!storageReady()) return fail(503, 'Video storage is not set up. Add the R2 keys or an upload folder.');
+  const cover = new URL(request.url).searchParams.get('cover');
+  if (cover !== null) return storeCover(request, Number(cover));
 
   const input: { name?: unknown; size?: unknown } | null = await request.json().catch(() => null);
   const size = input?.size, raw = input?.name;
@@ -48,20 +61,35 @@ export async function POST(request: Request) {
   const name = `${raw.slice(0, -4).replace(/[^\w.\- ]+/g, '_').slice(0, 90) || 'video'}.mp4`;
 
   const started = await write(async (tx): Promise<{ id: string } | { error: string }> => {
-    // Serializes a workspace's starts so concurrent uploads cannot overshoot its staging budget.
-    await tx`select pg_advisory_xact_lock(hashtext('upload_staging' || current_workspace()))`;
-    await sweep(tx);
+    const problem = await full(tx, size, 'video');
     const [{ staged }] = await tx<{ staged: number }[]>`select coalesce(sum(size), 0)::float8 as staged from upload_staging`;
     if (staged + size > STAGING_BYTES) return { error: 'Another upload is in progress. Try again when it finishes.' };
-    const [{ room, limit }] = await tx<{ room: number | null; limit: number }[]>`select storage_limit::float8 as limit,
-      case when not studio then storage_limit - (select coalesce(sum(size), 0) from manual_uploads) end::float8 as room from workspaces`;
-    if (room !== null && staged + size > room) {
-      return { error: `This video doesn’t fit in your ${(limit / 1024 ** 3).toFixed(1).replace('.0', '')} GB of storage. Glacier deletes unused videos after a week, and the rest 30 days after they’re posted. Deleting old drafts and failed posts frees theirs sooner.` };
-    }
+    if (problem) return { error: problem };
     const [row] = await tx<{ id: string }[]>`insert into upload_staging (name, size) values (${name}, ${size}) returning id`;
     return row;
   });
   return 'error' in started ? fail(429, started.error) : Response.json({ id: started.id });
+}
+
+async function storeCover(request: Request, size: number) {
+  if (!Number.isSafeInteger(size) || size < 1) return fail(400, 'Choose an image.');
+  if (size > MAX_COVER_BYTES) return fail(413, `Covers must be ${MAX_COVER_BYTES / 1024 / 1024} MB or smaller.`);
+  const data = await readExactly(request, size);
+  if (!data) return fail(400, 'The image was cut short. Try again.');
+  if (data.toString('hex', 0, 3) !== 'ffd8ff') return fail(415, 'That file is not a JPEG image.');
+  const problem = await write(tx => full(tx, size, 'image'));
+  if (problem) return fail(429, problem);
+  let path: string;
+  try {
+    path = await store({ size, body: new Blob([new Uint8Array(data)]) }, 'jpg');
+  } catch (error) {
+    console.error(error);
+    return fail(502, 'The image could not be stored. Try again.');
+  }
+  // ponytail: covers stored at the same moment can pass the limit by their own size. Reserve the space first if that ever matters.
+  const [row] = await write(tx => tx<{ id: string }[]>`insert into manual_uploads (media_id, path, size, kind)
+    values (${path.slice(path.lastIndexOf('/') + 1)}, ${path}, ${size}, 'cover') returning id`);
+  return Response.json({ id: row.id, path });
 }
 
 /** Stores chunk ?seq. Answers with the next chunk expected, so retries of a chunk that already landed are no-ops. */

@@ -13,7 +13,7 @@ export function tagList(raw: string, body = '') {
 }
 
 /** Separates closing lines made only of hashtags from the text above them. */
-function splitTags(text: string) {
+export function splitTags(text: string) {
   const [closing = ''] = text.match(/(?:^|\n)\s*(?:#[\p{L}\p{N}_]+\s*)+$/u) ?? [];
   return { body: text.slice(0, text.length - closing.length).trim(), tags: closing.trim() };
 }

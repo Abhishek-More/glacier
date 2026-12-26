@@ -8,7 +8,7 @@ import { brandSettings } from '../../lib/brands';
 import { isStudio, read } from '../../lib/data';
 import { ago, compact, platform, today } from '../../lib/format';
 import { channels, posts, settle, type Channel } from '../../lib/posts';
-import { studioAccess } from '../../lib/studio';
+import { can, studioAccess } from '../../lib/studio';
 import { Brands } from './brands';
 import { Connect, Forget, Manage } from './manage';
 
@@ -19,6 +19,7 @@ const CONNECTION = new Map<unknown, string>([
   ['saved', 'Account connected.'],
   ['cancelled', 'Sign-in was cancelled.'],
   ['expired', 'That sign-in expired. Try again.'],
+  ['owner', 'Only the owner of this workspace can connect accounts.'],
   ['permissions', 'Glacier needs every permission it asks for. Try again and leave them all on.'],
   ['none', 'That account has no YouTube channel, Facebook Page or linked Instagram account to connect. Create one there first, or try another account.'],
   ['setup', 'Add the platform’s app keys and TOKEN_KEY to the dashboard first.'],
@@ -38,26 +39,28 @@ function health(channel: Channel): [string, Tone] {
 async function Channels({ searchParams }: Pick<PageProps<'/channels'>, 'searchParams'>) {
   const [access, query] = await Promise.all([studioAccess(), searchParams]);
   const open = access === 'open';
-  const [brands, studio] = await Promise.all([settle(brandSettings()), settle(isStudio())]);
+  const [brands, studio, owner, editor] = await Promise.all([
+    settle(brandSettings()), settle(isStudio()), open && can('owner'), open && can('editor'),
+  ]);
   const saved = query.connection === 'saved';
   const note = open && CONNECTION.get(query.connection);
   return <>
-    {open && <div className="flex justify-end"><Connect guide={studio === false} /></div>}
+    {owner && <div className="flex justify-end"><Connect guide={studio === false} /></div>}
     <Access />
     <Refresh />
     {note && <p role={saved ? 'status' : 'alert'} className={saved ? 'text-muted-foreground' : 'text-destructive'}>{note}</p>}
     <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 lg:mt-1">
-      <Accounts open={open} brands={brands ?? []} />
+      <Accounts owner={owner} editor={editor} brands={brands ?? []} />
     </div>
     {!!brands?.length && <section aria-labelledby="brands">
       <h2 id="brands" className="text-lg font-semibold tracking-tight">Brands</h2>
       <p className="mb-3 text-muted-foreground">Captions, hashtags and posting times that Compose fills in for you.</p>
-      <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"><Brands brands={brands} open={open} /></div>
+      <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"><Brands brands={brands} open={editor} /></div>
     </section>}
   </>;
 }
 
-async function Accounts({ open, brands }: { open: boolean; brands: { id: string; name: string }[] }) {
+async function Accounts({ owner, editor, brands }: { owner: boolean; editor: boolean; brands: { id: string; name: string }[] }) {
   const [connected, recent, saved] = await Promise.all([
     settle(channels()), settle(posts(today())),
     settle(read(tx => tx<Saved[]>`select c.integration_id as id, n.id as brand, c.platform, coalesce(nullif(n.brand_name, ''), n.name) as name
@@ -81,7 +84,7 @@ async function Accounts({ open, brands }: { open: boolean; brands: { id: string;
         <TableHead className="hidden text-right md:table-cell">Followers</TableHead>
         <TableHead className="hidden text-right lg:table-cell">Posts, 30 days</TableHead>
         <TableHead className="hidden pl-7 pr-5 md:table-cell">Last post</TableHead>
-        {open && <TableHead><span className="sr-only">Actions</span></TableHead>}
+        {editor && <TableHead><span className="sr-only">Actions</span></TableHead>}
       </TableRow>
     </TableHeader>
     <TableBody>
@@ -107,8 +110,8 @@ async function Accounts({ open, brands }: { open: boolean; brands: { id: string;
           <TableCell className="hidden text-right tabular-nums md:table-cell">{compact(c.followers)}</TableCell>
           <TableCell className="hidden text-right tabular-nums lg:table-cell">{recent ? dates.length : '–'}</TableCell>
           <TableCell className="hidden pl-7 pr-5 text-muted-foreground md:table-cell">{dates.length ? ago(Math.max(...dates)) : recent ? 'None in 30 days' : '–'}</TableCell>
-          {open && <TableCell className="w-12 pr-3 md:pr-5">
-            <Manage id={c.id} name={c.name} identifier={c.identifier} queued={posts.filter(p => p.state === 'QUEUE').length} brand={brandOf.get(c.id)?.brand} brands={brands} />
+          {editor && <TableCell className="w-12 pr-3 md:pr-5">
+            <Manage owner={owner} id={c.id} name={c.name} identifier={c.identifier} queued={posts.filter(p => p.state === 'QUEUE').length} brand={brandOf.get(c.id)?.brand} brands={brands} />
           </TableCell>}
         </TableRow>;
       })}
@@ -118,7 +121,7 @@ async function Accounts({ open, brands }: { open: boolean; brands: { id: string;
         <TableCell className="hidden xl:table-cell" />
         <TableCell><Status tone="danger">Disconnected</Status></TableCell>
         <TableCell className="hidden md:table-cell" colSpan={3} />
-        {open && <TableCell className="pr-3 md:pr-5"><Forget id={c.id} /></TableCell>}
+        {editor && <TableCell className="pr-3 md:pr-5">{owner && <Forget id={c.id} />}</TableCell>}
       </TableRow>)}
     </TableBody>
   </Table>;

@@ -16,25 +16,26 @@ type Body = ReadableStream<Uint8Array>;
 /** Whether R2 or a local folder is configured. */
 export const storageReady = () => !!publicUrl;
 
-/** Stores an MP4 under a new random name and returns its public URL. Throws unless exactly `size` bytes were stored. */
-export async function store(video: { size: number; body: Body | Blob }): Promise<string> {
+/** Stores an MP4, or a JPEG cover, under a new random name and returns its public URL. Throws unless exactly `size` bytes were stored. */
+export async function store(file: { size: number; body: Body | Blob }, kind: 'mp4' | 'jpg' = 'mp4'): Promise<string> {
   if (!publicUrl) {
     throw new Error('Set CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_ACCESS_KEY, CLOUDFLARE_SECRET_ACCESS_KEY, CLOUDFLARE_BUCKETNAME and CLOUDFLARE_BUCKET_URL, or UPLOAD_DIRECTORY and MEDIA_URL');
   }
-  const key = `${randomBytes(16).toString('hex')}.mp4`;
+  const key = `${randomBytes(16).toString('hex')}.${kind}`;
   // fetch adds its own Content-Length to a Blob, which would double ours.
-  const body = video.body instanceof Blob ? video.body.stream() : video.body;
-  // Content-Length makes fetch fail when the stream is shorter or longer, so a cut-short video is never stored.
-  await (r2 ? request(r2, 'PUT', key, { 'Content-Type': 'video/mp4' }, { body, duplex: 'half', headers: { 'Content-Length': String(video.size) } })
-    : toFolder(directory!, key, video.size, body));
+  const body = file.body instanceof Blob ? file.body.stream() : file.body;
+  const type = kind === 'jpg' ? 'image/jpeg' : 'video/mp4';
+  // Content-Length makes fetch fail when the stream is shorter or longer, so a cut-short file is never stored.
+  await (r2 ? request(r2, 'PUT', key, { 'Content-Type': type }, { body, duplex: 'half', headers: { 'Content-Length': String(file.size) } })
+    : toFolder(directory!, key, file.size, body));
   return `${publicUrl.replace(/\/+$/, '')}/${key}`;
 }
 
-/** Deletes a video store() returned. Fine if it is already gone. */
+/** Deletes a file store() returned. Fine if it is already gone. */
 export async function remove(url: string) {
   const key = url.slice(url.lastIndexOf('/') + 1);
   // Only names store() makes, so nothing else in the bucket or folder can be deleted.
-  if (!publicUrl || !url.startsWith(publicUrl.replace(/\/+$/, '')) || !/^[0-9a-f]{32}\.mp4$/.test(key)) throw new Error('Not a stored video');
+  if (!publicUrl || !url.startsWith(publicUrl.replace(/\/+$/, '')) || !/^[0-9a-f]{32}\.(mp4|jpg)$/.test(key)) throw new Error('Not a stored file');
   await (r2 ? request(r2, 'DELETE', key) : rm(`${directory}/${key}`, { force: true }));
 }
 
@@ -64,17 +65,17 @@ async function request({ account, accessKey, secret, bucket }: R2, method: 'PUT'
     },
   } as RequestInit);
   await response.body?.cancel();
-  if (!response.ok) throw new Error(`Storage refused the video (${response.status})`);
+  if (!response.ok) throw new Error(`Storage refused the file (${response.status})`);
 }
 
-/** Written under a temporary name first, so an unfinished video is never served. */
+/** Written under a temporary name first, so an unfinished file is never served. */
 async function toFolder(directory: string, key: string, size: number, body: Body) {
   // ponytail: a crash mid-write leaves its .partial file behind. Sweep old ones if they ever fill the disk.
   const file = `${directory}/${key}`, partial = `${file}.partial`;
   await mkdir(directory, { recursive: true });
   try {
     await writeFile(partial, body, { flush: true });
-    if ((await stat(/* turbopackIgnore: true */ partial)).size !== size) throw new Error('The video did not arrive whole');
+    if ((await stat(/* turbopackIgnore: true */ partial)).size !== size) throw new Error('The file did not arrive whole');
     await rename(partial, file);
   } catch (error) {
     await rm(partial, { force: true });

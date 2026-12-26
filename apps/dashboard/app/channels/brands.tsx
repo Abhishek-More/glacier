@@ -9,8 +9,9 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
+import { useWorkspaceZone } from '../../components/zone';
 import type { Brand } from '../../lib/brands';
-import { clockTime } from '../../lib/format';
+import { clockTime, zoneLabel } from '../../lib/format';
 import { saveBrand } from './actions';
 
 const label = 'flex-col items-stretch gap-1.5';
@@ -33,6 +34,7 @@ export function Brands({ brands, open }: { brands: Brand[]; open: boolean }) {
 }
 
 function Editor({ brand, close }: { brand: Brand; close: () => void }) {
+  const zone = zoneLabel(useWorkspaceZone());
   const [times, setTimes] = useState(brand.times);
   const [error, setError] = useState('');
   const [pending, start] = useTransition();
@@ -57,10 +59,10 @@ function Editor({ brand, close }: { brand: Brand; close: () => void }) {
             <input type="hidden" name="times" value={times.join(',')} />
             <Label className={label}>Name<Input name="brand_name" required maxLength={80} defaultValue={brand.name} className="font-normal" /></Label>
             <fieldset>
-              <legend className="mb-1.5 font-medium">Usual posting times <span className="font-normal text-muted-foreground">New York time</span></legend>
+              <legend className="mb-1.5 font-medium">Usual posting times <span className="font-normal text-muted-foreground">{zone}</span></legend>
               <div className="flex flex-wrap items-center gap-2">
                 {times.map((time, i) => <div key={i} className="flex items-center rounded-lg border">
-                  <Input type="time" required aria-label="Posting time, New York time" className="w-auto border-0" value={time}
+                  <Input type="time" required aria-label={`Posting time, ${zone}`} className="w-auto border-0" value={time}
                     onChange={e => setTimes(times.map((t, j) => i === j ? e.target.value : t))} />
                   <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${time ? clockTime(time) : 'new time'}`} className="text-muted-foreground hover:text-destructive"
                     onClick={() => setTimes(times.filter((_, j) => j !== i))}><X /></Button>

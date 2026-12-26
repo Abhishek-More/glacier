@@ -9,14 +9,14 @@ const NOT_READY = 9007;
 
 type GraphError = { message?: string; error_user_msg?: string; code?: number; is_transient?: boolean };
 
-async function answer<T>(response: Response): Promise<T> {
+async function answer<T>(response: Response, what = 'video'): Promise<T> {
   const body = await response.json().catch(() => null) as (T & { error?: GraphError; debug_info?: { message?: string; retriable?: boolean } }) | null;
   if (response.ok && body && !body.error) return body;
   const { code, is_transient, message, error_user_msg } = body?.error ?? {};
   if (code === 190) throw new SignedOut('Meta no longer accepts this sign-in.');
   if (response.ok || response.status >= 500 || response.status === 408 || response.status === 429 || is_transient || body?.debug_info?.retriable
     || LATER.includes(code ?? 0)) throw new Error(`Meta failed (${[response.status, code].filter(Boolean).join(' ')})`);
-  throw new Refused(`Meta refused the video: ${error_user_msg || message || body?.debug_info?.message || response.status}`, { cause: code });
+  throw new Refused(`Meta refused the ${what}: ${error_user_msg || message || body?.debug_info?.message || response.status}`, { cause: code });
 }
 
 function graph(job: Job) {
@@ -76,6 +76,14 @@ export async function facebook(job: Job): Promise<Release> {
   return null;
 }
 
+/** Sets the cover of a live reel. */
+export async function facebookCover(job: Job, id: string, image: Blob) {
+  const form = new FormData();
+  for (const [name, value] of Object.entries({ is_preferred: 'true', appsecret_proof: job.proof })) form.set(name, value);
+  form.set('source', image, 'cover.jpg');
+  await answer(await call(`${GRAPH}/${id}/thumbnails`, { method: 'POST', headers: { Authorization: `Bearer ${job.token}` }, body: form }, job.signal), 'cover');
+}
+
 /**
  * Instagram Reels. A container can be published once, and says so afterwards. It is only reused once the upload finished;
  * before that nothing could have gone live, so an interrupted upload starts a new container.
@@ -86,6 +94,8 @@ export async function instagram(job: Job): Promise<Release> {
     const size = await mediaSize(job.mediaUrl, job.signal);
     const { id } = await post<{ id?: string }>(`${job.account}/media`, {
       media_type: 'REELS', upload_type: 'resumable', caption: job.caption, is_ai_generated: String(job.madeWithAi),
+      // The moment needs no download, so it also works when Meta can't reach our storage.
+      ...(job.cover && (job.cover.ms === null ? { cover_url: job.cover.url } : { thumb_offset: String(job.cover.ms) })),
     });
     if (!id) throw new Error('Meta did not return a container id');
     await job.save({ id, size });

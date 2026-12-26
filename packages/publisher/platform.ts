@@ -11,6 +11,8 @@ export type Job = {
   /** Told to Instagram, which may label the post. */
   madeWithAi: boolean;
   mediaUrl: string;
+  /** The JPEG's public address, and its moment in the video when it is a frame of it. */
+  cover: { url: string; ms: number | null } | null;
   /** The handle saved by an earlier run, or null when this post never started. */
   upload: Upload | null;
   startedAt: Date | null;

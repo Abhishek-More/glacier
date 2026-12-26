@@ -6,6 +6,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Button } from './ui/button';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
+import { useWorkspaceZone } from './zone';
 
 /** A select whose options are links: picking one navigates to its href. */
 export function Jump({ label, value, options }: { label: string; value: string; options: { value: string; label: string; href: string }[] }) {
@@ -56,11 +57,13 @@ export function CopyButton({ text }: { text: string }) {
     onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>{copied ? <Check /> : <Copy />}</Button>;
 }
 
+/** A moment on the workspace's clock. */
 export function LocalTime({ value }: { value: Date | string }) {
+  const timeZone = useWorkspaceZone();
   const date = new Date(value);
   return (
-    <time dateTime={date.toISOString()} suppressHydrationWarning>
-      {date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleString('en-US', { timeZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
     </time>
   );
 }

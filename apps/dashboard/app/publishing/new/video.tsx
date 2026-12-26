@@ -10,10 +10,8 @@ import { Progress } from '@/components/ui/progress';
 import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
 import { clock, platform } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
-import type { Brand, Render } from './types';
+import type { Brand, Render, Source } from './types';
 import { MAX_UPLOAD_BYTES, uploadVideo } from './upload';
-
-export type Source = { kind: 'video'; id: string } | { kind: 'upload'; id: string; name: string; url: string; bytes: number };
 
 export function Library({ brands, renders, source, onPick, uploading, onUploading }: {
   brands: Brand[]; renders: Render[]; source: Source | null; onPick: (source: Source) => void;
@@ -36,8 +34,8 @@ export function Library({ brands, renders, source, onPick, uploading, onUploadin
     setProgress(0);
     onUploading(true);
     try {
-      const { id } = await uploadVideo(file, setProgress);
-      onPick({ kind: 'upload', id, name: file.name, url: URL.createObjectURL(file), bytes: file.size });
+      const { id, path } = await uploadVideo(file, setProgress);
+      onPick({ kind: 'upload', id, name: file.name, url: URL.createObjectURL(file), path, bytes: file.size });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Upload failed. Try again.');
     } finally {
@@ -143,7 +141,7 @@ export function Media({ source, render, preview }: { source: Source | null; rend
       : <div className="flex max-w-[340px] flex-col items-center gap-3 text-center text-muted-foreground" aria-live="polite">
           <Clapperboard size={32} />Choose a video to preview it here.
         </div>}
-    {metadata && <p className="text-sm text-muted-foreground">{metadata}{source?.kind === 'upload' && ` · ${(source.bytes / 1048576).toFixed(1)} MB`}</p>}
+    {metadata && <p className="text-sm text-muted-foreground">{metadata}{source?.kind === 'upload' && source.bytes !== null && ` · ${(source.bytes / 1048576).toFixed(1)} MB`}</p>}
     {error && <p role="alert" className="max-w-full text-center text-sm wrap-anywhere text-destructive">{error}</p>}
   </aside>;
 }

@@ -9,15 +9,17 @@ import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { SidebarTrigger } from '../../components/ui/sidebar';
+import { ZoneProvider } from '../../components/zone';
 import {
-  accounts, bankFor, brands, commentControl, inbox, isId, PAGE_SIZE, QUEUES, replyVideos, STATES,
+  accounts, bankFor, brands, commentControl, inbox, isId, PAGE_SIZE, QUEUES, replyVideos, savedReplies, STATES,
   type Account, type Comment, type State,
 } from '../../lib/comments';
 import { ago, compact, platform, today } from '../../lib/format';
 import { channels, posts, settle } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
-import { studioAccess } from '../../lib/studio';
+import { can, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
+import { zone } from '../../lib/zone';
 import { AccountSettings, CommentActions, LoadMore, PauseComments } from './controls';
 import { BankEditor } from './bank-editor';
 
@@ -45,7 +47,9 @@ const link = 'inline-flex shrink-0 items-center gap-1 font-medium text-primary h
 async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchParams'>) {
   await io(); // The database and sign-in settings are only available at request time.
   if (await studioAccess() !== 'open') return <div className="p-5"><SidebarTrigger /><Access /><Empty>Sign in to see comments.</Empty></div>;
-  const [raw, brandList, control, list, live] = await Promise.all([searchParams, brands(), commentControl(), accounts(), settle(channels())]);
+  const [raw, brandList, control, list, live, local, editor] = await Promise.all([
+    searchParams, brands(), commentControl(), accounts(), settle(channels()), zone(), can('editor'),
+  ]);
   const one = (key: string) => typeof raw[key] === 'string' ? raw[key].trim() || undefined : undefined;
   const query: Query = {
     view: raw.view === 'accounts' ? 'accounts' : 'inbox',
@@ -57,7 +61,7 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
   const names = new Map(live?.map(c => [c.id, c.name]));
   const scoped = list.filter(a => !query.brand || a.brand_id === query.brand).map(a => ({ ...a, name: names.get(a.integration) || a.brand }));
   const { paused } = control;
-  return <div className="@container/main flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl">
+  return <ZoneProvider value={local}><div className="@container/main flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl">
     <header className="flex h-16 shrink-0 items-center gap-2 border-b px-3 @max-3xl/main:[&:has(~_div_[data-detail-open])]:hidden @3xl/main:gap-4 @3xl/main:px-5">
       <SidebarTrigger className="-ml-1" />
       <span aria-hidden className="hidden h-5 border-l @3xl/main:block" />
@@ -73,14 +77,14 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
           ...brandList.map(b => ({ value: b.id, label: b.name, href: href({ view: query.view }, { brand: b.id }) })),
         ]} />
       </div>
-      <div className="hidden @3xl/main:block"><PauseComments paused={paused} /></div>
+      {editor && <div className="hidden @3xl/main:block"><PauseComments paused={paused} /></div>}
     </header>
     {paused && <p className="bg-warning/10 px-5 py-3 text-warning">Comments are paused for every account. New ones aren’t loaded and nothing is sent until you resume.</p>}
     <div className="relative grid min-h-0 flex-1 grid-rows-1 @3xl/main:grid-cols-[clamp(330px,36%,480px)_minmax(0,1fr)]">
-      {query.view === 'accounts' ? <Accounts query={query} accounts={scoped} paused={paused} />
-        : <Inbox query={query} accounts={scoped} paused={paused} />}
+      {query.view === 'accounts' ? <Accounts query={query} accounts={scoped} paused={paused} editor={editor} />
+        : <Inbox query={query} accounts={scoped} paused={paused} editor={editor} />}
     </div>
-  </div>;
+  </div></ZoneProvider>;
 }
 
 function Pager({ previous, next, children }: { previous?: string; next?: string; children: React.ReactNode }) {
@@ -92,7 +96,7 @@ function Pager({ previous, next, children }: { previous?: string; next?: string;
   </nav>;
 }
 
-async function Inbox({ query, accounts, paused }: { query: Query; accounts: Channel[]; paused: boolean }) {
+async function Inbox({ query, accounts, paused, editor }: { query: Query; accounts: Channel[]; paused: boolean; editor: boolean }) {
   const state = STATES.find(s => s === query.state && s !== 'review');
   const queue = query.state && Object.hasOwn(QUEUES, query.state) ? query.state as keyof typeof QUEUES : 'all';
   const { rows, count, total, page } = await inbox({ ...query, page: Math.floor(Number(query.page)) || 1, states: state ? [state] : QUEUES[queue] });
@@ -100,6 +104,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
   const index = Math.max(0, rows.findIndex(c => c.id === query.edit));
   const current = rows[index];
   const open = !!current && !!query.edit;
+  const saved = editor && current?.state === 'review' ? await savedReplies(current) : [];
   const filter = (change: Partial<Query>) => href(query, { page: undefined, edit: undefined, ...change });
   const select = (edit?: string, number = page) => href(query, { edit, page: String(number) });
   const previous = index ? select(rows[index - 1].id) : undefined;
@@ -150,7 +155,7 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
         {!current && <Empty>No comments in this view.</Empty>}
       </div>
     </section>
-    <CommentActions open={open} selected={current && {
+    <CommentActions open={open} editor={editor} saved={saved} selected={current && {
       id: current.id, state: current.state, draft: current.response ?? '', platform: current.platform, channel: current.channel_id, live: !!current.eligible && !paused,
       account: accounts.find(a => a.channel_id === current.channel_id)?.name ?? current.brand, restore: select(current.id),
     }} back={select()} label={state ? STATUS[state][0] : LABELS[queue]} advance={next ?? previous ?? select()}
@@ -202,7 +207,7 @@ async function Detail({ comment: c }: { comment: Comment }) {
   </>;
 }
 
-async function Accounts({ query, accounts, paused }: { query: Query; accounts: Channel[]; paused: boolean }) {
+async function Accounts({ query, accounts, paused, editor }: { query: Query; accounts: Channel[]; paused: boolean; editor: boolean }) {
   const shown = accounts.filter(a => !query.mode || a.mode === query.mode);
   const editing = isId(query.override) ? await bankFor({ video: query.override }) : null;
   const current = shown.find(a => a.channel_id === query.edit) ?? (editing ? shown.find(a => a.brand_id === editing.brandId) : shown[0]);
@@ -221,7 +226,7 @@ async function Accounts({ query, accounts, paused }: { query: Query; accounts: C
           ]} />
         </div>
         <div className="mt-5 flex items-center justify-between gap-2 text-muted-foreground">{shown.length} connected {shown.length === 1 ? 'account' : 'accounts'}
-          <div className="@3xl/main:hidden"><PauseComments paused={paused} /></div>
+          {editor && <div className="@3xl/main:hidden"><PauseComments paused={paused} /></div>}
         </div>
       </div>
       {shown.map(a => <Link key={a.channel_id} href={select(a.channel_id)} aria-current={current === a ? 'true' : undefined} className={cn(row, 'min-h-20 items-center gap-3')}>
@@ -239,9 +244,9 @@ async function Accounts({ query, accounts, paused }: { query: Query; accounts: C
         <ArrowLeft size={18} />{query.override && current ? current.name : 'Accounts'}
       </Link>
       {query.override ? view && (!query.brand || query.brand === view.brandId) && (!query.edit || current?.brand_id === view.brandId)
-        ? <BankEditor key={`${view.brandId}-${view.bank?.version ?? 'new'}`} {...view} /> : <Empty>Reply settings unavailable.</Empty>
+        ? <BankEditor key={`${view.brandId}-${view.bank?.version ?? 'new'}`} {...view} editor={editor} /> : <Empty>Reply settings unavailable.</Empty>
         : current && <AccountSettings key={`${current.channel_id}-${current.account_id}-${current.mode}-${current.first_enabled}-${current.replies_enabled}-${current.daily_limit}`}
-          account={current} name={current.name} modes={MODES} defaults={select(current.channel_id, 'default')}>
+          account={current} name={current.name} modes={MODES} editor={editor} defaults={select(current.channel_id, 'default')}>
           <Jump label="Choose video" value="" options={[{ value: '', label: videos.length ? 'Choose video' : 'No videos', href: select(current.channel_id) },
             ...videos.map(v => ({ value: v.id, label: v.title, href: select(current.channel_id, v.id) }))]} />
         </AccountSettings>}
