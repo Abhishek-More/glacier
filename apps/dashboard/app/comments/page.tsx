@@ -134,7 +134,7 @@ async function Inbox({ query, accounts, paused, editor }: { query: Query; accoun
           </PopoverContent>
         </Popover>
       </div>
-      <div key={filter({})} className="flex-1 overflow-y-auto overscroll-y-none">
+      <div key={filter({})} className="flex-1 overflow-y-auto overscroll-y-contain">
         {shown.map(c => <Link key={c.id} id={`comment-${c.id}`} href={select(c.id)} scroll={false} aria-current={current === c ? 'true' : undefined}
           className={cn(row, 'min-h-[115px] flex-col gap-[3px] py-[15px] @3xl/main:min-h-[120px] @3xl/main:pt-[18px]',
             DONE.includes(c.state) && 'bg-muted/50 text-muted-foreground **:font-normal [&_svg]:opacity-50 [&_svg]:grayscale')}>
