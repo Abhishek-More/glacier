@@ -48,7 +48,8 @@ async function ingest(sql, s, api, recent, now) {
   if (posts.length) {
     for await (const comment of api.threads(since, posts)) {
       const post = recent.get(comment.postId);
-      if (!post || !comment.id || !comment.authorId || comment.authorId === s.account_id) continue;
+      // Facebook leaves the author out of most viewers' comments, but never out of the Page's own.
+      if (!post || !comment.id || comment.authorId === s.account_id) continue;
       await sql`insert into comments (channel_id, post_id, video_id, external_id, occurred_at)
         values (${s.channel_id}, ${post.id}, ${post.videoId}, ${comment.id}, ${comment.publishedAt}) on conflict do nothing`;
     }

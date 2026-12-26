@@ -26,12 +26,13 @@ const since = (job, start) => !!start && job.occurred_at > start;
 
 function eligible(s, job) {
   if (!s || s.mode === 'off' || +job.occurred_at < Date.now() - 30 * 86_400_000) return false;
-  if (job.external_id) return !!job.author_id && job.author_id !== s.account_id;
+  if (job.external_id) return job.author_id !== s.account_id;
   return s.first_enabled && since(job, s.enabled_at) && since(job, s.first_since);
 }
 
 // Every viewer comment reaches the inbox. Only these may be answered without a person.
-const automatic = (s, job) => s.status === 'active' && s.replies_enabled &&
+// Without an author, the limit per viewer can't be checked.
+const automatic = (s, job) => !!job.author_id && s.status === 'active' && s.replies_enabled &&
   since(job, s.enabled_at) && since(job, s.replies_since);
 
 async function decide(sql, channel, job, post) {
@@ -110,13 +111,13 @@ export async function dispatch(sql, channel, api, job, recent) {
   if (job.external_id) {
     const current = await api.comment(job.post_id, job.external_id);
     if (!current || current.id !== job.external_id || current.postId !== job.post_id ||
-        !current.authorId || current.authorId === channel.account_id || !current.text?.trim()) {
+        current.authorId === channel.account_id || !current.text?.trim()) {
       return finish(sql, job, 'ignored');
     }
     const when = new Date(current.publishedAt);
     if (!Number.isFinite(+when)) return finish(sql, job, 'ignored');
     const body = current.text.replaceAll('\0', '').slice(0, 10000);
-    const changed = job.author_id && (job.body !== body || job.author_id !== current.authorId);
+    const changed = job.body && job.body !== body; // empty until the first check
     job.author_id = current.authorId;
     job.occurred_at = when;
     if (!eligible(channel, job)) return finish(sql, job, 'ignored');
