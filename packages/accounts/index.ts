@@ -58,11 +58,11 @@ export async function workspaceId(sql: postgres.Sql | postgres.TransactionSql): 
 
 /**
  * Runs `fn` in one transaction that can only see and change this workspace's rows; null sees none. The database enforces it
- * (036_workspaces.sql), so queries inside don't have to filter.
+ * (036_workspaces.sql), so queries inside don't have to filter. `member` is who is asking, for what belongs to one person.
  */
-export function within<T>(sql: postgres.Sql, workspace: string | null, fn: (tx: postgres.TransactionSql) => Promise<T>, mode: 'read only' | 'read write' = 'read write') {
+export function within<T>(sql: postgres.Sql, workspace: string | null, member: string | null, fn: (tx: postgres.TransactionSql) => Promise<T>, mode: 'read only' | 'read write' = 'read write') {
   return sql.begin(mode, async tx => {
-    await tx`select set_config('app.workspace', ${workspace ?? ''}, true), set_config('role', 'glacier_app', true)`;
+    await tx`select set_config('app.workspace', ${workspace ?? ''}, true), set_config('app.member', ${member ?? ''}, true), set_config('role', 'glacier_app', true)`;
     return fn(tx);
   }) as Promise<T>;
 }

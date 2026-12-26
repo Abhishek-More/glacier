@@ -30,8 +30,10 @@ export function platform(identifier: string) {
   return { key, ...(PLATFORMS[key] ?? { name: key, color: '#606772' }) };
 }
 
-/** Posting times are shown and saved in this zone. */
-export const ZONE = 'America/New_York';
+/** For workspaces that haven't chosen, and the demo. The workspace's own is zone() in zone.ts. */
+export const DEFAULT_ZONE = 'America/New_York';
+/** 'America/New_York' as 'New York time'. */
+export const zoneLabel = (zone: string) => zone === 'UTC' ? 'UTC' : `${zone.slice(zone.lastIndexOf('/') + 1).replaceAll('_', ' ')} time`;
 
 /** '19:30' as '7:30 PM'. */
 export function clockTime(time: string) {

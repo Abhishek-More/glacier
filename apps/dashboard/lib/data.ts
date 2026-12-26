@@ -5,7 +5,7 @@ import type postgres from 'postgres';
 import { cache } from 'react';
 import type { AlertSettings } from './alerts';
 import { demoDb, systemDb } from './db';
-import { ADMIN, isDemo, signedIn } from './session';
+import { ADMIN, isDemo, session } from './session';
 
 export type Video = {
   id: string;
@@ -34,18 +34,18 @@ type Tx = postgres.TransactionSql;
  * alone: keep table names unqualified, so a table it lacks fails rather than falling back to the real one.
  */
 export async function read<T>(fn: (tx: Tx) => Promise<T>) {
-  const workspace = await signedIn();
-  return within(workspace ? systemDb() : demoDb(), workspace, async tx => {
-    if (!workspace) await tx`set local search_path to demo`;
+  const who = await session();
+  return within(who ? systemDb() : demoDb(), who?.workspace ?? null, who?.member ?? null, async tx => {
+    if (!who) await tx`set local search_path to demo`;
     return fn(tx);
   }, 'read only');
 }
 
 /** A write() that keeps working after the request's cookies are out of reach, such as inside a stream. */
 export async function writer() {
-  const workspace = await signedIn();
-  if (!workspace) throw new Error('Sign in to make changes.');
-  return <T>(fn: (tx: Tx) => Promise<T>) => within(systemDb(), workspace, fn);
+  const who = await session();
+  if (!who) throw new Error('Sign in to make changes.');
+  return <T>(fn: (tx: Tx) => Promise<T>) => within(systemDb(), who.workspace, who.member, fn);
 }
 
 /** Runs `fn` in one transaction limited to the signed-in workspace. Doesn't check where the request came from: call requireWrite() first. */

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { systemDb } from './db';
-import { ADMIN, isDemo, SESSION, sessionToken, studioNeedsLogin, viaMcp } from './session';
+import { ADMIN, isDemo, ROLES, session, SESSION, sessionToken, studioNeedsLogin, viaMcp, type Role } from './session';
 
 const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = process.env;
 const OAUTH = 'glacier-oauth';
@@ -17,6 +17,13 @@ export const cookie = (origin: string) => ({ httpOnly: true, secure: origin.star
 export const studioAccess = async (): Promise<'open' | 'disabled'> => process.env.DATABASE_URL ? 'open' : 'disabled';
 
 const DEMO_REFUSAL = 'Changes are off in the demo.';
+const allowed = (role: Role, needs: Role) => ROLES.indexOf(role) >= ROLES.indexOf(needs);
+
+/** Whether to show controls that need this role. The demo shows them all. Not an auth check, like studioAccess(). */
+export async function can(needs: Role) {
+  const who = await session();
+  return !who || allowed(who.role, needs);
+}
 
 /**
  * proxy.ts: signed-out visitors can open every page (as the demo; see isDemo) and call server actions, nothing else.
@@ -50,13 +57,14 @@ async function sameOrigin() {
 
 /**
  * Call first in every server action and upload route. Throws unless this is a same-origin request from someone signed in, or
- * came through /mcp, whose token no browser sends by itself. Returns the origin.
+ * came through /mcp, whose token no browser sends by itself, and that person's role is at least `needs`. Returns the origin.
  */
-export async function requireWrite() {
+export async function requireWrite(needs: Role = 'editor') {
   const mcp = viaMcp.getStore();
-  if (mcp) return mcp.origin;
-  const origin = await sameOrigin();
-  if (await isDemo()) throw new Error(DEMO_REFUSAL);
+  const origin = mcp ? mcp.origin : await sameOrigin();
+  const who = await session();
+  if (!who) throw new Error(DEMO_REFUSAL);
+  if (!allowed(who.role, needs)) throw new Error(needs === 'owner' ? 'Only the owner of this workspace can do that.' : 'Your role doesn’t allow that. Ask the owner of this workspace.');
   return origin;
 }
 
@@ -87,17 +95,25 @@ export function googleSignIn(request: NextRequest) {
   return response;
 }
 
-/** The workspace a verified Google account signs in to. ADMIN's is always the operator's own. */
-async function workspaceOf(email: string) {
+/** The member a verified Google account signs in as. ADMIN always owns the operator's own workspace. */
+async function memberOf(email: string) {
   const sql = systemDb();
-  const [row] = email === ADMIN ? await sql<{ id: string }[]>`update workspaces set email = ${email}
-      where studio and not exists (select 1 from workspaces where email = ${email} and not studio) returning id`
-    : await sql<{ id: string }[]>`update workspaces set joined_at = coalesce(joined_at, now()) where email = ${email} and not studio returning id`;
-  if (!row && email === ADMIN) console.error('ADMIN_EMAIL already belongs to another workspace');
+  if (email === ADMIN) {
+    // The database makes the owner follow this address.
+    const { count } = await sql`update workspaces set email = ${email} where studio and not exists (
+      select 1 from members m join workspaces w on w.id = m.workspace_id where m.email = ${email} and not (w.studio and m.role = 'owner'))`;
+    if (!count) {
+      console.error('ADMIN_EMAIL already belongs to another workspace');
+      return undefined;
+    }
+  }
+  const [row] = await sql<{ id: string; workspace: string; owner: boolean }[]>`update members set joined_at = coalesce(joined_at, now())
+    where email = ${email} returning id, workspace_id as workspace, role = 'owner' as owner`;
+  if (row?.owner) await sql`update workspaces set joined_at = coalesce(joined_at, now()) where id = ${row.workspace} and not studio`;
   return row?.id;
 }
 
-/** GET /auth/callback: exchanges Google's code and starts a signed 12h session, for accounts that have a workspace. */
+/** GET /auth/callback: exchanges Google's code and starts a signed 12h session, for accounts that belong to a workspace. */
 export async function googleCallback(request: NextRequest) {
   const origin = publicOrigin(request.headers);
   const { searchParams } = request.nextUrl;
@@ -121,10 +137,10 @@ export async function googleCallback(request: NextRequest) {
   const issuer = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
   const email = claims.email?.toLowerCase();
   if (claims.aud !== clientId || !issuer || claims.email_verified !== true || !email) return fail('denied');
-  const workspace = await workspaceOf(email);
-  if (!workspace) return fail('denied');
+  const member = await memberOf(email);
+  if (!member) return fail('denied');
   const response = NextResponse.redirect(new URL(saved.slice(cut + 1), origin));
-  response.cookies.set(SESSION, sessionToken(workspace, Date.now() + MAX_AGE * 1000), { ...cookie(origin), maxAge: MAX_AGE });
+  response.cookies.set(SESSION, sessionToken(member, Date.now() + MAX_AGE * 1000), { ...cookie(origin), maxAge: MAX_AGE });
   response.cookies.set(PROFILE, JSON.stringify({ name: claims.name ?? email, email, picture: claims.picture ?? '' }),
     { ...cookie(origin), httpOnly: false, maxAge: MAX_AGE });
   response.cookies.set(OAUTH, '', { ...cookie(origin), path: '/auth', maxAge: 0 });
