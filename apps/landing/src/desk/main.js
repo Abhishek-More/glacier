@@ -35,6 +35,16 @@ async function start() {
   canvas.addEventListener('pointerleave', desk.leave);
   canvas.addEventListener('click', e => { at(e); poked = true; });
 
+  // Scrolling down to the paper sends a penguin onto it, once the spot where it lands is in view.
+  const arrive = () => {
+    const box = canvas.getBoundingClientRect();
+    if (box.top + box.height * 0.9 > innerHeight) return;
+    removeEventListener('scroll', arrive);
+    touched = performance.now() + 1000; // full rate until it has landed
+    desk.hop();
+  };
+  addEventListener('scroll', arrive, { passive: true });
+
   let running = 0, last = 0, slow = 0, frames = 0;
   const frame = now => {
     running = requestAnimationFrame(frame);

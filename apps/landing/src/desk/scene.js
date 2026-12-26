@@ -18,10 +18,11 @@ const PHONES = {
 };
 
 // The opening is fitted to the width of the page and hangs from its top edge, so it lines up with the still picture
-// shown while this loads. size is the frame that picture was taken in.
+// shown while this loads. size is the frame the camera is set up for, and everything after fov is in its pixels: where
+// the sheet of paper starts, how round its corners are, and where the penguin that hops onto it touches down.
 const OPENING = {
-  wide: { size: [1440, 1040], eye: [0, 1.93, 1.84], target: [0, 0, -0.1], fov: 30 },
-  tall: { size: [430, 760], eye: [0.24, 2, 1.92], target: [0.24, 0, -0.08], fov: 30.7 },
+  wide: { size: [1440, 1040], eye: [0, 1.93, 1.84], target: [0, 0, -0.1], fov: 30, edge: 1036, corner: 40, hops: [[585, 965], [735, 1085], [850, 1140]] },
+  tall: { size: [430, 760], eye: [0.24, 2, 1.92], target: [0.24, 0, -0.08], fov: 30.7, edge: 732, corner: 31, hops: [[42, 708], [138, 761], [234, 785], [331, 796]] },
 };
 
 // Where things lie: [x, z, width, height, yaw]
@@ -39,8 +40,8 @@ const VIEWS = [
 ];
 
 // Clear floor the wandering penguin can cross, and which spots it can walk between in a straight line
-const SPOTS = [[-0.74, 0.42], [-0.42, 0.36], [-0.08, 0.33], [0.16, 0.275], [0.45, 0.28], [-0.12, 0.52], [-0.5, 0.52]];
-const PATHS = [[1, 6], [0, 2, 6, 5], [1, 3, 5], [2, 4], [3], [2, 1, 6], [0, 1, 5]];
+const SPOTS = [[-0.74, 0.42], [-0.42, 0.36], [-0.08, 0.33], [0.16, 0.275], [0.45, 0.28], [-0.5, 0.52]];
+const PATHS = [[1, 5], [0, 2, 5], [1, 3], [2, 4], [3], [0, 1]];
 
 // How close the pointer has to come before a penguin turns to look at it, about two penguins away
 const NOTICE = 0.3;
@@ -126,6 +127,14 @@ export async function createDesk(target, { detail = 1 } = {}) {
     mat.receiveShadow = true;
     scene.add(mat);
   }
+
+  // The page under the desk is a sheet of paper lying on it. This is its top, in the page's own white so the two meet
+  // without a seam. The second layer only holds the shadows.
+  const paper = new THREE.Mesh(undefined, new THREE.MeshBasicMaterial({ color: '#fff', toneMapped: false }));
+  const shade = new THREE.Mesh(undefined, new THREE.ShadowMaterial({ color: '#16225e', opacity: 0.26, toneMapped: false }));
+  shade.position.y = 0.0002;
+  shade.receiveShadow = true;
+  scene.add(paper, shade);
 
   // App screens printed on thick cards
   const viewsArt = (() => {
@@ -258,7 +267,8 @@ export async function createDesk(target, { detail = 1 } = {}) {
   };
 
   const penguinAt = (s, x, z, yaw) => { const p = makePenguin(s); put(p.root, x, z, yaw); return p; };
-  const views = makeCard(viewsArt, CARDS.views), walker = penguinAt(0.0105, ...SPOTS[0], 0.4);
+  const views = makeCard(viewsArt, CARDS.views), walker = penguinAt(0.0105, ...SPOTS[0], 0.4), jumper = penguinAt(0.0095, 0, 0, 0.3);
+  const ruler = put(makeRuler(), -0.309, 0.739, 0.07), pencil = put(makePencil(), 0.641, 0.681, 1);
   const chalk = new THREE.Group();
   const stick = solid(new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0082, 0.085, 24), standard('#ffffff', 0.95)));
   // Construction lines the words sit on
@@ -281,6 +291,14 @@ export async function createDesk(target, { detail = 1 } = {}) {
   const onDesk = (x, y) => {
     const p = new THREE.Vector3(x / frame.size[0] * 2 - 1, 1 - y / frame.size[1] * 2, 0.5).unproject(camera).sub(camera.position);
     return camera.position.clone().addScaledVector(p, -camera.position.y / p.y);
+  };
+  const layPaper = () => {
+    const { size: [w], edge, corner } = frame;
+    const start = onDesk(0, edge), width = onDesk(w, edge).x - start.x, r = width * corner / w;
+    const s = new THREE.Shape().moveTo(0, -3).lineTo(0, -r).absarc(r, -r, r, Math.PI, Math.PI / 2, true)
+      .lineTo(width - r, 0).absarc(width - r, -r, r, Math.PI / 2, 0, true).lineTo(width, -3);
+    paper.geometry.dispose();
+    paper.geometry = shade.geometry = new THREE.ShapeGeometry(s, 24).rotateX(-Math.PI / 2).translate(start.x, 0.0012, start.z);
   };
   const write = () => {
     const tall = frame === OPENING.tall;
@@ -310,7 +328,7 @@ export async function createDesk(target, { detail = 1 } = {}) {
     words.receiveShadow = true;
     for (const old of chalk.children) { old.material.map.dispose(); old.material.dispose(); old.geometry.dispose(); }
     chalk.clear().add(words);
-    stick.visible = guides.visible = labels.wide.visible = !tall;
+    stick.visible = ruler.visible = pencil.visible = guides.visible = labels.wide.visible = !tall;
     labels.tall.visible = tall;
     stick.position.copy(onDesk(1240, 318)).setY(0.0082);
     stick.rotation.set(0, 0.62, Math.PI / 2, 'YXZ');
@@ -348,6 +366,27 @@ export async function createDesk(target, { detail = 1 } = {}) {
     return 1;
   };
 
+  // Another waits at the edge of the desk until hop() sends it down onto the paper.
+  let hops, landed = 0, sent = false, aloft = false, rest = 0;
+  const travel = dt => {
+    if (!sent) return;
+    const body = jumper.root, here = hops[landed], next = hops[landed + 1];
+    const facing = next ? Math.atan2(next.x - here.x, next.z - here.z) : -0.35;
+    body.rotation.y += shortest(facing - body.rotation.y) * Math.min(1, dt * 9);
+    if (!next) return;
+    if (!aloft) {
+      rest -= dt;
+      if (rest > 0 || jumper.hop >= 0) return;
+      jumper.hop = 0;
+      aloft = true;
+    }
+    if (jumper.hop >= 0) return body.position.lerpVectors(here, next, Math.min(jumper.hop, 1));
+    body.position.copy(next);
+    landed++;
+    aloft = false;
+    rest = 0.12;
+  };
+
   const drawings = blueprint([-1.4, -1.25, 1.4, 0.85], 1150 * detail, d => {
     d.phoneFront(-1.06, -0.76, 0.0027);
     d.dimension([-1.1565, -0.962], [-0.9635, -0.962], -0.05, '71.45');
@@ -359,11 +398,11 @@ export async function createDesk(target, { detail = 1 } = {}) {
     d.chart(0.63, 0.34, 0.2);
   }, texture);
   const phones = [makePhone('facebook', 0.17, -0.84, 0.1, 0.1), makePhone('youtube', 0.15, 0.065, 0.03, 0.03), makePhone('instagram', 0.15, 0.258, 0.03, -0.03)];
-  const penguins = [walker, penguinAt(0.0078, 0.6, 0.345, -0.3), penguinAt(0.0095, 0.93, -0.47, -0.45)];
+  const penguins = [walker, penguinAt(0.0078, 0.6, 0.345, -0.3), penguinAt(0.0095, 0.93, -0.47, -0.45), jumper];
   const bars = makeBars(views, 0.0066);
   scene.add(
     drawings, labels.wide, labels.tall, guides, chalk, stick, views, makeCard(art['card-calendar'], CARDS.calendar), makeCard(art['card-comments'], CARDS.comments),
-    put(makeRuler(), -0.36, 0.7, 0.05), put(makeSquare(0.15), -1.03, -0.3, 0.5), put(makePencil(), 0.7, 0.6, 0.9),
+    ruler, pencil, put(makeSquare(0.15), -1.03, -0.3, 0.5),
     ...phones.map(p => p.root), ...penguins.map(p => p.root),
   );
 
@@ -381,6 +420,11 @@ export async function createDesk(target, { detail = 1 } = {}) {
       from = to = tall ? 2 : 0;
       put(walker.root, ...SPOTS[to], 0.4);
       write();
+      layPaper();
+      hops = frame.hops.map(p => onDesk(...p));
+      landed = sent ? hops.length - 1 : 0;
+      aloft = false;
+      jumper.root.position.copy(hops[landed]);
       sun.target.position.set(aim.x, 0, aim.z);
       sun.position.copy(sun.target.position).add(position.set(-2.2, 1.3, -1.15).normalize().multiplyScalar(4));
     }
@@ -409,6 +453,8 @@ export async function createDesk(target, { detail = 1 } = {}) {
       if (over?.hop < 0) over.hop = 0;
       return over?.app;
     },
+    // Sends the waiting penguin onto the paper.
+    hop() { sent = true; },
     pause(app, paused) { screens[app].badge.visible = paused; },
     play(app, video) {
       const { video: screen } = screens[app];
@@ -429,6 +475,7 @@ export async function createDesk(target, { detail = 1 } = {}) {
         over = under() ?? null;
       }
       const walking = wander(dt);
+      travel(dt);
       penguins.forEach((p, i) => {
         const moving = i ? 0 : walking, dx = look.x - p.root.position.x, dz = look.z - p.root.position.z;
         const noticed = pointer && !moving && Math.hypot(dx, dz) < NOTICE;
