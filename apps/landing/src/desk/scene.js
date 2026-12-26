@@ -160,6 +160,10 @@ export async function createDesk(target, { detail = 1 } = {}) {
     for (let i = 0; i < p.count; i++) face.attributes.uv.setXY(i, p.getX(i) / width + 0.5, p.getY(i) / height + 0.5);
     face.rotateX(-Math.PI / 2).translate(0, thick + 0.0006, 0);
     const paper = standard('#f7f8fc', 0.8), print = new THREE.MeshStandardMaterial({ map: texture(source), roughness: 0.85 });
+    // Lean towards the larger copies of the screenshot. The usual choice blurs small text.
+    print.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D( map, vMapUv, -0.8 );');
+    };
     const g = new THREE.Group(), top = new THREE.Mesh(face, print);
     top.receiveShadow = true;
     g.add(solid(new THREE.Mesh(slab, paper)), top);

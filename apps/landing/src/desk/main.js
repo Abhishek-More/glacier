@@ -8,7 +8,10 @@ async function start() {
   if (document.readyState !== 'complete') await new Promise(r => addEventListener('load', r, { once: true }));
   const desk = await createDesk(canvas, { detail: Math.min(innerWidth, innerHeight) < 700 ? 0.6 : 1 });
 
-  let sharpness = Math.min(devicePixelRatio, 2), touched = 0, poked = false;
+  // Drawn at twice the size even on ordinary screens, or the small print on the cards can't be read. Slow devices drop
+  // to softest, which is still sharp enough for that on a high-density screen.
+  const softest = Math.min(devicePixelRatio, 1.5);
+  let sharpness = 2, touched = 0, poked = false;
   const fit = () => desk.resize(Math.round(canvas.clientWidth * sharpness), Math.round(canvas.clientHeight * sharpness), tall.matches);
   fit();
   await desk.compile();
@@ -64,8 +67,8 @@ async function start() {
     // Trade sharpness for smoothness on slower devices.
     slow += dt > 0.024;
     if (++frames < 60) return;
-    if (slow > 30 && sharpness > 1) {
-      sharpness = Math.max(1, sharpness * 0.75);
+    if (slow > 30 && sharpness > softest) {
+      sharpness = Math.max(softest, sharpness * 0.75);
       fit();
     }
     slow = frames = 0;
