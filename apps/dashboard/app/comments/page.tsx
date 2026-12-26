@@ -40,6 +40,7 @@ const href = (query: Query, change: Partial<Query>) => {
   return params.size ? `/comments?${params}` : '/comments';
 };
 const row = 'flex min-w-0 border-b border-l-[3px] border-l-transparent pr-5 pl-[17px] hover:bg-muted/60 @3xl/main:aria-current:border-l-primary @3xl/main:aria-current:bg-tint';
+const DONE: readonly State[] = ['ready', 'sending', 'replied', 'ignored'];
 const link = 'inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline';
 
 async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchParams'>) {
@@ -139,7 +140,8 @@ async function Inbox({ query, accounts, paused }: { query: Query; accounts: Chan
       </div>
       <div key={filter({})} className="flex-1 overflow-y-auto overscroll-y-none">
         {shown.map(c => <Link key={c.id} id={`comment-${c.id}`} href={select(c.id)} scroll={false} aria-current={current === c ? 'true' : undefined}
-          className={cn(row, 'min-h-[115px] flex-col gap-[3px] py-[15px] @3xl/main:min-h-[120px] @3xl/main:pt-[18px]')}>
+          className={cn(row, 'min-h-[115px] flex-col gap-[3px] py-[15px] @3xl/main:min-h-[120px] @3xl/main:pt-[18px]',
+            DONE.includes(c.state) && 'bg-muted/50 text-muted-foreground **:font-normal [&_svg]:opacity-50 [&_svg]:grayscale')}>
           <span className="flex items-center gap-2.5 font-semibold"><PlatformIcon identifier={c.platform} size={20} /><span className="truncate">{c.brand}</span>
             <span className="ml-auto shrink-0 text-[13px] font-normal text-muted-foreground">{ago(c.occurred_at).replace(/ ago$/, '')}</span></span>
           <span className="truncate text-[15px] font-semibold">{c.title || `Post ${c.post_id}`}</span>
