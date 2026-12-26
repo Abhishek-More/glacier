@@ -67,10 +67,10 @@ ul { margin: 0; padding: 0; list-style: none; }
 .day h3 b { font-size: clamp(2.25rem, 3.6vw, 3.25rem); font-weight: 400; line-height: 1; letter-spacing: -.05em; color: var(--ink); }
 .today h3, .today h3 b { color: var(--blue); }
 .pick { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
-.spot { width: var(--sticker); aspect-ratio: 9 / 16; margin-bottom: 44px; border-radius: 12px; }
+.spot { position: relative; width: var(--sticker); aspect-ratio: 9 / 16; margin-bottom: 44px; border-radius: 12px; pointer-events: none; }
 .pick:focus-visible { outline-offset: -4px; }
-.over, .day:has(.pick:hover) { background: #2455e60f; }
-.over .spot:empty, .day:has(.pick:hover) .spot:empty { outline: 1.5px dashed #2455e680; outline-offset: -1px; }
+.day:has(.over) { background: #2455e60f; }
+.over { outline: 1.5px dashed #2455e6a0; outline-offset: 5px; }
 
 .post { position: relative; width: 100%; aspect-ratio: 9 / 16; margin: 0; pointer-events: none; }
 .post img { width: 100%; height: 100%; object-fit: cover; border: 3px solid white; border-radius: 12px; background: #0c1730; box-shadow: 0 0 0 1px #0e14300f, 3px 5px 10px #0e143033; rotate: var(--tilt, -2deg); }
@@ -83,15 +83,22 @@ ul { margin: 0; padding: 0; list-style: none; }
 .on-paper h2 { flex: none; }
 .loose { position: relative; flex: none; width: 290px; height: 224px; margin: -2rem auto 0 clamp(0rem, 2.6vw, 2.4rem); }
 .yours { z-index: 2; pointer-events: auto; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-.yours.held { cursor: grabbing; }
-.yours img { transition: box-shadow .2s, rotate .2s; }
+.yours.held { cursor: grabbing; will-change: translate; }
+.yours img { border-color: var(--blue); transition: box-shadow .2s, rotate .2s; }
+.spot .yours { position: absolute; top: 0; left: 0; }
+/* On top of another video, whose label it covers with its own */
+.spot .post + .yours { --tilt: 6deg; }
+.post + .yours:not(.held) img { translate: 11% -5%; }
+.post:has(+ .yours:not(.held)) figcaption, .held figcaption { visibility: hidden; }
 .yours:hover img { rotate: 0deg; }
 .yours.held img { rotate: 4deg; box-shadow: 0 0 0 1px #0e14300f, 12px 20px 28px #0e143040; }
 .loose .yours { --tilt: -7deg; width: 126px; }
 .loose .yours figcaption { display: none; }
 .hint { position: absolute; bottom: .5rem; left: 150px; width: 8.5rem; font: 1.5rem/1.1 'Gochi Hand', cursive; color: var(--blue); }
 
-.loose:not(:has(.yours)) .hint { left: 0; width: 15rem; }
+/* Once the video has left, the note moves to the right edge */
+.loose:not(:has(.yours)) { margin-right: 0; margin-left: auto; }
+.loose:not(:has(.yours)) .hint { left: auto; right: 0; width: 15rem; text-align: right; text-wrap: balance; }
 
 .waiting .post { opacity: 0; translate: 0 -26px; scale: 1.18; }
 .playing .post:not(.yours) { transition: opacity .2s, translate .45s cubic-bezier(.3, .9, .25, 1), scale .45s cubic-bezier(.3, .9, .25, 1); transition-delay: calc(var(--i) * 110ms); }
@@ -182,14 +189,21 @@ ul { margin: 0; padding: 0; list-style: none; }
 .text ul { margin: 1rem 0; padding-left: 1.2rem; list-style: disc; }
 .text li + li { margin-top: .6rem; }
 
-/* Want in? The penguin stands on the panel's bottom edge */
-.closing { display: flex; justify-content: space-between; align-items: flex-end; gap: 2rem; margin-top: clamp(4.5rem, 10vw, 9rem); padding-bottom: 0; overflow: hidden; background: #dfe8ff; color: var(--ink); }
-.closing header { padding-bottom: clamp(2rem, 5vw, 4.5rem); }
-.closing h2 { font-size: clamp(4rem, 10.4vw, 9.4rem); line-height: .93; letter-spacing: -.055em; }
-.closing header p { max-width: 31rem; }
-.ways { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2rem; }
-.closing .button { background: var(--blue); color: white; padding: .9rem 1.6rem; }
-.closing .second { background: white; color: var(--ink); }
+/* Hop in: the line, on the desk's paper. line/main.js puts the live one on the canvas, over a picture of it. */
+.closing { position: relative; margin-top: clamp(4.5rem, 10vw, 9rem); padding-block: clamp(1.75rem, 3.4vw, 3rem) clamp(1.75rem, 4vw, 3.5rem); overflow: clip; background: #2a57ec; color: white; }
+.closing picture, .closing picture img, .closing canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 100% 50%; }
+.closing canvas { opacity: 0; transition: opacity .3s; }
+.closing .live { opacity: 1; }
+.closing header { position: relative; display: flex; flex-direction: column; justify-content: space-between; aspect-ratio: 1296 / 696; min-height: 100%; pointer-events: none; }
+.closing header > h2 { width: fit-content; font-size: clamp(8rem, 14.5vw, 13rem); line-height: .9; color: white; pointer-events: auto; }
+.copy { width: min(29rem, 38%); pointer-events: auto; }
+.closing .copy > p { max-width: none; margin: 0; font-size: clamp(1rem, 1.4vw, 1.25rem); }
+.copy > p b { display: block; margin-bottom: .5rem; font-size: 1.6em; font-weight: 500; line-height: 1.2; letter-spacing: -.03em; }
+.ways { display: flex; flex-wrap: wrap; gap: .75rem; width: max-content; max-width: 100%; margin-top: clamp(1rem, 2vw, 1.75rem); }
+.ways > :focus-visible { outline-color: white; }
+.closing .button { padding: .9rem 1.6rem; }
+.closing .second { background: #1c48cf; color: white; }
+#invite .button { background: var(--blue); color: white; }
 .closing button.button { border: 0; font: inherit; font-weight: 500; cursor: pointer; }
 #invite { width: min(30rem, 100% - 2rem); padding: clamp(1.5rem, 5vw, 2.25rem); border: 0; border-radius: 28px; background: white; color: var(--ink); }
 #invite::backdrop { background: #0e143099; }
@@ -208,11 +222,6 @@ ul { margin: 0; padding: 0; list-style: none; }
 .close { position: absolute; top: 1.25rem; right: 1.25rem; width: 2.75rem; height: 2.75rem; padding: .7rem; border: 0; border-radius: 50%; background: #eef0f5; color: inherit; cursor: pointer; }
 .close svg { display: block; }
 :root:has(#invite[open]) { overflow: hidden; }
-.closing img { flex: none; width: clamp(200px, 29vw, 400px); height: auto; margin-right: clamp(0rem, 3vw, 3rem); transform-origin: bottom; }
-.closing.waiting img { translate: 0 102%; }
-.closing.playing img { transition: translate .9s .5s cubic-bezier(.2, 1.35, .35, 1); }
-.closing.playing img { animation: wiggle .7s 1.4s; }
-@keyframes wiggle { 20%, 60% { rotate: -5deg; } 40%, 80% { rotate: 5deg; } }
 
 footer { max-width: 1440px; margin: auto; padding: clamp(3rem, 5vw, 4.5rem) var(--side) 2rem; font-size: .94rem; line-height: 1.35; }
 .top { display: flex; gap: 2.25rem 2.5rem; }
@@ -238,6 +247,16 @@ footer .logo::before { background: var(--blue); }
   .post figcaption { flex-wrap: wrap; width: 4.5rem; }
   .post .time { width: 100%; margin: 0; }
 }
+@media (max-width: 1000px) {
+  /* The words go above the picture, which fades into the blue */
+  .closing { --picture: calc((100vw - 40px) * .76); padding-bottom: calc(var(--picture) - .5rem); }
+  .closing picture { inset: auto 0 0; height: var(--picture); }
+  .closing picture img { mask: linear-gradient(transparent, black 5%); }
+  .closing canvas { display: none; }
+  .closing header { display: block; aspect-ratio: auto; }
+  .closing header > h2 { font-size: clamp(5rem, 26vw, 12rem); }
+  .copy { width: auto; max-width: 29rem; margin-top: 1rem; }
+}
 @media (max-width: 900px) {
   .open header { flex-direction: column; align-items: flex-start; }
   .loose { height: 180px; margin: 1.25rem 0 0; }
@@ -251,6 +270,7 @@ footer .logo::before { background: var(--blue); }
   .day h3 { margin: 0; }
   .spot { margin: 0; }
   .post figcaption { top: 50%; left: calc(100% + 10px); translate: 0 -50%; }
+  .post + .yours:not(.held) img { translate: -11% -5%; }
   .pile { min-height: 870px; }
   .pile picture img { object-position: 50% 100%; }
   .figures { grid-template-columns: 1fr; }
@@ -273,8 +293,7 @@ footer .logo::before { background: var(--blue); }
   .panel { margin: 12px 12px 0; border-radius: 28px; }
   .pile { margin-top: 5.5rem; }
   .bars > i:nth-of-type(-n + 12) { display: none; }
-  .closing { flex-direction: column; align-items: flex-start; gap: 0; margin-top: 5.5rem; }
-  .closing img { align-self: flex-end; }
+  .closing { --picture: calc((100vw - 24px) * .75); margin-top: 5.5rem; }
   .top { display: grid; grid-template-columns: 1fr 1fr; }
   .brand { grid-column: 1 / -1; }
   .top nav { width: auto; }

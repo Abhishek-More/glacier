@@ -5,7 +5,7 @@ const $ = (selector, from = document) => from.querySelector(selector);
 const all = (selector, from = document) => [...from.querySelectorAll(selector)];
 const number = elements => elements.forEach((e, i) => e.style.setProperty('--i', i));
 
-// --- Plan out the week: drag the loose video to a day or click one. Left alone, it goes to Wednesday by itself.
+// --- Plan out the week: drag the loose video to any box or click one. It stacks on a video that's already there. Left alone, it goes to Wednesday by itself.
 const week = $('.week'), yours = $('.yours'), hint = $('.hint');
 number(all('.day', week));
 const ready = () => { for (const i of all('img', week)) i.loading = 'eager'; };
@@ -16,35 +16,45 @@ let touched = false;
 const settle = spot => {
   const from = yours.getBoundingClientRect();
   for (const a of yours.getAnimations()) a.cancel();
-  spot.prepend(yours);
+  spot.append(yours);
   yours.style.translate = '';
   if (!moving) return;
   const to = yours.getBoundingClientRect();
   const x = from.left + from.width / 2 - to.left - to.width / 2, y = from.top + from.height / 2 - to.top - to.height / 2;
   yours.animate({ translate: [`${x}px ${y}px`, '0 0'], scale: [from.width / to.width, 1] }, { duration: 550, easing: 'cubic-bezier(.3,.9,.25,1)' });
 };
-const schedule = (day, near) => {
-  const spots = all('.spot', day), free = spots.filter(s => !s.firstChild || s.contains(yours));
-  const spot = free.includes(near) ? near : free.at(-1);
-  const time = spot === spots[0] ? '9:00 AM' : '7:00 PM';
+const schedule = (day, spot = all('.spot', day).findLast(s => !$('.post:not(.yours)', s))) => {
+  const time = spot === $('.spot', day) ? '9:00 AM' : '7:00 PM';
   $('.time', yours).textContent = time;
   hint.textContent = `Set for ${day.dataset.day}, ${time.replace(' ', '\u00a0')}. Try another day?`;
   settle(spot);
   if (moving) all('.icon', yours).forEach((icon, i) => icon.animate({ scale: [0, 1.4, 1] }, { duration: 400, delay: 450 + i * 130, fill: 'backwards' }));
 };
-for (const pick of all('.pick', week)) {
-  pick.addEventListener('click', () => {
-    touched = true;
-    schedule(pick.parentElement);
-  });
-}
-
+// The box nearest the pointer, on the day it's over
+const under = e => {
+  const day = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.pick'))?.parentElement;
+  if (!day) return null;
+  const distance = spot => {
+    const box = spot.getBoundingClientRect();
+    return Math.hypot(e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2);
+  };
+  return all('.spot', day).reduce((a, b) => distance(b) < distance(a) ? b : a);
+};
 let start = null, over = null;
-const aim = day => {
+const aim = spot => {
   over?.classList.remove('over');
-  over = day;
+  over = spot;
   over?.classList.add('over');
 };
+for (const pick of all('.pick', week)) {
+  pick.addEventListener('click', e => {
+    touched = true;
+    schedule(pick.parentElement, e.detail ? under(e) : undefined); // a key press has no position
+  });
+  pick.addEventListener('pointermove', e => aim(under(e)));
+  pick.addEventListener('pointerleave', () => aim(null));
+}
+
 yours.addEventListener('pointerenter', () => { touched = true; });
 yours.addEventListener('pointerdown', e => {
   if (e.button || start) return;
@@ -56,20 +66,15 @@ yours.addEventListener('pointerdown', e => {
 yours.addEventListener('pointermove', e => {
   if (e.pointerId !== start?.id) return;
   yours.style.translate = `${e.pageX - start.x}px ${e.pageY - start.y}px`;
-  aim(document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.pick'))?.parentElement);
+  aim(under(e));
 });
 const drop = e => {
   if (e.pointerId !== start?.id) return;
-  const day = e.type === 'pointerup' && over;
+  const spot = e.type === 'pointerup' && over;
   start = null;
   yours.classList.remove('held');
   aim(null);
-  if (!day) return settle(yours.parentElement);
-  const distance = spot => {
-    const box = spot.getBoundingClientRect();
-    return Math.hypot(e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2);
-  };
-  schedule(day, all('.spot', day).sort((a, b) => distance(a) - distance(b))[0]);
+  spot ? schedule(spot.parentElement, spot) : settle(yours.parentElement);
 };
 yours.addEventListener('pointerup', drop);
 yours.addEventListener('pointercancel', drop);

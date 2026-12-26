@@ -44,6 +44,7 @@
       return;
     }
     form.hidden = true;
+    dialog.dataset.sent = 'yes'; // line/main.js watches for this
     done.textContent = `Thanks, we got it. We’ll reply to ${body.get('email')}.`;
     done.focus();
   });
