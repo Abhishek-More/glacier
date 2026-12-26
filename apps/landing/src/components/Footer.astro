@@ -1,4 +1,6 @@
 ---
+import Invite from './Invite.astro';
+
 const columns = {
   Product: {
     'Try the demo': 'https://dashboard.glaciersocials.com',
@@ -16,23 +18,46 @@ const columns = {
 };
 ---
 <footer>
-  <div class="top">
-    <div class="brand">
-      <a class="logo" href="/" aria-label="Glacier home">Glacier</a>
-      <p>Schedule videos, reply to comments and track your views on YouTube, Instagram and Facebook.</p>
+  <header>
+    <h2>Hop in</h2>
+    <div class="copy">
+      <p><b>We saved you a spot.</b> Accounts are free and invite-only during the beta. The demo is open to everyone, no sign-up needed.</p>
+      <div class="ways">
+        <Invite />
+        <a class="button second" href="https://dashboard.glaciersocials.com">Try the demo</a>
+      </div>
     </div>
-    {Object.entries(columns).map(([label, links]) => (
-      <nav aria-label={label}>
-        <b>{label}</b>
-        {Object.entries(links).map(([name, href]) => <a href={href}>{name}</a>)}
+  </header>
+  <picture>
+    <source media="(max-width: 1000px)" type="image/avif" srcset="/home/line-tall.avif">
+    <source media="(max-width: 1000px)" srcset="/home/line-tall.webp">
+    <source type="image/avif" srcset="/home/line-wide.avif">
+    <img src="/home/line-wide.webp" loading="lazy" decoding="sync" alt="Small blue penguins waiting in line. One leans over, one jumps and one holds up a phone. The spot at the front is drawn in chalk and labelled “you”.">
+  </picture>
+  <canvas aria-hidden="true"></canvas>
+  <div class="links">
+    <div class="top">
+      <div class="brand">
+        <a class="logo" href="/" aria-label="Glacier home">Glacier</a>
+        <p>Schedule videos, reply to comments and track your views on YouTube, Instagram and Facebook.</p>
+      </div>
+      {Object.entries(columns).map(([label, links]) => (
+        <nav aria-label={label}>
+          <b>{label}</b>
+          {Object.entries(links).map(([name, href]) => <a href={href}>{name}</a>)}
+        </nav>
+      ))}
+    </div>
+    <div class="legal">
+      <span>© {new Date().getFullYear()} Glacier Socials LLC. Screens show sample data.</span>
+      <nav aria-label="Legal">
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
       </nav>
-    ))}
-  </div>
-  <div class="legal">
-    <span>© {new Date().getFullYear()} Glacier Socials LLC. Screens show sample data.</span>
-    <nav aria-label="Legal">
-      <a href="/privacy">Privacy</a>
-      <a href="/terms">Terms</a>
-    </nav>
+    </div>
   </div>
 </footer>
+
+<script>
+  import '../line/main.js';
+</script>

@@ -1,7 +1,7 @@
 // Swaps the picture of the line for the live one, shortly before you scroll to it.
 import { createLine } from './scene.js';
 
-const section = document.querySelector('.closing'), canvas = section.querySelector('canvas');
+const section = document.querySelector('footer'), canvas = section.querySelector('canvas');
 const seconds = () => performance.now() / 1000;
 
 async function load() {
@@ -22,7 +22,7 @@ async function load() {
       start.disconnect();
       line.arrive(seconds() + 0.3);
     }, { threshold: 0.4 });
-    start.observe(section);
+    start.observe(section.querySelector('header'));
   }
 
   let running = 0, last = 0;

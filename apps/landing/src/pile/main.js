@@ -1,4 +1,4 @@
-// The heap of comments: it buries the penguin, the penguin digs itself out, and every reply you send lands on top.
+// The heap of comments: it's already there, with the penguin poking out, and every reply you send lands on top.
 // This one moves even for people who ask for less motion, on purpose.
 import { WAITING } from './comments.js';
 
@@ -111,38 +111,17 @@ const load = async () => {
   fit();
   await heap.compile();
 
-  let running = 0, last = 0, moving = 0, waiting = true;
+  let running = 0, last = 0, moving = 0;
   const frame = now => {
     running = requestAnimationFrame(frame);
     if (now > moving && now - last < 30) return; // 30 frames a second is enough for an idle penguin
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
-    const { time, busy, over } = heap.draw(now / 1000, dt);
+    const { busy, over } = heap.draw(now / 1000, dt);
     if (busy) moving = now + 300;
     canvas.style.cursor = over ? 'pointer' : '';
-    if (waiting && time > 3.1) { waiting = false; arrive(); }
   };
   wake = () => { moving = performance.now() + 300; };
-  const arrive = () => {
-    section.classList.remove('empty');
-    bring();
-  };
-
-  // Too late to start from nothing if the heap is already on screen: then it's shown the way it ends up.
-  const box = section.getBoundingClientRect(), seen = box.top < innerHeight && box.bottom > 0;
-  if (seen || box.bottom <= 0 || at) {
-    waiting = false;
-    heap.finish();
-  } else {
-    section.classList.add('empty');
-    const start = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return;
-      start.disconnect();
-      heap.start(seconds());
-      wake();
-    }, { rootMargin: '0px 0px -45%' });
-    start.observe(section);
-  }
   heap.draw(seconds(), 0.001);
   canvas.classList.add('live');
   pile = heap;

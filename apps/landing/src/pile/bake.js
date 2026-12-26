@@ -1,4 +1,4 @@
-// Works out how the cards fall and saves it as pile.json, so the page only has to play it back.
+// Works out where the cards end up and how each reply drops onto them, and saves it as pile.json for the page.
 // Run it after changing comments.js or anything here: node src/pile/bake.js
 import { writeFileSync } from 'node:fs';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -33,10 +33,9 @@ const pose = ({ body }) => {
   const p = body.translation(), q = body.rotation();
   return [p.x * FINE, p.y * FINE, p.z * FINE, q.x * TURN, q.y * TURN, q.z * TURN, q.w * TURN].map(Math.round);
 };
-const record = (seconds, each) => {
+const record = seconds => {
   const before = cards.map(pose), tracks = [];
   for (let step = 0; step < seconds * 60; step++) {
-    each?.(step / 60);
     world.step();
     if (step % 2) continue;
     cards.forEach((card, i) => (tracks[i] ??= { start: step / 2, poses: [] }).poses.push(pose(card)));
@@ -47,8 +46,8 @@ const record = (seconds, each) => {
     const last = poses.at(-1);
     while (poses.length > 1 && same(poses.at(-2), last)) poses.pop();
     poses[poses.length - 1] = last;
-    if (before[card]) while (poses.length > 1 && same(poses[0], before[card])) { poses.shift(); start++; }
-    if (before[card] && poses.length === 1 && same(poses[0], before[card])) return null;
+    while (poses.length > 1 && same(poses[0], before[card])) { poses.shift(); start++; }
+    if (poses.length === 1 && same(poses[0], before[card])) return null;
     // Only the changes, which compress far better
     let previous = [0, 0, 0, 0, 0, 0, 0];
     return [card, start, ...poses.flatMap(p => { const change = p.map((v, k) => v - previous[k]); previous = p; return change; })];
@@ -68,7 +67,7 @@ const pour = t => {
   }
 };
 let top = 0;
-const rises = [], camera = new THREE.PerspectiveCamera(CAMERA.fov, CAMERA.size[0] / CAMERA.size[1], 0.05, 60);
+const camera = new THREE.PerspectiveCamera(CAMERA.fov, CAMERA.size[0] / CAMERA.size[1], 0.05, 60);
 camera.position.fromArray(CAMERA.eye);
 camera.lookAt(...CAMERA.target);
 camera.updateMatrixWorld();
@@ -82,8 +81,9 @@ const boxes = () => cards.map(({ body, size }) => {
 });
 const heapAt = (x, z) => new THREE.Raycaster(new THREE.Vector3(x, 20, z), new THREE.Vector3(0, -1, 0)).intersectObjects(boxes())[0]?.point.y ?? 0;
 
-let step = 0;
-const segments = [record(7.6, t => {
+// The penguin digs itself out while the heap settles, which shapes the hole it stands in.
+for (let step = 0; step < 7.6 * 60; step++) {
+  const t = step / 60;
   pour(t);
   let y = 0;
   if (t >= BURIED) {
@@ -93,8 +93,9 @@ const segments = [record(7.6, t => {
     y = nudge(0, 0.09) + nudge(0.42, 0.16) + top * (1 + 2 * out ** 3 + out ** 2); // goes up a little too far, then drops back
   }
   penguin.setNextKinematicTranslation({ x: SPOT[0], y, z: SPOT[1] });
-  if (step++ % 2 === 0) rises.push(Math.round(y * FINE));
-})];
+  world.step();
+}
+const rest = cards.map(pose), segments = [];
 
 // Each reply starts out facing the camera, where the page's own blue card shrinks to, and drops from there.
 const facing = euler(Math.atan2(CAMERA.eye[2] - CAMERA.target[2], CAMERA.eye[1] - CAMERA.target[1]), 0, 0);
@@ -125,6 +126,6 @@ for (const i of cards.map((_, i) => i).sort((a, b) => seen[b] - seen[a])) {
   looks[i] = i < CARDS ? [fits[next[key]++ % fits.length], under + around * 2] : null;
 }
 
-const out = JSON.stringify({ fine: FINE, turn: TURN, looks: looks.slice(0, CARDS), rises, segments });
+const out = JSON.stringify({ fine: FINE, turn: TURN, looks: looks.slice(0, CARDS), rise: Math.round(top * FINE), rest, segments });
 writeFileSync(new URL('./pile.json', import.meta.url), out);
 console.log(`${cards.length} cards, ${(out.length / 1024).toFixed(0)} KB, penguin ends at ${top.toFixed(2)}, highest card ${Math.max(...cards.map(c => c.body.translation().y)).toFixed(2)}`);

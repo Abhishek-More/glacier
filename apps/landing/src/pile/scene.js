@@ -1,4 +1,4 @@
-// The heap of comments, in 3D. How it falls was worked out beforehand by bake.js.
+// The heap of comments, in 3D. Where it lies and how replies drop onto it were worked out beforehand by bake.js.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePenguin } from '../desk/penguin.js';
@@ -8,7 +8,6 @@ import baked from './pile.json';
 const SANS = '"Radio Canada Big", system-ui, sans-serif';
 const COLOURS = ['#ff7a59', '#3fa57a', '#6c67ff', '#e4608f'], BLUE = '#2455e6';
 const FPS = 30, COLUMNS = 8, ROOM = tall(3) + 4; // the height of one row of printed cards
-const POP = baked.rises.findIndex(y => y > 0) / FPS;
 
 const tracks = baked.segments.map(segment => new Map(segment.map(([card, start, ...changes]) => {
   for (let i = 7; i < changes.length; i++) changes[i] += changes[i - 7];
@@ -164,7 +163,7 @@ export async function createPile(target, detail = 1) {
   const paper = new THREE.MeshStandardMaterial({ roughness: 0.6 });
 
   const cards = baked.looks.map(([look, face]) => ({
-    size: lines(COMMENTS[look]?.[3] ?? REPLIES[look - COMMENTS.length]), look, at: new THREE.Matrix4().makeScale(0, 0, 0),
+    size: lines(COMMENTS[look]?.[3] ?? REPLIES[look - COMMENTS.length]), look,
     face: new THREE.Matrix4().makeRotationZ(face & 1 ? Math.PI : 0).multiply(new THREE.Matrix4().makeRotationY(face & 2 ? Math.PI : 0)),
   }));
   for (const size of [1, 2, 3]) {
@@ -185,7 +184,7 @@ export async function createPile(target, detail = 1) {
   }
 
   const penguin = makePenguin(SIZE);
-  penguin.root.position.set(SPOT[0], 0, SPOT[1]);
+  penguin.root.position.set(SPOT[0], baked.rise / baked.fine, SPOT[1]);
   penguin.root.rotation.y = -0.3;
   scene.add(penguin.root);
 
@@ -213,7 +212,10 @@ export async function createPile(target, detail = 1) {
     card.fronts.setMatrixAt(card.i * 2 + 1, turned.multiply(BACK));
     card.slabs.instanceMatrix.needsUpdate = card.fronts.instanceMatrix.needsUpdate = true;
   };
-  for (const [i, c] of cards.entries()) place(i, c.at);
+  baked.rest.forEach((values, i) => {
+    read({ values }, 0, p, q);
+    place(i, pose1.compose(p, q, one));
+  });
   const show = (segment, frame) => {
     for (const [card, track] of tracks[segment]) if (cards[card] && frame >= track.start) place(card, pose(track, frame, pose1));
   };
@@ -222,15 +224,10 @@ export async function createPile(target, detail = 1) {
   camera.position.fromArray(CAMERA.eye);
   camera.lookAt(...CAMERA.target);
 
-  // What's playing: which part, and since when. Parts can overlap when someone replies quickly.
+  // Which replies are dropping, and since when. They can overlap when someone replies quickly.
   let playing = [], stale = true, view = [1, 1];
-  const last = baked.rises.length - 1;
-  const rise = frame => {
-    const i = Math.min(last, frame), a = Math.floor(i);
-    return (baked.rises[a] + (baked.rises[Math.min(last, a + 1)] - baked.rises[a]) * (i - a)) / baked.fine;
-  };
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), look = new THREE.Vector3(), ball = new THREE.Sphere();
-  let pointer = null, over = false, popped = false;
+  let pointer = null, over = false;
 
   return {
     // scale: page pixels for each of the camera's own. x, y: where the penguin's spot goes, from 0 to 1
@@ -240,21 +237,15 @@ export async function createPile(target, detail = 1) {
       const [w, h] = CAMERA.size;
       camera.clearViewOffset();
       camera.updateMatrixWorld();
-      p.set(SPOT[0], rise(last), SPOT[1]).project(camera);
+      p.set(SPOT[0], baked.rise / baked.fine, SPOT[1]).project(camera);
       camera.setViewOffset(w, h, (p.x + 1) / 2 * w - x * width / scale, (1 - p.y) / 2 * h - y * height / scale, width / scale, height / scale);
       view = [width, height];
       stale = true;
     },
     compile: () => renderer.compileAsync(scene, camera),
-    start(now) { playing = [{ segment: 0, since: now }]; },
-    finish() {
-      show(0, Infinity);
-      penguin.root.position.y = rise(last);
-      popped = stale = true;
-    },
     // Where a reply starts its drop, in page pixels: its middle and its width
     from(i) {
-      pose(tracks[i + 1].get(baked.looks.length + i), 0, pose1);
+      pose(tracks[i].get(baked.looks.length + i), 0, pose1);
       const [left, right, middle] = [-WIDTH / 400, WIDTH / 400, 0].map(x => {
         p.set(x, THICK / 2, 0).applyMatrix4(pose1).project(camera);
         return [(p.x + 1) / 2 * view[0], (1 - p.y) / 2 * view[1]];
@@ -275,29 +266,23 @@ export async function createPile(target, detail = 1) {
       back.applyMatrix4(BACK);
       scene.add(root.add(body, face, back));
       cards.push({ root });
-      playing.push({ segment: i + 1, since: now, hop: now + 0.45 });
+      playing.push({ segment: i, since: now, hop: now + 0.45 });
     },
     // x and y run from 0 to 1 across the canvas
     point(x, y) { pointer = [x * 2 - 1, 1 - y * 2]; },
     leave() { pointer = null; over = false; },
     poke() { if (over && penguin.hop < 0) penguin.hop = 0; },
-    // Returns how far the fall has got in seconds, and whether anything is moving or can be clicked.
+    // Returns whether anything is moving or can be clicked.
     draw(now, dt) {
-      let time = Infinity;
       for (const part of playing) {
-        const frame = (now - part.since) * FPS;
-        show(part.segment, frame);
+        show(part.segment, (now - part.since) * FPS);
         if (part.hop && now > part.hop) { part.hop = 0; if (penguin.hop < 0) penguin.hop = 0; }
-        if (part.segment) continue;
-        time = frame / FPS;
-        penguin.root.position.y = rise(frame);
-        if (time >= POP && !popped) { popped = true; penguin.flap = 1; }
       }
       const busy = playing.length > 0 || penguin.hop >= 0;
-      playing = playing.filter(part => (now - part.since) * FPS < Math.max(...[...tracks[part.segment].values()].map(t => t.start + t.count), part.segment ? 0 : last));
+      playing = playing.filter(part => (now - part.since) * FPS < Math.max(...[...tracks[part.segment].values()].map(t => t.start + t.count)));
       let turn = 0;
       over = false;
-      if (pointer && (popped || !playing.length)) {
+      if (pointer) {
         ray.setFromCamera(ndc.fromArray(pointer), camera);
         ball.center.copy(penguin.root.position).y += SIZE * 9;
         ball.radius = SIZE * 7;
@@ -309,7 +294,7 @@ export async function createPile(target, detail = 1) {
       renderer.shadowMap.needsUpdate = busy || stale;
       stale = false;
       renderer.render(scene, camera);
-      return { time, busy, over };
+      return { busy, over };
     },
   };
 }

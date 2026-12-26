@@ -5,8 +5,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { makePenguin } from '../desk/penguin.js';
 
 const SIZE = 0.0105, CLIP = 0.576 / 1.024; // a block of a penguin. The shape of the clip on the phone
-// The camera sees WIDE. A phone's picture is the TALL part of it: [left, top, width, height]
-const WIDE = [1400, 800], TALL = [520, 48, 760, 570];
+// The camera is set up for WIDE. The pictures show other parts of what's in front of it: [left, top, width, height]
+const WIDE = [1400, 800], TOP = -30, PICTURE = [-500, TOP, 2400, 1200], TALL = [520, 48, 760, 640];
+const WIDEST = 1600; // on pages wider than this the penguins stop growing. Also in home.css
 const YOU = [-0.035, 0.05];
 
 // x, z, which way they face and where they look, in radians from straight ahead. size: a block, so how tall they are.
@@ -191,19 +192,19 @@ export async function createLine(target) {
     resize(width, height, sharpness) {
       renderer.setPixelRatio(sharpness);
       renderer.setSize(width, height, false);
-      // Covers the panel. If that cuts off a side, it's the left, behind the words.
-      const scale = Math.max(width / WIDE[0], height / WIDE[1]), w = width / scale, h = height / scale;
-      camera.setViewOffset(...WIDE, WIDE[0] - w, (WIDE[1] - h) / 2, w, h);
-      wideLabel.visible = true;
+      // The top stays put, so the penguins stand beside the words and the floor runs on under the links.
+      const scale = Math.min(width, WIDEST) / WIDE[0], w = width / scale;
+      camera.setViewOffset(...WIDE, (WIDE[0] - w) / 2, TOP, w, height / scale);
       tallLabel.visible = false;
     },
-    // For taking the phone's picture
-    tall(pixels) {
+    // For taking the pictures
+    take(pixels, phone) {
+      const view = phone ? TALL : PICTURE;
       renderer.setPixelRatio(1);
-      renderer.setSize(pixels, pixels * TALL[3] / TALL[2], false);
-      camera.setViewOffset(...WIDE, ...TALL);
-      wideLabel.visible = birds.at(-1).p.root.visible = false; // the one sliding in would be cut in half
-      tallLabel.visible = true;
+      renderer.setSize(pixels, pixels * view[3] / view[2], false);
+      camera.setViewOffset(...WIDE, ...view);
+      wideLabel.visible = birds.at(-1).p.root.visible = !phone; // the one sliding in would be cut in half
+      tallLabel.visible = phone;
     },
     compile: () => renderer.compileAsync(scene, camera),
     show: showing,
