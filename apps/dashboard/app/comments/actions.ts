@@ -24,6 +24,7 @@ async function guarded(run: () => Promise<Result>): Promise<Result> {
     return { ok: false, text: SAVE_FAILED };
   } finally {
     revalidatePath('/comments');
+    revalidatePath('/settings');
   }
 }
 
@@ -168,8 +169,8 @@ export async function revokeBank(_: Result, form: FormData): Promise<Result> {
 
 // Every move names the only states it may start from, so a decision made on a stale view never applies.
 const MOVES: Record<string, { from: State[]; to: State; done: string }> = {
-  reply: { from: ['review'], to: 'ready', done: 'Reply queued.' },
-  ignore: { from: ['review', 'quarantined'], to: 'ignored', done: 'Ignored. Nothing will be sent.' },
+  reply: { from: ['review', 'replied'], to: 'ready', done: 'Reply queued.' },
+  ignore: { from: ['review', 'quarantined'], to: 'ignored', done: 'Nothing will be sent.' },
   cancel: { from: ['ready'], to: 'review', done: 'Back in review. Nothing was sent.' },
   review: { from: ['failed'], to: 'review', done: 'Back in review.' },
   sent: { from: ['unknown'], to: 'replied', done: 'Marked as sent.' },
@@ -184,13 +185,19 @@ export async function moderate(form: FormData): Promise<Result> {
     if (!isId(id) || !move) return { ok: false, text: 'Reload the page and try again.' };
     const stale = { ok: false, text: 'This comment changed since you opened it. Reload and check it again.' };
     if (move.to !== 'ready') {
-      const { count } = await write(tx => tx`update comments set state = ${move.to}, updated_at = now(),
+      // Dropping another reply to a comment that already got one leaves it as it was: replied.
+      const { count } = await write(tx => tx`update comments c set updated_at = now(),
+          state = case when ${name === 'ignore'} and reply_id is not null then 'replied' else ${move.to} end,
+          response = case when ${name === 'ignore'} and reply_id is not null
+            then (select s.body from comments s where s.channel_id = c.channel_id and s.external_id = c.reply_id) else response end,
           manual = case when ${move.to === 'review'} then false else manual end,
-          error = case when ${move.to === 'failed'} then 'Marked not sent by an operator' else error end
+          error = case when ${move.to === 'failed'} then 'Marked not sent by an operator' when ${name === 'ignore'} and reply_id is not null then null else error end
         where id = ${id} and state in ${tx(move.from)}
           ${name === 'undo' ? tx`and manual and xmin::text = ${String(form.get('version'))}` : tx``}`);
       return count ? { ok: true, text: move.done } : stale;
     }
+    // Answering again has to be asked for: a page still showing the comment as unanswered must not send a second reply.
+    const seen: State = form.get('seen') === 'replied' ? 'replied' : 'review';
     const text = String(form.get('text') ?? '').trim();
     if (!text) return { ok: false, text: 'Write the reply first.' };
     if (text.length > 500) return { ok: false, text: 'Keep replies to 500 characters.' };
@@ -200,9 +207,9 @@ export async function moderate(form: FormData): Promise<Result> {
         select s.mode, p.comments_paused as paused, n.status = 'active' as active
         from comments c join comment_settings s on s.channel_id = c.channel_id
         join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id cross join publication_control p
-        where c.id = ${id} and c.state = 'review' for update of c, s for share of p, n`;
+        where c.id = ${id} and c.state = ${seen} for update of c, s for share of p, n`;
       if (!row) return stale;
-      if (row.mode !== 'live') return { ok: false, text: 'This account isn’t live. Turn on live replies in Accounts first.' };
+      if (row.mode !== 'live') return { ok: false, text: 'This account isn’t live. Turn on live replies in Settings first.' };
       if (row.paused) return { ok: false, text: 'Comments are paused. Resume them before replying.' };
       if (!row.active) return { ok: false, text: 'Replies are paused for this brand. Turn them on in Channels first.' };
       const [queued] = await tx<{ version: string }[]>`update comments set state = 'ready', manual = true, response = ${text},

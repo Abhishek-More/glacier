@@ -20,6 +20,7 @@ import { publicOrigin, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { Alerts } from './alerts';
 import { Checked } from './client';
+import { CommentSettings } from './comments';
 import { People } from './people';
 
 type Tone = 'success' | 'warning' | 'danger' | 'neutral';
@@ -43,9 +44,10 @@ export default function Page({ searchParams }: PageProps<'/settings'>) {
   return <Suspense fallback={<Shell section="/settings">Loading…</Shell>}><Settings searchParams={searchParams} /></Suspense>;
 }
 
-async function Views({ view }: { view: 'general' | 'health' | 'people' }) {
-  const all = [['general', 'General', '/settings'], ['health', 'System health', '/settings?view=health'], ['people', 'People', '/settings?view=people']] as const;
-  const shown = await settle(managesPeople()) ? all : all.slice(0, 2);
+async function Views({ view }: { view: 'general' | 'comments' | 'health' | 'people' }) {
+  const all = [['general', 'General', '/settings'], ['comments', 'Comments', '/settings?view=comments'],
+    ['health', 'System health', '/settings?view=health'], ['people', 'People', '/settings?view=people']] as const;
+  const shown = await settle(managesPeople()) ? all : all.slice(0, 3);
   return <nav aria-label="Settings" className="-mt-2 flex gap-6 border-b">
     {shown.map(([key, label, href]) =>
       <Link key={key} href={href} aria-current={view === key ? 'page' : undefined}
@@ -55,8 +57,10 @@ async function Views({ view }: { view: 'general' | 'health' | 'people' }) {
 
 async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchParams'>) {
   await io();
-  const { view } = await searchParams;
+  const raw = await searchParams;
+  const { view } = raw;
   if (view === 'health') return <Health />;
+  if (view === 'comments') return <Shell section="/settings"><Views view="comments" /><CommentSettings raw={raw} /></Shell>;
   const list = view === 'people' && await settle(people());
   if (list) return <Shell section="/settings"><Views view="people" /><People list={list} address={publicOrigin(await headers())} /></Shell>;
   // Signed-out visitors never see a real address.

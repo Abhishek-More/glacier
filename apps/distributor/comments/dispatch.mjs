@@ -17,8 +17,9 @@ async function bank(sql, niche, video) {
   };
 }
 
+// reply_id stays while another reply is on its way: it shows the comment was answered before.
 async function finish(sql, job, state, error = null, replyId = null) {
-  await sql`update comments set state = ${state}, error = ${error}, reply_id = ${replyId}, updated_at = now()
+  await sql`update comments set state = ${state}, error = ${error}, reply_id = coalesce(${replyId}::text, reply_id), updated_at = now()
     where id = ${job.id} and state = ${job.state}`;
 }
 
@@ -31,8 +32,8 @@ function eligible(s, job) {
 }
 
 // Every viewer comment reaches the inbox. Only these may be answered without a person.
-// Without an author, the limit per viewer can't be checked.
-const automatic = (s, job) => !!job.author_id && s.status === 'active' && s.replies_enabled &&
+// Without an author, the limit per viewer can't be checked. A reply in a thread needs someone who read the rest of it.
+const automatic = (s, job) => !!job.author_id && !job.thread_id && s.status === 'active' && s.replies_enabled &&
   since(job, s.enabled_at) && since(job, s.replies_since);
 
 async function decide(sql, channel, job, post) {
@@ -82,15 +83,16 @@ async function send(sql, channel, api, job) {
         replies.some(r => r.intent === job.intent && r.text === job.response);
       if (!approved) return finish(tx, job, 'review', 'Approval changed.');
     }
-    // Serialize the limit check per channel. Unconfirmed sends count against the budget.
-    const [limits] = await tx`select count(*)::int as total,
-        count(*) filter (where author_id = ${job.author_id})::int as viewer
-      from comments where channel_id = ${s.channel_id} and state in ('replied','unknown')
+    // Serialize the limit check per channel. Unconfirmed sends, and those a person confirmed, count against the budget.
+    const [limits] = await tx`select count(*) filter (where state in ('sent','unknown') or reply_id is null)::int as total,
+        count(*) filter (where state <> 'sent' and author_id = ${job.author_id})::int as viewer
+      from comments where channel_id = ${s.channel_id} and state in ('sent','replied','unknown')
         and updated_at > now() - interval '24 hours'`;
-    if (limits.total >= s.daily_limit || limits.viewer >= 3) return finish(tx, job, 'review', 'Daily limit reached.');
+    // A person can keep a conversation going past the limit per viewer.
+    if (limits.total >= s.daily_limit || (!job.manual && limits.viewer >= 3)) return finish(tx, job, 'review', 'Daily limit reached.');
     let id;
     try {
-      id = await api.send(job.post_id, job.external_id, job.response);
+      id = await api.send(job.post_id, job.external_id, job.response, job.thread_id);
     } catch (error) {
       if (error.limited) {
         limited = error;
@@ -100,6 +102,9 @@ async function send(sql, channel, api, job) {
     }
     if (!id) return finish(tx, job, 'unknown', 'Check the platform before taking further action.');
     await finish(tx, job, 'replied', null, id);
+    await tx`insert into comments (channel_id, post_id, video_id, external_id, thread_id, author_id, body, state)
+      values (${job.channel_id}, ${job.post_id}, ${job.video_id}, ${id}, ${job.thread_id ?? job.external_id}, ${s.account_id}, ${job.response}, 'sent')
+      on conflict do nothing`;
   });
   if (limited) throw limited;
 }
@@ -109,7 +114,7 @@ export async function dispatch(sql, channel, api, job, recent) {
   if (!post) return finish(sql, job, 'ignored', 'The post is more than 30 days old or was removed.');
   if (!job.external_id && !post.newest) return finish(sql, job, 'ignored', 'Outside the five most recent posts.');
   if (job.external_id) {
-    const current = await api.comment(job.post_id, job.external_id);
+    const current = await api.comment(job.post_id, job.external_id, job.thread_id);
     if (!current || current.id !== job.external_id || current.postId !== job.post_id ||
         current.authorId === channel.account_id || !current.text?.trim()) {
       return finish(sql, job, 'ignored');
@@ -138,7 +143,7 @@ export async function dispatch(sql, channel, api, job, recent) {
       return finish(sql, job, job.external_id ? 'review' : 'ignored', 'Post aged out.');
     }
     if (job.external_id && !job.manual) {
-      const fresh = await api.comment(job.post_id, job.external_id);
+      const fresh = await api.comment(job.post_id, job.external_id, job.thread_id);
       if (!fresh || fresh.authorId !== job.author_id || fresh.text !== job.body) {
         return finish(sql, job, 'review', 'Viewer edited or removed the comment.');
       }
