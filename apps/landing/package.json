@@ -1,0 +1,14 @@
+{
+  "name": "@glacier/landing",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild desk/main.js --bundle --minify --format=esm --target=es2022 --outfile=public/desk.js",
+    "dev": "pnpm run build && npx wrangler dev",
+    "deploy": "pnpm run build && npx wrangler deploy"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.1",
+    "three": "^0.187.0"
+  }
+}

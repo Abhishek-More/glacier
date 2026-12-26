@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glacier | Publish videos to YouTube, Facebook and Instagram</title>
+  <meta name="description" content="Glacier schedules your videos, brings your comments together and shows how your posts perform on YouTube, Facebook and Instagram.">
+  <meta name="theme-color" content="#1f55e8">
+  <link rel="icon" href="/glacier.svg">
+  <link rel="preload" href="/home/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/home.css">
+  <script type="module" src="/desk.js" async fetchpriority="low"></script>
+  <script type="module" src="/sections.js"></script>
+</head>
+<body>
+  <div class="view">
+    <picture>
+      <source media="(max-aspect-ratio: 9/10)" type="image/avif" srcset="/home/opening-desk-tall.avif">
+      <source media="(max-aspect-ratio: 9/10)" srcset="/home/opening-desk-tall.webp">
+      <source type="image/avif" srcset="/home/opening-desk-1440.avif 1440w, /home/opening-desk-2400.avif 2400w" sizes="100vw">
+      <img class="scene" src="/home/opening-desk-1440.webp" fetchpriority="high" alt="A sheet of blueprint paper with a publishing calendar labelled “Schedule videos”, two iPhones playing videos, a comment inbox labelled “Reply to comments” and a views chart labelled “Track your views”. Three small penguins stand among the drawings.">
+    </picture>
+    <h1>Automate your socials</h1>
+    <canvas aria-hidden="true"></canvas>
+    <header>
+      <a class="logo" href="/" aria-label="Glacier home">Glacier</a>
+      <nav aria-label="Main">
+        <a class="roomy" href="https://docs.glaciersocials.com">Docs</a>
+        <a class="roomy" href="https://github.com/Abhishek-More/glacier">GitHub</a>
+        <a href="https://dashboard.glaciersocials.com/auth/login">Sign in</a>
+        <a class="button" href="https://dashboard.glaciersocials.com">Try the demo</a>
+      </nav>
+    </header>
+  </div>
+
+  <main>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="youtube" viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="4" fill="#e52323"/><path d="M10 9v6l5-3Z" fill="#fff"/></symbol>
+      <symbol id="instagram" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="#ce3772"/><g fill="none" stroke="#fff" stroke-width="1.5"><rect x="5.5" y="5.5" width="13" height="13" rx="4"/><circle cx="12" cy="12" r="3.2"/></g><circle cx="16" cy="8" r="1" fill="#fff"/></symbol>
+      <symbol id="facebook" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="#2366d9"/><path d="M13.6 23v-9h3l.5-3.5h-3.5V9c0-1.5.5-1.8 2-1.8h1.5V4.3c-5.5-.9-7.4.8-7.4 4.4v1.8H7V14h2.7v9Z" fill="#fff"/></symbol>
+    </svg>
+
+    <section class="open">
+      <header>
+        <h2>Pick a day.<br> It goes out.</h2>
+        <p>Upload a video once, write a caption for each channel, then post it now or schedule it.</p>
+      </header>
+      <ul class="week" data-scene="week" tabindex="0" aria-label="A week of scheduled videos">
+        <li class="day">
+          <h3><span>Mon</span> <b>21</b></h3>
+          <div class="post">
+            <img src="/home/day-4.avif" width="420" height="746" loading="lazy" decoding="async" alt="A pickleball player reaching for a low ball">
+            <span class="chip">9:00 AM</span>
+            <span class="on-all"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#youtube"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#instagram"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#facebook"/></svg></span>
+          </div>
+        </li>
+        <li class="day">
+          <h3><span>Tue</span> <b>22</b></h3>
+          <div class="post">
+            <img src="/home/day-3.avif" width="420" height="746" loading="lazy" decoding="async" alt="A climber jumping for a hold">
+            <span class="chip">6:00 PM</span>
+            <span class="on-all"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#youtube"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#instagram"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#facebook"/></svg></span>
+          </div>
+        </li>
+        <li class="day free">
+          <h3><span>Wed</span> <b>23</b></h3>
+          <div class="post">
+            <img src="/home/day-6.avif" width="420" height="746" loading="lazy" decoding="async" alt="A climber looking up at the next hold">
+            <span class="chip">7:00 PM</span>
+            <span class="on-all"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#youtube"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#instagram"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#facebook"/></svg></span>
+          </div>
+        </li>
+        <li class="day">
+          <h3><span>Thu</span> <b>24</b></h3>
+          <div class="post">
+            <img src="/home/day-7.avif" width="420" height="746" loading="lazy" decoding="async" alt="Two pickleball partners lunging for a ball">
+            <span class="chip">12:30 PM</span>
+            <span class="on-all"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#youtube"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#instagram"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#facebook"/></svg></span>
+          </div>
+        </li>
+        <li class="day today">
+          <h3><span>Fri</span> <b>25</b></h3>
+          <div class="post">
+            <img src="/home/day-1.avif" width="420" height="746" loading="lazy" decoding="async" alt="A climber hanging upside down">
+            <span class="chip">6:00 AM</span>
+            <span class="on-all"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#youtube"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#instagram"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#facebook"/></svg></span>
+          </div>
+          <div class="post goes">
+            <img src="/home/day-9.avif" width="420" height="746" loading="lazy" decoding="async" alt="A pickleball player at the net">
+            <span class="chip"><span>1:00 PM</span> <span>Posted</span></span>
+            <span class="on-all"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#youtube"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#instagram"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#facebook"/></svg></span>
+          </div>
+        </li>
+        <li class="day">
+          <h3><span>Sat</span> <b>26</b></h3>
+          <div class="post">
+            <img src="/home/day-10.avif" width="420" height="746" loading="lazy" decoding="async" alt="A climber gripping a hold">
+            <span class="chip">10:00 AM</span>
+            <span class="on-all"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#youtube"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#instagram"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#facebook"/></svg></span>
+          </div>
+        </li>
+        <li class="day">
+          <h3><span>Sun</span> <b>27</b></h3>
+          <div class="post">
+            <img src="/home/day-2.avif" width="420" height="746" loading="lazy" decoding="async" alt="A shoe on the kitchen line">
+            <span class="chip">5:00 PM</span>
+            <span class="on-all"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#youtube"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#instagram"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#facebook"/></svg></span>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <section class="open">
+      <header>
+        <h2>Send it<br> everywhere</h2>
+        <p>One video for YouTube, Instagram and Facebook, or a different one for each.</p>
+      </header>
+      <div class="trio" data-scene="trio">
+      <figure>
+        <button class="clip" type="button" aria-label="Play video">
+          <video src="/home/post-dyno.mp4" poster="/home/post-dyno.webp" width="576" height="1024" muted loop playsinline preload="none"></video>
+        </button>
+        <figcaption><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="YouTube"><use href="#youtube"/></svg> You jumped six feet up a wall. You also jumped away from it.</figcaption>
+      </figure>
+      <figure>
+        <button class="clip" type="button" aria-label="Play video">
+          <video src="/home/post-rally.mp4" poster="/home/post-rally.webp" width="576" height="1024" muted loop playsinline preload="none"></video>
+        </button>
+        <figcaption><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Instagram"><use href="#instagram"/></svg> Legal or fault? Tell us before you swipe.</figcaption>
+      </figure>
+      <figure>
+        <button class="clip" type="button" aria-label="Play video">
+          <video src="/home/post-bathang.mp4" poster="/home/post-bathang.webp" width="576" height="1024" muted loop playsinline preload="none"></video>
+        </button>
+        <figcaption><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Facebook"><use href="#facebook"/></svg> That’s a bat hang. And no, your shoes aren’t glued on.</figcaption>
+      </figure>
+      </div>
+    </section>
+
+    <section class="panel pile">
+      <header>
+        <h2>Every comment in one pile</h2>
+        <p>Read and reply from one inbox. Glacier can suggest replies and send the ones you’ve approved.</p>
+      </header>
+      <ul class="thread" data-scene="thread">
+      <li class="comment coral">
+        <span class="face" aria-hidden="true">M</span>
+        <p><b>Maya <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="on YouTube"><use href="#youtube"/></svg></b>Does this work the same on an overhang, or only on vertical?</p>
+      </li>
+      <li class="reply">
+        <small>Suggested reply</small>
+        <p class="suggestion">It works on both. On an overhang, keep your hips closer to the wall before you go.</p>
+        <span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div class="choices">
+          <button class="approve" type="button">Approve and send</button>
+          <span class="edit" aria-hidden="true">Edit</span>
+        </div>
+        <svg class="hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5 19.5 14l-6.6.7-3.7 5.8Z" fill="#0e1430" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+      </li>
+      <li class="comment green">
+        <span class="face" aria-hidden="true">J</span>
+        <p><b>Jordan <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="on Instagram"><use href="#instagram"/></svg></b>What if I let go of the shot before I hit it?</p>
+      </li>
+      <li class="comment violet">
+        <span class="face" aria-hidden="true">S</span>
+        <p><b>Sam <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="on Facebook"><use href="#facebook"/></svg></b>Tried this at the gym tonight and finally stopped barn dooring.</p>
+      </li>
+      </ul>
+    </section>
+
+    <section class="panel figures" data-scene="figures">
+      <header>
+        <h2>See what worked</h2>
+        <p>Views, likes, comments and followers for all your channels together.</p>
+      </header>
+      <p class="sum"><b class="total">471.16K</b> views in the last 30 days</p>
+      <div class="bars" role="img" aria-label="A bar chart of daily views for two brands over 30 days, between 14 and 19 thousand a day"><span class="tip"></span></div>
+      <p class="key"><span>Crux Lab</span> <span>Paddle IQ</span></p>
+    </section>
+
+    <section class="text">
+      <h2>Why Glacier asks for access to your accounts</h2>
+      <div>
+        <p>You sign in with Google so Glacier knows who you are. When you connect a YouTube channel, Glacier asks for permission to:</p>
+        <ul>
+          <li><strong>Manage your YouTube videos and comments,</strong> so it can upload the videos you schedule, show the comments on them and post your replies.</li>
+          <li><strong>View your YouTube Analytics reports,</strong> so it can show how your channel and videos perform.</li>
+        </ul>
+        <p>Connecting a Facebook Page or Instagram account works the same way. Glacier only uses your data for these features, never for advertising, and never sells it. You can disconnect an account at any time. The <a href="/privacy">Privacy Policy</a> has the details.</p>
+      </div>
+    </section>
+    <section class="text">
+      <h2>Open source, if you’d rather run it yourself</h2>
+      <div>
+        <p>Glacier is free to use and change under the MIT license. Run it on your own computer or server with Docker. The code is on <a href="https://github.com/Abhishek-More/glacier">GitHub</a>, and the <a href="https://docs.glaciersocials.com">docs</a> walk you through setup.</p>
+      </div>
+    </section>
+
+    <section class="closing" data-scene="closing">
+      <h2>Come and<br> play with it</h2>
+      <p>The demo is open to everyone, no sign-up needed. Accounts are free and invite-only during the beta.</p>
+      <a class="button" href="https://dashboard.glaciersocials.com">Try the demo</a>
+      <img src="/home/penguin.svg" width="280" height="280" loading="lazy" alt="">
+    </section>
+  </main>
+
+  <footer>
+    <span>Glacier is made by Glacier Socials LLC. Screens show sample data.</span>
+    <nav aria-label="Footer">
+      <a href="https://docs.glaciersocials.com">Docs</a>
+      <a href="https://github.com/Abhishek-More/glacier">GitHub</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="mailto:admin@glaciersocials.com">admin@glaciersocials.com</a>
+    </nav>
+  </footer>
+</body>
+</html>
