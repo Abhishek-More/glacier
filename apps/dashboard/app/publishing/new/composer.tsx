@@ -371,7 +371,7 @@ function Form({
                   <RadioGroup aria-labelledby="open-slots" className="grid-cols-2 gap-2.5 sm:grid-cols-4" disabled={locked}
                     value={picked ?? 'custom'} onValueChange={next => { setSlot(next === 'custom' ? null : String(next)); setTimingError(''); }}>
                     {[...free, 'custom'].map(at => <RadioGroupPill key={at} value={at}
-                      className="min-h-16 flex-col items-start justify-center gap-0.5 rounded-[10px] border bg-card px-3.5 data-checked:border-primary data-checked:bg-tint dark:data-checked:bg-tint data-checked:shadow-none data-checked:ring-primary">
+                      className="min-h-16 flex-col items-start justify-center gap-0.5 rounded-[10px] border bg-card px-3.5 py-2.5 data-checked:border-primary data-checked:bg-tint dark:data-checked:bg-tint data-checked:shadow-none data-checked:ring-primary">
                       {at === 'custom' ? <span className="flex items-center gap-1.5 self-center"><CalendarDays />Pick a time</span> : <>
                         <span className="text-[13px] font-medium">{inZone(at, DAY)}</span>
                         <span className="text-base font-semibold text-foreground group-data-checked/pill:text-primary">{inZone(at, TIME)}</span>

@@ -22,13 +22,13 @@ export function RangePicker({ range, today }: { range: Range; today: string }) {
     <PopoverTrigger render={<Button variant="outline" aria-busy={pending} />}>
       {pending ? <LoaderCircle className="animate-spin" /> : <CalendarDays />}{range.label}<ChevronDown className="text-muted-foreground" />
     </PopoverTrigger>
-    <PopoverContent align="end" aria-label="Date range" className="max-h-(--available-height) w-76 gap-0 overflow-y-auto rounded-xl p-2">
+    <PopoverContent align="end" aria-label="Date range" className="max-h-(--available-height) w-84 gap-0 overflow-y-auto rounded-xl p-2">
       <ul>
         {presets(today).map(p => {
           const active = p.key === range.key;
           return <li key={p.key}>
             <button type="button" aria-pressed={active} onClick={() => apply({ range: p.key, from: null, to: null })}
-              className={cn('flex h-9 w-full items-center justify-between rounded-md px-2.5 font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50', active && 'bg-tint text-primary hover:bg-tint')}>
+              className={cn('flex h-9 w-full items-center justify-between rounded-md px-2.5 font-medium whitespace-nowrap outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50', active && 'bg-tint text-primary hover:bg-tint')}>
               {p.label}{active ? <Check size={16} aria-hidden /> : <span className="text-[13px] font-normal text-muted-foreground">{span(p)}</span>}
             </button>
           </li>;
