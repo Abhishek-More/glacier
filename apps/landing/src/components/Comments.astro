@@ -1,0 +1,33 @@
+---
+import Icon from './Icon.astro';
+---
+<section class="panel pile">
+  <header>
+    <h2>Every comment in one pile</h2>
+    <p>Read and reply from one inbox. Glacier can suggest replies and send the ones you’ve approved.</p>
+  </header>
+  <ul class="thread" data-scene="thread">
+    <li class="comment coral">
+      <span class="face" aria-hidden="true">M</span>
+      <p><b>Maya <Icon name="youtube" label="on YouTube" /></b>Does this work the same on an overhang, or only on vertical?</p>
+    </li>
+    <li class="reply">
+      <small>Suggested reply</small>
+      <p class="suggestion">It works on both. On an overhang, keep your hips closer to the wall before you go.</p>
+      <span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div class="choices">
+        <button class="approve" type="button">Approve and send</button>
+        <span class="edit" aria-hidden="true">Edit</span>
+      </div>
+      <svg class="hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5 19.5 14l-6.6.7-3.7 5.8Z" fill="#0e1430" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </li>
+    <li class="comment green">
+      <span class="face" aria-hidden="true">J</span>
+      <p><b>Jordan <Icon name="instagram" label="on Instagram" /></b>What if I let go of the shot before I hit it?</p>
+    </li>
+    <li class="comment violet">
+      <span class="face" aria-hidden="true">S</span>
+      <p><b>Sam <Icon name="facebook" label="on Facebook" /></b>Tried this at the gym tonight and finally stopped barn dooring.</p>
+    </li>
+  </ul>
+</section>

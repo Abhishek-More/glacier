@@ -70,5 +70,5 @@ async function start() {
   }).observe(canvas);
 }
 
-// No motion wanted, or no 3D available: the picture stays.
-if (matchMedia('(prefers-reduced-motion: no-preference)').matches) start().catch(console.error);
+// No 3D available: the picture stays.
+start().catch(console.error);

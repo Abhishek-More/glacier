@@ -1,0 +1,40 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Desk from '../components/Desk.astro';
+import Icons from '../components/Icons.astro';
+import Week from '../components/Week.astro';
+import Videos from '../components/Videos.astro';
+import Comments from '../components/Comments.astro';
+import Views from '../components/Views.astro';
+import Access from '../components/Access.astro';
+import OpenSource from '../components/OpenSource.astro';
+import Closing from '../components/Closing.astro';
+import Footer from '../components/Footer.astro';
+import '../styles/home.css';
+---
+<Layout title="Glacier | Publish videos to YouTube, Facebook and Instagram">
+  <Fragment slot="head">
+    <meta name="description" content="Glacier schedules your videos, brings your comments together and shows how your posts perform on YouTube, Facebook and Instagram.">
+    <meta name="theme-color" content="#1f55e8">
+    <link rel="preload" href="/home/geist.woff2" as="font" type="font/woff2" crossorigin>
+  </Fragment>
+  <Desk />
+  <main>
+    <Icons />
+    <Week />
+    <Videos />
+    <Comments />
+    <Views />
+    <Access />
+    <OpenSource />
+    <Closing />
+  </main>
+  <Footer />
+</Layout>
+
+<script>
+  import '../scripts/sections.js';
+
+  // The 3D desk is the biggest download, so it's skipped when no motion is wanted. The picture stays instead.
+  if (matchMedia('(prefers-reduced-motion: no-preference)').matches) import('../desk/main.js').catch(console.error);
+</script>

@@ -1,0 +1,21 @@
+---
+import Layout from './Layout.astro';
+import '../styles/policy.css';
+
+const { title } = Astro.props;
+const pages = { '/privacy': 'Privacy', '/terms': 'Terms', '/data-deletion': 'Data deletion' };
+const here = Astro.url.pathname.replace('.html', '');
+---
+<Layout title={`${title} | Glacier Socials LLC`}>
+  <header>
+    <strong><a href="/" aria-label="Glacier home">Glacier</a></strong>
+    <nav aria-label="Policies">
+      {Object.entries(pages).map(([href, name]) => <a href={href} aria-current={href === here ? 'page' : undefined}>{name}</a>)}
+    </nav>
+  </header>
+  <main>
+    <h1>{title}</h1>
+    <slot />
+  </main>
+  <footer>Glacier Socials LLC</footer>
+</Layout>

@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild desk/main.js --bundle --minify --format=esm --target=es2022 --outfile=public/desk.js",
-    "dev": "pnpm run build && npx wrangler dev",
-    "deploy": "pnpm run build && npx wrangler deploy"
+    "build": "astro build",
+    "dev": "astro dev",
+    "deploy": "astro build && npx wrangler@4 deploy"
   },
   "devDependencies": {
-    "esbuild": "^0.28.1",
+    "astro": "^7.5.3",
     "three": "^0.187.0"
   }
 }

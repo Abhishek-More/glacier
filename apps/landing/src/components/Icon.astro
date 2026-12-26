@@ -1,0 +1,5 @@
+---
+// Drawn in Icons.astro. With a label it's read out, without one it's decoration.
+const { name, label } = Astro.props;
+---
+<svg class="icon" viewBox="0 0 24 24" role={label && 'img'} aria-label={label} aria-hidden={label ? undefined : 'true'}><use href={`#${name}`} /></svg>
