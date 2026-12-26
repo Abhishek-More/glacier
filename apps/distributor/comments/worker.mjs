@@ -46,11 +46,16 @@ async function ingest(sql, s, api, recent, now) {
   const since = new Date(Math.max(now - MONTH, +(full ? s.last_full_at ?? 0 : s.last_poll_at) - 5 * 60_000));
   const posts = [...recent.values()].filter(p => full || p.newest || s.platform === 'youtube').map(p => p.id);
   if (posts.length) {
-    for await (const comment of api.threads(since, posts)) {
+    for await (const comment of api.threads(since, posts, full)) {
       const post = recent.get(comment.postId);
-      if (!post || !comment.id || !comment.authorId || comment.authorId === s.account_id) continue;
-      await sql`insert into comments (channel_id, post_id, video_id, external_id, occurred_at)
-        values (${s.channel_id}, ${post.id}, ${post.videoId}, ${comment.id}, ${comment.publishedAt}) on conflict do nothing`;
+      if (!post || !comment.id) continue;
+      // Facebook leaves the author out of most viewers' comments, but never out of the Page's own.
+      // Ours are kept to show the conversation. What Glacier sent already has its row.
+      const own = comment.own ? comment.text?.replaceAll('\0', '').trim().slice(0, 10000) : null;
+      if (own === '' || own === undefined) continue;
+      await sql`insert into comments (channel_id, post_id, video_id, external_id, thread_id, occurred_at, author_id, body, state)
+        values (${s.channel_id}, ${post.id}, ${post.videoId}, ${comment.id}, ${comment.threadId}, ${comment.publishedAt},
+          ${comment.own ? s.account_id : null}, ${own ?? ''}, ${comment.own ? 'own' : 'pending'}) on conflict do nothing`;
     }
   }
   await sql`update comment_settings set last_poll_at = ${now}, last_full_at = ${full ? now : s.last_full_at} where channel_id = ${s.channel_id}`;
@@ -84,7 +89,10 @@ async function generate(sql, until) {
 async function suggest(sql, until) {
   // Newest first, and workspaces take turns so a busy one can't use up every run. Those out of allowance wait for next month.
   const waiting = await sql`select c.id, c.body, ch.platform, coalesce(nullif(n.brand_name, ''), n.name) as brand, n.workspace_id,
-      coalesce(v.narration, v.script) as script
+      coalesce(v.narration, v.script) as script,
+      (select json_agg(json_build_object('from', case when t.state in ('sent', 'own') then 'brand' else 'viewer' end, 'text', t.body) order by t.occurred_at)
+        from comments t where t.channel_id = c.channel_id and (t.external_id = c.thread_id or t.thread_id = c.thread_id)
+          and t.occurred_at < c.occurred_at and t.body <> '') as thread
     from comments c join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
       join workspaces w on w.id = n.workspace_id left join chat_spend s on s.workspace_id = w.id and s.month = date_trunc('month', now())
     where c.state = 'review' and c.external_id is not null and c.response is null and c.body <> '' and not c.no_suggestion
@@ -93,7 +101,7 @@ async function suggest(sql, until) {
   for (const c of waiting) {
     if (Date.now() > until) return;
     try {
-      const reply = await suggestReply({ comment: c.body, brand: c.brand, platform: c.platform, script: c.script, budget: budget(sql, c.workspace_id) });
+      const reply = await suggestReply({ comment: c.body, thread: c.thread ?? [], brand: c.brand, platform: c.platform, script: c.script, budget: budget(sql, c.workspace_id) });
       if (!reply) {
         await sql`update comments set no_suggestion = true where id = ${c.id}`;
         continue;

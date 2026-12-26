@@ -12,7 +12,7 @@ export const ADMIN = process.env.ADMIN_EMAIL?.trim().toLowerCase() ?? '';
 /** The one site-wide session cookie. */
 export const SESSION = 'glacier-session';
 
-/** What a member may do, least first. Each one also may do everything before it; see 045_teams.sql. */
+/** What a member may do, least first. Each one also may do everything before it; see 046_teams.sql. */
 export const ROLES = ['viewer', 'contributor', 'editor', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
 /** `member` is null only in local development without sign-in. */

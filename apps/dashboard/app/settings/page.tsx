@@ -21,6 +21,7 @@ import { cn } from '../../lib/utils';
 import { zone, ZONES } from '../../lib/zone';
 import { Alerts } from './alerts';
 import { Checked } from './client';
+import { CommentSettings } from './comments';
 import { People } from './people';
 import { Team } from './team';
 import { TimeZone } from './time-zone';
@@ -46,9 +47,9 @@ export default function Page({ searchParams }: PageProps<'/settings'>) {
   return <Suspense fallback={<Shell section="/settings">Loading…</Shell>}><Settings searchParams={searchParams} /></Suspense>;
 }
 
-async function Views({ view }: { view: 'general' | 'team' | 'health' | 'people' }) {
+async function Views({ view }: { view: 'general' | 'team' | 'comments' | 'health' | 'people' }) {
   const [demo, operator] = await Promise.all([settle(isDemo()), settle(managesPeople())]);
-  const all = [['general', 'General', '/settings'], ['team', 'Team', '/settings?view=team'],
+  const all = [['general', 'General', '/settings'], ['team', 'Team', '/settings?view=team'], ['comments', 'Comments', '/settings?view=comments'],
     ['health', 'System health', '/settings?view=health'], ['people', 'People', '/settings?view=people']] as const;
   // The demo has no team, and only the operator has customers.
   const shown = all.filter(([key]) => key === 'team' ? !demo : key !== 'people' || operator);
@@ -61,8 +62,10 @@ async function Views({ view }: { view: 'general' | 'team' | 'health' | 'people' 
 
 async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchParams'>) {
   await io();
-  const { view } = await searchParams;
+  const raw = await searchParams;
+  const { view } = raw;
   if (view === 'health') return <Health />;
+  if (view === 'comments') return <Shell section="/settings"><Views view="comments" /><CommentSettings raw={raw} /></Shell>;
   const list = view === 'people' && await settle(people());
   if (list) return <Shell section="/settings"><Views view="people" /><People list={list} address={publicOrigin(await headers())} /></Shell>;
   const members = view === 'team' && await settle(team());

@@ -11,7 +11,10 @@ export type Comment = {
   id: string; channel_id: string; platform: string; integration: string; brand: string; brand_id: string; post_id: string;
   video_id: string | null; title: string | null; preview_url: string | null; external_id: string; body: string;
   occurred_at: Date; state: State; response: string | null; manual: boolean; error: string | null; eligible: boolean;
+  thread_id: string | null; reply_id: string | null;
 };
+/** One bubble of a conversation. `state` is set only on a reply of ours that has no message of its own on the platform yet. */
+export type Message = { id: string; body: string; at: Date; ours: boolean; state: State | null };
 export type Account = {
   channel_id: string; account_id: string; platform: string; integration: string; brand_id: string; brand: string;
   mode: Mode; first_enabled: boolean; replies_enabled: boolean; daily_limit: number; enabled_at: Date | null;
@@ -73,7 +76,8 @@ export const accounts = () => read(tx => tx<Account[]>`
   select s.channel_id, s.account_id, ch.platform, ch.integration_id as integration, n.id as brand_id, coalesce(nullif(n.brand_name, ''), n.name) as brand,
     s.mode, s.first_enabled, s.replies_enabled, s.daily_limit, s.enabled_at, s.last_poll_at, s.error,
     exists(select 1 from comment_templates where niche_id = n.id and video_id is null and approved_at is not null) as defaults_approved,
-    (select count(*)::int from comments c where c.channel_id = s.channel_id and c.state in ('sending', 'replied', 'unknown')
+    (select count(*)::int from comments c where c.channel_id = s.channel_id
+      and (c.state in ('sending', 'sent', 'unknown') or (c.state = 'replied' and c.reply_id is null))
       and c.updated_at > now() - interval '24 hours') as sent
   from comment_settings s join channels ch on ch.id = s.channel_id join niches n on n.id = ch.niche_id
   order by 6, ch.platform`.then(rows => [...rows]));
@@ -106,10 +110,23 @@ export const inbox = (filter: Filter) => read(async tx => {
     select c.id, c.channel_id, ch.platform, ch.integration_id as integration, n.id as brand_id,
       coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id, c.video_id,
       coalesce(v.script->>'title', v.narration->>'title') as title, v.preview_url, c.external_id, c.body, c.occurred_at,
-      c.state, c.response, c.manual, c.error, n.status = 'active' and s.mode = 'live' as eligible
+      c.state, c.response, c.manual, c.error, c.thread_id, c.reply_id, n.status = 'active' and s.mode = 'live' as eligible
     ${scope()} and c.state in ${tx([...filter.states])}
     order by c.occurred_at desc, c.id desc limit ${page * PAGE_SIZE + 1}`;
   return { rows, page, total, count };
+});
+
+/** The whole thread a comment is in, oldest first: every viewer's messages, ours, and replies of ours still on their way. */
+export const conversation = ({ id, channel_id, external_id, thread_id }: Comment) => read(async tx => {
+  const top = thread_id ?? external_id;
+  return [...await tx<Message[]>`
+    with thread as (select * from comments where channel_id = ${channel_id} and (external_id = ${top} or thread_id = ${top}))
+    select id::text, body, occurred_at as at, state in ('sent', 'own') as ours, null as state from thread where body <> '' or id = ${id}
+    union all
+    select 'reply:' || t.id, t.response, t.updated_at, true, t.state from thread t
+    where t.response is not null and t.state in ('ready', 'sending', 'unknown', 'failed', 'shadow', 'replied')
+      and not (t.state = 'replied' and exists (select 1 from thread m where m.state in ('sent', 'own') and (m.external_id = t.reply_id or m.body = t.response)))
+    order by at`];
 });
 
 export const replyVideos = (brand: string) => read(tx => tx<{ id: string; title: string }[]>`

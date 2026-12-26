@@ -48,7 +48,7 @@ export function LoadMore({ href }: { href: string }) {
   return <Link ref={ref} href={href} replace scroll={false} prefetch={false} className="flex h-14 items-center justify-center text-[13px] text-muted-foreground hover:text-foreground">Load more</Link>;
 }
 
-type Selection = { id: string; state: State; draft: string; account: string; platform: string; channel: string; live: boolean; restore: string };
+type Selection = { id: string; state: State; draft: string; answered: boolean; account: string; platform: string; channel: string; live: boolean; restore: string };
 type Notice = { text: string; error?: boolean; undo?: { id: string; version: string; restore: string } };
 type Saved = { topic: string; text: string };
 
@@ -97,21 +97,22 @@ export function CommentActions({ selected, open, editor, saved, back, label, adv
     {notice.error && <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}><X size={16} /></button>}
   </form>;
   if (!selected) return <div className="absolute inset-x-0 bottom-4">{toast}</div>;
-  const { id, state } = selected;
+  const { id, state, answered } = selected;
   const move = (name: string, text: string) => <Button type="submit" name="move" value={name} variant="outline" className="h-11 px-4" disabled={pending}>{text}</Button>;
   return <>
     <section data-detail-open={open || undefined} className={cn('flex min-w-0 flex-col wrap-anywhere', !open && '@max-3xl/main:hidden')}>
       <form id="moderate" action={run} className="flex min-h-0 flex-1 flex-col">
         <input type="hidden" name="id" value={id} />
+        <input type="hidden" name="seen" value={state} />
         <div className="flex h-14 shrink-0 items-center gap-1 border-b px-3 @3xl/main:h-16 @3xl/main:px-7">
           <Link href={back} className="mr-auto flex min-w-0 items-center gap-2 py-2 text-base font-semibold @3xl/main:hidden"><ArrowLeft size={18} className="shrink-0" /><span className="truncate">{label}</span></Link>
-          {editor && (state === 'review' || state === 'quarantined') && <Button type="submit" name="move" value="ignore" variant="ghost" className="px-1.5" disabled={pending}><Archive />Ignore</Button>}
+          {editor && (state === 'review' || state === 'quarantined') && <Button type="submit" name="move" value="ignore" variant="ghost" className="px-1.5" disabled={pending}><Archive />{answered ? 'Discard draft' : 'Ignore'}</Button>}
           {pager}
         </div>
         <div key={id} className="flex-1 overflow-y-auto overscroll-y-none px-5 @3xl/main:px-8">{children}</div>
       </form>
       {toast}
-      {editor && state === 'review' && <Composer key={id} selected={selected} saved={saved} pending={pending} />}
+      {editor && (state === 'review' || state === 'replied') && <Composer key={`${id}-${state}`} selected={selected} saved={saved} pending={pending} />}
       {editor && ['unknown', 'ready', 'failed'].includes(state) && <form action={run} className="space-y-3 border-t px-5 py-4 @3xl/main:px-8">
         <input type="hidden" name="id" value={id} />
         {state === 'unknown' && <>
@@ -127,7 +128,7 @@ export function CommentActions({ selected, open, editor, saved, back, label, adv
   </>;
 }
 
-function Composer({ selected: { draft, account, platform, channel, live }, saved, pending }: { selected: Selection; saved: Saved[]; pending: boolean }) {
+function Composer({ selected: { draft, answered, account, platform, channel, live }, saved, pending }: { selected: Selection; saved: Saved[]; pending: boolean }) {
   // Until the operator types, the box follows the saved draft: a suggestion can arrive while it is open.
   const [typed, setTyped] = useState<string | null>(null);
   const text = typed ?? draft;
@@ -139,7 +140,7 @@ function Composer({ selected: { draft, account, platform, channel, live }, saved
   }
   return <div className="shrink-0 space-y-3 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] @3xl/main:px-8 @3xl/main:pb-6">
     {!typed && <Refresh />}
-    {!live && <p className="text-muted-foreground">Replies need a live account and an active brand, and comments can’t be paused. <Link className="text-primary" href={`/comments?view=accounts&edit=${channel}`}>Check account</Link></p>}
+    {!live && <p className="text-muted-foreground">Replies need a live account and an active brand, and comments can’t be paused. <Link className="text-primary" href={`/settings?view=comments&edit=${channel}`}>Check account</Link></p>}
     <div className="flex items-center gap-2.5 text-muted-foreground">
       <Reply size={18} /><span className="shrink-0">Reply as</span>
       <PlatformIcon identifier={platform} size={20} /><span className="truncate font-semibold text-foreground">{account}</span>
@@ -147,7 +148,7 @@ function Composer({ selected: { draft, account, platform, channel, live }, saved
     </div>
     <div className="rounded-[20px] border border-input p-2.5 shadow-xs focus-within:border-primary/60 focus-within:ring-3 focus-within:ring-primary/10">
       <textarea ref={box} form="moderate" name="text" value={text} onChange={e => setTyped(e.target.value)} maxLength={500}
-        aria-label="Reply" placeholder="Write a public reply…" rows={3} disabled={!live || pending}
+        aria-label="Reply" placeholder={answered ? 'Write another public reply…' : 'Write a public reply…'} rows={3} disabled={!live || pending}
         className={cn('block max-h-[24dvh] w-full resize-none px-1 pt-1 text-base leading-6 outline-none placeholder:text-muted-foreground @3xl/main:field-sizing-content @3xl/main:min-h-12 @3xl/main:px-2', typed === null && 'text-muted-foreground')} />
       <div className="mt-2 flex items-center gap-2 pl-2">
         <span className={cn('mr-auto shrink-0 text-[13px] tabular-nums', text.length > 500 ? 'text-destructive' : 'text-muted-foreground')}>{typed === null && draft && 'Draft · '}{text.length} / 500</span>

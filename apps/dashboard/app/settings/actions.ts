@@ -54,7 +54,7 @@ export async function changeZone(name: string): Promise<Result> {
 }
 
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(254));
-// The owner's role never changes here. The database refuses it too; see 045_teams.sql.
+// The owner's role never changes here. The database refuses it too; see 046_teams.sql.
 const TeamRole = z.enum(['editor', 'contributor', 'viewer']);
 const TEAM = 50;
 const taken = (error: unknown) => error instanceof postgres.PostgresError && error.constraint_name === 'members_email_key';

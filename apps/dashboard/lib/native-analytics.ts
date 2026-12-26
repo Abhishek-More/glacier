@@ -50,7 +50,7 @@ export type VideoCounter = {
   reach: number | null; follows: number | null; watch: number | null; average: number | null; percent: number | null; skip: number | null;
 };
 
-// The three have the same columns in the same order; see 044_insights.sql.
+// The three have the same columns in the same order; see 045_insights.sql.
 const videos = (tx: Tx) => tx`(select * from youtube_videos union all select * from facebook_videos union all select * from instagram_videos)`;
 
 /** By post id. `others` are ids without a Post to check the counter against. */

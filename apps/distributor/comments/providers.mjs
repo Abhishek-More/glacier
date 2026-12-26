@@ -6,7 +6,8 @@ const TIMEOUT = 20_000;
 const MONTH = 30 * 86_400_000;
 const META_ID = /^\d{1,32}(_\d{1,32})?$/;
 const VIDEO_ID = /^[\w-]{11}$/;
-const THREAD_ID = /^[\w-]{1,100}$/; // top-level only: reply ids contain a dot
+const THREAD_ID = /^[\w-]{1,100}$/;
+const REPLY_ID = /^[\w-]{1,100}\.[\w-]{1,100}$/;
 
 const iso = value => {
   const date = new Date(value ?? NaN);
@@ -75,14 +76,23 @@ async function youtube({ accountId, token }) {
   const uploads = channel.contentDetails?.relatedPlaylists?.uploads;
   if (typeof uploads !== 'string') throw new Error('YouTube channel has no uploads playlist');
 
-  function thread(item) {
-    const snippet = item?.snippet;
-    const top = snippet?.topLevelComment?.snippet;
-    if (typeof item?.id !== 'string' || !top || typeof snippet.videoId !== 'string') return null;
-    if (snippet.isPublic === false || snippet.canReply === false) return null;
-    const authorId = top.authorChannelId?.value ?? null;
-    if (authorId === accountId) return null;
-    return viewer(item.id, snippet.videoId, authorId, top.textOriginal || top.textDisplay, top.publishedAt);
+  const open = item => typeof item?.id === 'string' && !!item.snippet?.topLevelComment?.snippet && typeof item.snippet.videoId === 'string'
+    && item.snippet.isPublic !== false && item.snippet.canReply !== false;
+
+  function message(id, postId, threadId, snippet) {
+    const authorId = snippet.authorChannelId?.value ?? null;
+    return { id, postId, threadId, own: authorId === accountId, authorId, text: snippet.textOriginal || snippet.textDisplay, publishedAt: iso(snippet.publishedAt) };
+  }
+
+  async function replies(threadId) {
+    const found = [];
+    const params = { part: 'snippet', parentId: threadId, maxResults: '100', textFormat: 'plainText' };
+    do {
+      const page = await api('YouTube replies', 'GET', 'comments', params);
+      found.push(...page.items ?? []);
+      params.pageToken = page.nextPageToken;
+    } while (params.pageToken);
+    return found;
   }
 
   return {
@@ -106,40 +116,50 @@ async function youtube({ accountId, token }) {
       return posts.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
     },
 
-    async *threads(since, postIds) {
+    async *threads(since, postIds, full) {
       if (!(since instanceof Date) || Number.isNaN(since.getTime())) throw new Error('threads needs a valid since date');
       const wanted = new Set(postIds.filter(id => VIDEO_ID.test(id ?? '')));
       if (!wanted.size) return;
       const cutoff = since.toISOString();
+      const oldest = full ? iso(Date.now() - MONTH) : cutoff;
       let pageToken;
       do {
-        const params = { part: 'snippet', allThreadsRelatedToChannelId: accountId, order: 'time', maxResults: '100', textFormat: 'plainText' };
+        const params = { part: 'snippet,replies', allThreadsRelatedToChannelId: accountId, order: 'time', maxResults: '100', textFormat: 'plainText' };
         if (pageToken) params.pageToken = pageToken;
         const page = await api('YouTube threads', 'GET', 'commentThreads', params);
         // Stop after a page with nothing new: tolerates a reply bumping an old thread to the top.
         let fresh = false;
         for (const item of page.items ?? []) {
-          const at = iso(item?.snippet?.topLevelComment?.snippet?.publishedAt);
-          if (!at || at < cutoff) continue;
-          fresh = true;
-          const comment = thread(item);
-          if (comment && wanted.has(comment.postId)) yield comment;
+          if (!open(item)) continue;
+          const { videoId, topLevelComment, totalReplyCount } = item.snippet;
+          let below = item.replies?.comments ?? [];
+          // A thread comes with only a few of its replies.
+          if (totalReplyCount > below.length && wanted.has(videoId)) below = await replies(item.id);
+          const messages = [message(item.id, videoId, null, topLevelComment.snippet), ...below.map(r => message(r.id, videoId, item.id, r.snippet))];
+          if (messages.some(m => m.publishedAt >= oldest)) fresh = true;
+          if (wanted.has(videoId)) yield* messages.filter(m => m.publishedAt >= cutoff);
         }
         pageToken = fresh ? page.nextPageToken : undefined;
       } while (pageToken);
     },
 
-    async comment(postId, commentId) {
-      if (!VIDEO_ID.test(postId ?? '') || !THREAD_ID.test(commentId ?? '')) return null;
-      const page = await api('YouTube comment', 'GET', 'commentThreads', { part: 'snippet', id: commentId, textFormat: 'plainText' });
-      const comment = thread(page.items?.[0]);
-      return comment?.id === commentId && comment.postId === postId ? comment : null;
+    async comment(postId, commentId, threadId) {
+      if (!VIDEO_ID.test(postId ?? '') || !(threadId ? REPLY_ID : THREAD_ID).test(commentId ?? '')) return null;
+      const page = await api('YouTube comment', 'GET', threadId ? 'comments' : 'commentThreads', { part: 'snippet', id: commentId, textFormat: 'plainText' });
+      const item = page.items?.[0];
+      if (item?.id !== commentId) return null;
+      // A reply doesn't name its video, only its thread.
+      if (threadId ? item.snippet?.parentId !== threadId : !open(item) || item.snippet.videoId !== postId) return null;
+      const m = message(commentId, postId, threadId, threadId ? item.snippet : item.snippet.topLevelComment.snippet);
+      return m.own ? null : viewer(m.id, m.postId, m.authorId, m.text, m.publishedAt);
     },
 
-    async send(postId, commentId, text) {
-      checkSend(text, VIDEO_ID.test(postId ?? '') && (commentId === null || THREAD_ID.test(commentId ?? '')));
-      const body = commentId
-        ? await api('YouTube reply', 'POST', 'comments', { part: 'snippet' }, { snippet: { parentId: commentId, textOriginal: text } })
+    // YouTube has one level of replies, so an answer to a reply goes in the same thread.
+    async send(postId, commentId, text, threadId) {
+      const parentId = threadId ?? commentId;
+      checkSend(text, VIDEO_ID.test(postId ?? '') && (parentId === null || THREAD_ID.test(parentId ?? '')));
+      const body = parentId
+        ? await api('YouTube reply', 'POST', 'comments', { part: 'snippet' }, { snippet: { parentId, textOriginal: text } })
         : await api('YouTube comment', 'POST', 'commentThreads', { part: 'snippet' },
           { snippet: { videoId: postId, topLevelComment: { snippet: { textOriginal: text } } } });
       return replyId(body.id);
@@ -209,20 +229,23 @@ async function meta(platform, { accountId, token, proof }) {
       // grant needed to subscribe the Page.
       async *threads(since, postIds) {
         for (const postId of postIds) {
-          const params = { fields: 'id,created_time,from{id},parent{id},is_hidden', filter: 'toplevel',
+          // `stream` lists replies next to the comments they belong to, and `since` applies to each on its own.
+          const params = { fields: 'id,message,created_time,from{id},parent{id,parent{id,parent{id}}},is_hidden', filter: 'stream',
             since: String(Math.floor(+since / 1000)), limit: '100' };
           for await (const item of items('threads', `${postId}/comments`, params)) {
             const publishedAt = iso(item.created_time);
-            if (!publishedAt || new Date(publishedAt) < since || !META_ID.test(item.id) || item.parent || item.is_hidden) continue;
-            yield { id: item.id, postId, authorId: item.from?.id, publishedAt };
+            if (!publishedAt || new Date(publishedAt) < since || !META_ID.test(item.id) || item.is_hidden) continue;
+            let top = item.parent; // replies can have replies
+            while (top?.parent) top = top.parent;
+            yield { id: item.id, postId, threadId: top?.id ?? null, own: item.from?.id === accountId, authorId: item.from?.id, text: item.message, publishedAt };
           }
         }
       },
 
       async comment(postId, commentId) {
         if (!META_ID.test(postId ?? '') || !META_ID.test(commentId ?? '')) return null;
-        const comment = await read('comment', commentId, 'id,message,created_time,from{id},parent{id},is_hidden');
-        if (!comment || String(comment.id) !== commentId || comment.parent || comment.is_hidden) return null;
+        const comment = await read('comment', commentId, 'id,message,created_time,from{id},is_hidden');
+        if (!comment || String(comment.id) !== commentId || comment.is_hidden) return null;
         const authorId = comment.from?.id ?? null;
         if (String(authorId) === accountId) return null;
         // ponytail: Graph has no comment->post field; postId is the post threads() read it from.
@@ -240,36 +263,43 @@ async function meta(platform, { accountId, token, proof }) {
   const me = await graph('identity', 'GET', 'me', { fields: 'id,instagram_business_account{id,username}' });
   const account = me.instagram_business_account;
   if (account?.id !== accountId) throw new Error('instagram token Page is not linked to this Instagram account');
+  // from.id is an Instagram-scoped id, never the account id: `user` is only set on our own comments.
+  const ours = item => !!item.user || (!!account.username && item.from?.username === account.username);
+  const fields = 'id,text,timestamp,from{id,username},user,hidden';
   return {
     recent: () => posts(`${accountId}/media`, 'id,timestamp,permalink', post => ({ url: post.permalink || '' })),
 
-    async *threads(since, postIds) {
+    // Newest comment first, and Instagram can't filter by time. 50 in a row with nothing new ends a quick check.
+    // ponytail: reads the 50 replies that come with a comment; page through /replies if threads get longer than that.
+    async *threads(since, postIds, full) {
       for (const postId of postIds) {
-        for await (const item of items('threads', `${postId}/comments`, { fields: 'id,timestamp,from{id,username},user,hidden', limit: '50' })) {
-          const publishedAt = iso(item.timestamp);
-          // Newest first, and Instagram can't filter by time.
-          if (publishedAt && new Date(publishedAt) < since) break;
-          if (!publishedAt || !META_ID.test(item.id) || item.hidden) continue;
-          if (item.user || (account.username && item.from?.username === account.username)) continue;
-          yield { id: item.id, postId, authorId: item.from?.id, publishedAt };
+        let quiet = 0;
+        for await (const item of items('threads', `${postId}/comments`, { fields: `${fields},replies.limit(50){${fields}}`, limit: '50' })) {
+          const fresh = [item, ...item.replies?.data ?? []].filter(m => new Date(m.timestamp) >= since);
+          quiet = fresh.length ? 0 : quiet + 1;
+          if (!full && quiet >= 50) break;
+          for (const m of fresh) {
+            if (!META_ID.test(m.id) || m.hidden) continue;
+            yield { id: m.id, postId, threadId: m === item ? null : item.id, own: ours(m), authorId: m.from?.id, text: m.text, publishedAt: iso(m.timestamp) };
+          }
         }
       }
     },
 
-    async comment(postId, commentId) {
+    async comment(postId, commentId, threadId) {
       if (!META_ID.test(postId ?? '') || !META_ID.test(commentId ?? '')) return null;
-      const comment = await read('comment', commentId, 'id,text,timestamp,from{id,username},media{id},parent_id,user,hidden');
-      if (!comment || String(comment.id) !== commentId || String(comment.media?.id) !== postId) return null;
-      if (comment.parent_id || comment.hidden) return null;
-      // from.id is an Instagram-scoped id, never the account id: `user` is only set on our own comments.
-      if (comment.user || (account.username && comment.from?.username === account.username)) return null;
+      const comment = await read('comment', commentId, `${fields},media{id},parent_id`);
+      if (!comment || String(comment.id) !== commentId || comment.hidden || ours(comment)) return null;
+      if (threadId ? String(comment.parent_id) !== threadId : comment.parent_id || String(comment.media?.id) !== postId) return null;
       return viewer(commentId, postId, comment.from?.id ?? null, comment.text, comment.timestamp);
     },
 
-    async send(postId, commentId, text) {
-      checkSend(text, META_ID.test(postId ?? '') && (commentId === null || META_ID.test(commentId ?? '')));
-      const body = commentId
-        ? await graph('reply', 'POST', `${commentId}/replies`, { message: text })
+    // Instagram has one level of replies, so an answer to a reply goes in the same thread.
+    async send(postId, commentId, text, threadId) {
+      const parentId = threadId ?? commentId;
+      checkSend(text, META_ID.test(postId ?? '') && (parentId === null || META_ID.test(parentId ?? '')));
+      const body = parentId
+        ? await graph('reply', 'POST', `${parentId}/replies`, { message: text })
         : await graph('comment', 'POST', `${postId}/comments`, { message: text });
       return replyId(body.id);
     },
@@ -278,6 +308,8 @@ async function meta(platform, { accountId, token, proof }) {
 
 // Use the access token only for this batch.
 // Verify native identity before returning.
+// threads(since, postIds, full) yields { id, postId, threadId, own, authorId, text, publishedAt }, replies included. threadId is
+// the thread's top comment, null for that comment itself. `full` also looks for new replies under old comments.
 export async function provider(platform, config) {
   if (typeof config?.accountId !== 'string' || !config.accountId) throw new Error(`Missing ${platform} accountId`);
   if (typeof config.token !== 'string' || !config.token) throw new Error(`Missing ${platform} access token`);

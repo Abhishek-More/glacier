@@ -192,7 +192,7 @@ export const CHANGE_TOOLS = {
         offer({ targets, action: { type: 'comment', id: item.id, move: 'ignore' }, view: { comment, confirm: 'Ignore comment', dismiss: 'Keep it' } });
         return OFFERED;
       }
-      if (!row.live) return { error: "Replies are off for this account. The operator can turn them on in [Comments](/comments)." };
+      if (!row.live) return { error: "Replies are off for this account. The operator can turn them on in [Settings](/settings?view=comments)." };
       if (row.paused) return { error: 'Comments are paused. Offer to resume them with pause first.' };
       if (!row.active) return { error: 'This brand is paused. It has to be active before replies can go out.' };
       const reply = (words ?? row.response ?? '').trim();
