@@ -82,9 +82,7 @@ export function googleSignIn(request: NextRequest) {
   if (!studioNeedsLogin()) return new Response('Sign-in is not configured. Set ADMIN_EMAIL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET.', { status: 503 });
   const origin = publicOrigin(request.headers);
   const { searchParams } = request.nextUrl;
-  const wanted = searchParams.get('next') ?? '/';
-  // Same-site paths only: "//host" and "/\host" would leave the dashboard.
-  const next = /^\/(?![/\\])/.test(wanted) ? wanted : '/';
+  const next = searchParams.get('next') ?? '/';
   const state = randomBytes(16).toString('hex');
   const google = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   google.search = new URLSearchParams({
@@ -139,7 +137,9 @@ export async function googleCallback(request: NextRequest) {
   if (claims.aud !== clientId || !issuer || claims.email_verified !== true || !email) return fail('denied');
   const member = await memberOf(email);
   if (!member) return fail('denied');
-  const response = NextResponse.redirect(new URL(saved.slice(cut + 1), origin));
+  // Only pages of this dashboard. The parsed address is what counts: a path like "//host" leaves it.
+  const next = URL.parse(saved.slice(cut + 1), origin);
+  const response = NextResponse.redirect(next?.origin === origin ? next : new URL('/', origin));
   response.cookies.set(SESSION, sessionToken(member, Date.now() + MAX_AGE * 1000), { ...cookie(origin), maxAge: MAX_AGE });
   response.cookies.set(PROFILE, JSON.stringify({ name: claims.name ?? email, email, picture: claims.picture ?? '' }),
     { ...cookie(origin), httpOnly: false, maxAge: MAX_AGE });

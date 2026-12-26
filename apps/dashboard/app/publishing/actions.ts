@@ -18,7 +18,7 @@ const iso = z.iso.datetime({ offset: true });
 const Seen = z.object({ id: z.string().regex(/^[\w-]{1,64}$/), version: z.string().regex(/^\d{1,20}$/) });
 const Input = z.object({
   ...Seen.shape,
-  // Chat cards only know the time.
+  // Chat cards only know the time, so they can't approve what a contributor wrote.
   version: Seen.shape.version.optional(),
   date: iso,
   operation: z.enum(['publish', 'schedule', 'draft', 'cancel', 'retry', 'restart']),
@@ -47,7 +47,7 @@ const LABEL: Record<Operation, string> = {
 
 const GONE = 'This post no longer exists. Refresh to see what changed.';
 const CHANGED = 'This post changed since the page loaded. Refresh and try again.';
-const NOT_YOURS = 'You can only change drafts that need approval. Ask an editor.';
+const NOT_YOURS = 'You can only change your own drafts, until they’re approved. Ask an editor.';
 const UNSURE = 'Could not save the change. Refresh and check this post before trying again.';
 const fail = (message: string): Result => ({ ok: false, message });
 
@@ -75,6 +75,7 @@ async function change(tx: postgres.TransactionSql, { id, version, date, operatio
   const post = (await lock(tx, [id])).get(id);
   if (!post) return fail(GONE);
   if (!same(post.publishDate, date) || (version && version !== post.version)) return fail(CHANGED);
+  if (post.needsApproval && !version && operation !== 'cancel') return fail('Look at this draft in Publishing to approve it.');
   if (!editor && (operation !== 'cancel' || !mayChange(editor, post))) return fail(NOT_YOURS);
   const why = postProblem(operation, post, at);
   if (why) return fail(why);

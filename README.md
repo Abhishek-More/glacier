@@ -50,7 +50,7 @@ The script asks a few questions, generates the passwords, then builds and starts
 
 ### Schedule and publish posts
 
-Upload your own video in **Compose**, choose your channels and tailor the caption for each platform. Save a draft, publish now or schedule it for later. Glacier publishes to YouTube Shorts, Instagram Reels and Facebook Reels itself, with no other service in between.
+Upload your own video in **Compose**, choose your channels and tailor the caption for each platform. Pick a cover, save a draft, publish now or schedule it for the brand's next free time. Glacier publishes to YouTube Shorts, Instagram Reels and Facebook Reels itself, with no other service in between.
 
 You can also attach a video in **Overview** or ask Glacier to reschedule a post. The chat shows you the proposed change and waits for confirmation.
 
@@ -66,7 +66,7 @@ Review comments across accounts in one inbox. Reply yourself, edit a suggested r
 
 ### Compare performance
 
-Compare views, followers and engagement by brand, channel and video.
+Compare views, followers and engagement by brand, channel, video and tag, including videos you posted without Glacier. See which hours work best and where viewers stop watching, then export it all as a spreadsheet or PDF.
 
 ![Analytics: total views, daily views by brand and growth](docs/analytics.webp)
 
@@ -92,7 +92,9 @@ Comments work for YouTube, Facebook and Instagram accounts linked to a Facebook 
 
 ### Invite other people
 
-Add their Google account in **Settings → People**. They get their own channels, posts and analytics.
+To work on the same channels together, add teammates in **Settings → Team**. They can be editors, contributors whose posts need approval, or viewers.
+
+To give someone a workspace of their own, add their Google account in **Settings → People**. They get their own channels, posts and analytics.
 
 To connect Facebook or Instagram, each person makes their own free Meta app, and Glacier walks them through it. Meta asks them for a privacy policy and a data deletion page, so first set `PRIVACY_URL` and `DATA_DELETION_URL` in `deploy/.env` to your own. Meta lets an app work for its owner without business verification or App Review, so you don't need either. YouTube needs no setup from them.
 

@@ -1,26 +1,28 @@
 ---
 title: "Understand your analytics"
 sidebarTitle: "Analytics"
-description: "What each number means, and why some numbers arrive late."
+description: "What each number means, when to post, and why some numbers arrive late."
 ---
 
-The **Analytics** page adds up your YouTube, Facebook and Instagram numbers. They come from the platforms themselves.
+The **Analytics** page adds up your YouTube, Facebook and Instagram numbers. They come from the platforms themselves, and include videos you posted without Glacier.
 
 <Frame caption="The Analytics page, with sample numbers.">
-  <img src="/images/analytics.webp" alt="Total views and a daily chart by brand, above engagement, new followers, likes, comments and a table of brands" />
+  <img src="/images/analytics.webp" alt="Total views and a daily chart by brand, above engagement, new followers, likes, comments and watch time" />
 </Frame>
 
 ## What each number means
 
 | Number | What it means |
 | --- | --- |
-| **Total views** | Views of all your connected accounts in the dates you chose. This includes videos you didn't post with Glacier. |
-| **View share** | How much of your total views each brand brought in. |
+| **Total views** | Views of all your connected accounts in the dates you chose. |
+| **View share** | How much of your total views each brand or channel brought in. |
 | **Engagement** | Likes and comments divided by views. If 100 views bring 4 likes and 1 comment, it's 5%. |
 | **New followers** | People who followed you or subscribed in that time. People who left aren't subtracted. |
+| **Net new subscribers** | New subscribers minus the ones who left. Only YouTube reports this. |
 | **Likes**, **Comments** | How many you got in that time. |
-| **Change** | The difference in views from the period before, of the same length. |
-| **Momentum** | A small graph of the last 14 days. Green means the last 7 days had more views than the 7 before, red means fewer, and gray means about the same. |
+| **Shares**, **Watch time**, **Average view** | Only YouTube reports these for each day. For Facebook and Instagram, open a post. |
+| **Change** | The difference in views from the dates you compare with. |
+| **Momentum** | A small graph of the last 14 days. Green means the last 7 full days had more views than the 7 before, red means fewer, and gray means about the same. |
 
 A small **pp** next to engagement means percentage points. Going from 4% to 5% is **+1.0 pp**.
 
@@ -28,25 +30,72 @@ A dash (–) means the platform hasn't reported the number. It doesn't mean zero
 
 ## Choose the dates
 
-Press **Last 30 days** at the top to pick another period. Under **Custom range** you can go back up to a year. Turn off **Compare with the previous period** to hide the changes.
+Press **Last 30 days** at the top to pick another period, up to the last 2 years. You can compare it with the period just before, the same dates a year earlier, or nothing.
 
-Glacier starts with the recent history the platforms give it: about 90 days for YouTube and 60 days for Facebook and Instagram.
+Above the chart, press **Followers**, **Posts** or **Engagement** to chart that instead of views. Check the box below the chart to draw the earlier dates too.
 
-Press **Export** to download your channels' numbers as a CSV file, which opens in Excel or Google Sheets.
+## Show only some accounts
 
-## Compare channels, brands and posts
+Use the menus at the top to show one brand, channel, platform or [tag](/use/publish-and-schedule). The address of the page changes with them, so you can bookmark a view or send it to someone on your team.
 
-Below the chart are three tabs:
+A tag only narrows down posts. Platforms report daily views for a whole account, not for the posts behind them.
+
+## Compare channels, posts and tags
+
+Below the chart are these tabs:
 
 - **Channels** lists each account.
 - **Brands** adds up each brand's accounts.
-- **Posts** lists the videos you posted with Glacier in that period. Its views, likes and comments are totals since the video went out.
+- **Posts** lists the videos that went out in that period.
+- **Tags** compares the posts with each tag. **Typical views** is the middle post, so one hit doesn't carry a tag.
+- **Audience** shows the age, gender and countries YouTube and Instagram report. Facebook doesn't have these.
 
-Press a column name, such as **Views**, to sort by it.
+Press a column name, such as **Views**, to sort by it. The numbers in **Posts** and **Tags** are totals since each video went out, not only from the dates you chose.
+
+Press a post to see everything the platform reports about it, such as shares, saves and watch time.
+
+### See where viewers leave
+
+For YouTube videos, a post also shows how many viewers are still watching at each moment. A line above 100% means people watched that part again.
+
+In **Posts**, check the boxes of up to 4 videos to compare their lines.
+
+## Best times to post
+
+Glacier looks at a brand's posts from the last 6 months and finds the hours when they got more views than that channel usually does. It needs 10 posts that are at least 3 days old.
+
+With only a few posts, treat it as a rough guess. A good video posted at a bad hour can still look like a good hour.
+
+If a brand has no posting times of its own, **Compose** suggests these.
+
+## Takeaways
+
+**Takeaways** points out what stands out, such as a channel that's slowing down, a tag that does better or drafts that are waiting. Glacier works these out from your numbers, without AI. When nothing stands out, the section isn't there.
+
+## Export your numbers
+
+Press **Export** to download:
+
+- **Channels**, **Posts** or **Daily numbers** as CSV files, which open in Excel or Google Sheets
+- a **Summary** as a Markdown file, for a document or an email
+- the page itself, with **Print or save as PDF**
+
+Exports use the dates and filters you chose.
+
+## How far back the numbers go
+
+When you connect an account, Glacier loads up to 2 years of its past numbers, as far as the platform still has them. This happens in the background. Instagram takes the longest, about half a day for each account.
+
+Some numbers only go back a short time:
+
+- **Instagram** gives new followers for the last 30 days. Glacier keeps them from the day you connect.
+- **Follower totals** start on the day you connect.
+
+Glacier keeps up to 200 videos per account that you posted without it.
 
 ## Why some numbers arrive late
 
-**YouTube takes a few days** to finish its daily numbers. Glacier loads them once a day. Until YouTube reports a day, Glacier adds the current views of videos you posted with Glacier since then, so your total isn't too low. They aren't in the daily chart yet.
+**YouTube takes a few days** to finish its daily numbers. Glacier loads them once a day. Until YouTube reports a day, Glacier adds the current views of videos posted since then, so your total isn't too low. They aren't in the daily chart yet.
 
 **Instagram can still change** a day's numbers for up to 48 hours.
 
@@ -57,13 +106,16 @@ Press a column name, such as **Views**, to sort by it.
 | First day | Every 10 minutes |
 | Days 2 and 3 | Every 30 minutes |
 | Up to a week | Every 2 hours |
-| Older | Once a day |
+| Up to 90 days | Once a day |
+| Older | Once a week |
+
+Details such as shares and watch time update every 3 hours in the first week, then along with the views.
 
 ## Why some numbers are missing
 
 - **Facebook** doesn't report daily comments, so a Page's engagement only counts likes.
-- **Instagram** only reports new followers for the last 30 days, and sometimes leaves numbers out.
+- **Instagram** sometimes leaves numbers out.
 - **YouTube** doesn't give public numbers for private videos.
-- An account that says **Reconnect** has no numbers until you [sign in again](/connect/reconnect-or-disconnect#reconnect-an-account).
+- An account that says **Reconnect** gets no new numbers until you [sign in again](/connect/reconnect-or-disconnect#reconnect-an-account).
 
 Glacier's numbers can differ a little from the platform's own app. The platforms count days in California time, and each app updates at a different moment.

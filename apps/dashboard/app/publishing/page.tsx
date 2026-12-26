@@ -85,6 +85,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
       cover: p.cover,
       needsApproval: p.needsApproval,
       author: p.author,
+      mine: p.mine,
       tags: tagged.get(p.id) ?? [],
       channel: { id: p.integration.id, name: p.integration.name, picture: p.integration.picture, identifier: p.integration.providerIdentifier },
       video: video ? { id: video.id, title: video.title } : null,

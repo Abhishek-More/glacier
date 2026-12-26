@@ -27,8 +27,9 @@ function RoleSelect(props: ComponentProps<typeof NativeSelect>) {
   </NativeSelect>;
 }
 
-/** Who can sign in to this workspace. Only the `owner` gets the controls. */
+/** Who can sign in to this workspace. Only the `owner` gets the controls; anyone else can leave. */
 export function Team({ list, owner, address }: { list: Teammate[]; owner: boolean; address: string }) {
+  const you = list.find(m => m.you && m.role !== 'owner');
   const [result, run, pending] = useActionState(addTeammate, null);
   return <>
     {owner && <section className="rounded-2xl border bg-card px-5 py-5 @xl/main:px-6">
@@ -61,8 +62,19 @@ export function Team({ list, owner, address }: { list: Teammate[]; owner: boolea
     </div>
     <dl className="grid gap-x-5 gap-y-2 @2xl/main:grid-cols-[auto_1fr]">{Object.values(ROLES).map(([name, detail]) => <div key={name} className="contents">
       <dt className="font-medium">{name}</dt><dd className="text-muted-foreground max-@2xl/main:-mt-2">{detail}</dd></div>)}</dl>
+    {you && <Leave id={you.id} />}
     {owner && <p className="text-muted-foreground">Glacier doesn’t email invites. Send people to <span className="font-medium text-foreground">{address}</span>, where they sign in with Google.</p>}
   </>;
+}
+
+function Leave({ id }: { id: string }) {
+  const [error, leave, leaving] = useActionState(removeTeammate, '');
+  return <form action={leave} className="flex flex-col items-start gap-3 border-t pt-5">
+    <input type="hidden" name="id" value={id} />
+    <Label className="items-start leading-normal font-normal"><Checkbox name="confirm" required className="mt-0.5" /><span>Leave this team. This ends your access and deletes your chats with Glacier. Your drafts and posts stay.</span></Label>
+    <Button type="submit" variant="destructive" disabled={leaving} aria-busy={leaving}>Leave</Button>
+    {error && <p role="alert" className="text-[13px] text-destructive">{error}</p>}
+  </form>;
 }
 
 function Manage({ member: { id, email, role, joined } }: { member: Teammate }) {

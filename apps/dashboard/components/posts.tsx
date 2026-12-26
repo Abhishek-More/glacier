@@ -12,7 +12,7 @@ import { TagName } from './tag-picker';
 import { useWorkspaceZone } from './zone';
 
 /** A post flattened for the client. preview is only set for unlocked sessions. */
-export type Item = Pick<Post, 'version' | 'title' | 'visibility' | 'madeWithAi' | 'cover' | 'needsApproval' | 'author' | 'state' | 'started' | 'error'> & {
+export type Item = Pick<Post, 'version' | 'title' | 'visibility' | 'madeWithAi' | 'cover' | 'needsApproval' | 'author' | 'mine' | 'state' | 'started' | 'error'> & {
   id: string;
   groupKey: string;
   date: string;

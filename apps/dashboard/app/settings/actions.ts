@@ -11,7 +11,7 @@ import { systemDb } from '../../lib/db';
 import { zoneLabel } from '../../lib/format';
 import { managesPeople } from '../../lib/people';
 import { expireDue } from '../../lib/queue';
-import { ADMIN } from '../../lib/session';
+import { ADMIN, session } from '../../lib/session';
 import { requireWrite } from '../../lib/studio';
 import { knownZone } from '../../lib/zone';
 
@@ -104,10 +104,10 @@ export async function changeRole(member: string, wanted: string): Promise<string
   return '';
 }
 
-/** Ends someone's access at once, their AI apps' too. Their chats go with them; their posts stay. Returns a problem to show, or ''. */
+/** Ends someone's access at once, their AI apps' too. Their chats go with them; their posts stay. Everyone but the owner can remove themselves. Returns a problem to show, or ''. */
 export async function removeTeammate(_: string, form: FormData): Promise<string> {
-  try { await requireWrite('owner'); } catch (error) { return (error as Error).message; }
   const { data: id } = z.uuid().safeParse(form.get('id'));
+  try { await requireWrite(id && id === (await session())?.member ? 'viewer' : 'owner'); } catch (error) { return (error as Error).message; }
   if (!id) return 'Reload the page and try again.';
   try {
     const { count } = await write(tx => tx`delete from members where id = ${id}`);
@@ -134,7 +134,11 @@ export async function invite(_: Result, form: FormData): Promise<Result> {
   if (!email) return { ok: false, text: 'Enter an email address.' };
   if (email === ADMIN) return { ok: false, text: 'That’s your own account.' };
   try {
-    const [added] = await systemDb()`insert into workspaces (name, email) values (${email}, ${email}) on conflict (email) do nothing returning id`;
+    const [added] = await systemDb().begin(async tx => {
+      // An invite they never took up must not keep them from a workspace of their own.
+      await tx`delete from members where email = ${email} and role <> 'owner' and joined_at is null`;
+      return tx`insert into workspaces (name, email) values (${email}, ${email}) on conflict (email) do nothing returning id`;
+    });
     if (!added) return { ok: false, text: `${email} is already invited.` };
   } catch (error) {
     if (taken(error)) return { ok: false, text: `${email} is already on someone’s team. They have to be removed from it first.` };

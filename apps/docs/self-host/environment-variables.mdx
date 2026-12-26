@@ -55,6 +55,10 @@ Use either a Cloudflare R2 bucket or a folder. If both are set, Glacier uses R2.
 | `CLOUDFLARE_BUCKETNAME` | Name of the bucket. | You |
 | `CLOUDFLARE_BUCKET_URL` | Public address of the bucket. | You |
 
+With R2, add a [CORS policy](https://developers.cloudflare.com/r2/buckets/cors/) to the bucket that allows `GET` from your dashboard's address. Without it, you can't pick a cover from a video that's already uploaded.
+
+Instagram downloads cover images from the address above. If your dashboard isn't on the public internet and you use a folder, pick a moment from the video as the cover instead of uploading an image.
+
 ## AI and email
 
 | Variable | What it does | Docker |

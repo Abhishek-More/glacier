@@ -207,7 +207,8 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
     const readingsOf = (days: ChannelDay[]) => days.length
       ? [carry(history?.totals.get(c.id), Array.from({ length: CARRY + 1 }, (_, i) => shift(days[0].date, i - CARRY - 1))).at(-1)!, ...days.map(d => d.total)] : [];
     const totals = readingsOf(now), totalsBefore = readingsOf(then);
-    const trend = own.filter(row => row.views != null && row.date <= range.to).slice(-14);
+    // Today is still filling up, so counting it would make every channel look like it is slowing down.
+    const trend = own.filter(row => row.views != null && row.date <= range.to && row.date < day).slice(-14);
     const whole = trend.length === 14 && Date.parse(trend[13].date) - Date.parse(trend[0].date) === 13 * DAY;
     const sum = (rows: AccountDay[]) => rows.reduce((n, row) => n + row.views!, 0);
     const weeks = whole ? { to: trend[13].date, now: sum(trend.slice(7)), before: sum(trend.slice(0, 7)) } : null;

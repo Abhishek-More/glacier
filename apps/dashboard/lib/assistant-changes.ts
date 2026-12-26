@@ -148,7 +148,9 @@ export const CHANGE_TOOLS = {
         const picked: Post[] = [];
         for (const channel of item.channels.filter(c => onPlatform(platforms, c.platform))) {
           const post = live.get(channel.id);
-          const why = !post ? 'This post changed. Use list_posts again.' : postProblem(operation, post, at?.toISOString());
+          const why = !post ? 'This post changed. Use list_posts again.'
+            // The card can't show everything a contributor wrote.
+            : post.needsApproval && action !== 'cancel' ? 'A teammate wrote this. Look at it in Publishing to approve it.' : postProblem(operation, post, at?.toISOString());
           if (post && !why) picked.push(post);
           else skipped.push(`${item.title}, ${platform(channel.platform).name}: ${why}`);
         }

@@ -20,13 +20,18 @@ create unique index members_owner on members (workspace_id) where role = 'owner'
 insert into members (workspace_id, email, role, invited_at, joined_at)
   select id, email, 'owner', created_at, case when studio then now() else joined_at end from workspaces where email is not null;
 
--- workspaces.email names the owner, so the owner follows it.
+-- workspaces.email names the owner. A new address gets a new row, which ends the old one's sessions and connected apps.
+-- Chats stay with the owner, along with ones from before there was an owner.
 create function set_owner() returns trigger language plpgsql as $$
+declare
+  owner uuid;
 begin
-  update public.members set email = new.email where workspace_id = new.id and role = 'owner' and new.email is not null;
-  if not found and new.email is not null then
-    insert into public.members (workspace_id, email, role) values (new.id, new.email, 'owner');
-  end if;
+  if new.email is null then return null; end if;
+  update public.chats c set member_id = null from public.members m where m.id = c.member_id and m.workspace_id = new.id and m.role = 'owner';
+  delete from public.members where workspace_id = new.id and role = 'owner';
+  insert into public.members (workspace_id, email, role) values (new.id, new.email, 'owner') returning id into owner;
+  update public.chats set member_id = owner where workspace_id = new.id and member_id is null;
+  update public.mcp_connections set member_id = owner where workspace_id = new.id and member_id is null;
   return null;
 end $$;
 create trigger owner_added after insert on workspaces for each row execute function set_owner();
@@ -57,6 +62,10 @@ create policy own on chats as restrictive to glacier_app using (member_id is not
 alter table mcp_connections add column member_id uuid default current_member() references members on delete cascade;
 update mcp_connections c set member_id = m.id from members m where m.workspace_id = c.workspace_id and m.role = 'owner';
 create policy own on mcp_connections as restrictive to glacier_app using (member_id is not distinct from current_member());
+
+-- So is a change prepared for a connected app. One in a chat goes by its chat.
+alter table chat_changes add column member_id uuid default current_member() references members on delete cascade;
+create policy own on chat_changes as restrictive to glacier_app using (chat_id is not null or member_id is not distinct from current_member());
 
 create or replace view demo.posts as
   select id, integration_id as account_id, demo.id('video:' || slug) as video_id, publish_at,

@@ -46,6 +46,8 @@ export type Post = {
   needsApproval: boolean;
   /** Who made it, by email, when known. */
   author: string | null;
+  /** The person asking made it. */
+  mine: boolean;
   integration: { id: string; providerIdentifier: string; name: string; picture: string };
 };
 
@@ -73,7 +75,7 @@ export const postRows = (sql: Sql) => sql`
     case p.state when 'queued' then 'QUEUE' when 'failed' then 'ERROR' else upper(p.state) end as state, p.upload is not null as started,
     p.xmin::text as version, p.title, p.visibility, p.made_with_ai as "madeWithAi", p.video_id as "videoId", p.media_url as media,
     case when p.cover_url is not null then json_build_object('url', p.cover_url, 'ms', p.cover_ms) end as cover,
-    p.state = 'draft' and p.needs_approval as "needsApproval", m.email as author,
+    p.state = 'draft' and p.needs_approval as "needsApproval", m.email as author, p.created_by is not distinct from current_member() as mine,
     json_build_object('id', a.id, 'providerIdentifier', a.platform, 'name', a.name, 'picture', a.picture) as integration
   from posts p join accounts a on a.id = p.account_id left join members m on m.id = p.created_by`;
 export const toPost = ({ at, ...post }: Row): Post => ({ ...post, publishDate: at.toISOString() });

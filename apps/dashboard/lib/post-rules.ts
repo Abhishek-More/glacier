@@ -31,8 +31,8 @@ export function postProblem(operation: Operation, post: Post, at: string | undef
   }
 }
 
-/** Contributors only write drafts, which wait for an editor. */
-export const mayChange = (editor: boolean, post: Pick<Post, 'needsApproval'>) => editor || post.needsApproval;
+/** Contributors only change drafts of their own, which wait for an editor. */
+export const mayChange = (editor: boolean, post: Pick<Post, 'needsApproval' | 'mine'>) => editor || (post.needsApproval && post.mine);
 
 /** Why a post can't be edited right now, or null. `words` is anything but its tags, which stay open once it's out. */
 export function editProblem(post: Pick<Post, 'state' | 'started'>, words: boolean) {

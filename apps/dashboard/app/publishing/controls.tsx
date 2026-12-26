@@ -103,6 +103,8 @@ export function PostActions({ item, shared, time }: { item: Item; shared?: Share
 }
 
 function PostPreview({ item }: { item: Item }) {
+  // Everything that goes out with the post, so nobody approves something they weren't shown.
+  const extras = [item.visibility !== 'public' && VISIBILITY[item.visibility], item.madeWithAi && platform(item.channel.identifier).key === 'instagram' && 'Made with AI'].filter(Boolean);
   return <div className="flex flex-col gap-3 rounded-lg border p-3 wrap-anywhere">
     <div className="flex items-center justify-between gap-3">
       <ChannelCell name={item.channel.name} picture={item.channel.picture} identifier={item.channel.identifier} />
@@ -111,7 +113,12 @@ function PostPreview({ item }: { item: Item }) {
     <p className="text-[13px] text-muted-foreground"><When value={item.date} />{item.needsApproval && item.author && ` · Made by ${item.author}`}</p>
     {item.video && <Link href={`/videos/${item.video.id}`} className="font-[570] text-primary">{item.video.title}</Link>}
     {item.preview && <video src={item.preview} controls preload="metadata" playsInline className="max-h-72 w-full rounded-lg bg-black" />}
+    {item.cover && <div className="flex items-center gap-3 text-[13px] text-muted-foreground">
+      <img src={item.cover.url} alt="Cover" className="h-20 rounded-md" />Cover
+    </div>}
+    {item.title && item.title !== item.video?.title && <p className="font-medium"><span className="sr-only">Title: </span>{item.title}</p>}
     <p className="max-h-40 overflow-y-auto text-[13px] whitespace-pre-line">{item.caption || item.text || 'No caption'}</p>
+    {extras.length > 0 && <p className="text-[13px] text-muted-foreground">{extras.join(' · ')}</p>}
     {item.tags.length > 0 && <p className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground"><span className="sr-only">Tags:</span>{item.tags.map(t => <TagName key={t.id} tag={t} />)}</p>}
     {item.error && (item.state === 'PUBLISHED' ? <p className="rounded-lg bg-muted px-3 py-2 text-[13px]"><span className="font-medium">Note:</span> {item.error}</p>
       : <p className="text-[13px] text-destructive">{item.error}</p>)}

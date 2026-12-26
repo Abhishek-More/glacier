@@ -159,7 +159,7 @@ begin
         (s.views * w.kept * s.duration)::bigint as watch_seconds, (w.kept * s.duration)::real as average_seconds,
         case when s.platform = 'youtube' then (100 * w.kept)::real end as average_percent,
         case when s.platform = 'instagram' then demo.noise('k' || s.post_id, 18, 42)::real end as skip_percent,
-        case when s.platform <> 'instagram' then (select array_agg(greatest(0.08, w.kept * 1.9 * exp(-1.6 * i / 40.0) + demo.noise(s.post_id || i, -0.02, 0.02))::real order by i)
+        case when s.platform <> 'instagram' then (select array_agg(greatest(0.08, 1.02 * exp(-2.2 * (1 - w.kept) * i / 40.0) + demo.noise(s.post_id || i, -0.02, 0.02))::real order by i)
           from generate_series(0, 39) i) end as retention,
         s.checked_at as details_at
       from (
