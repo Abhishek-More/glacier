@@ -9,7 +9,7 @@ import { makePenguin } from './penguin.js';
 import { drawScreen } from './screens.js';
 
 const BLUE = '#2a5cf0', YELLOW = '#ffcf3f';
-const SANS = 'Geist, system-ui, sans-serif';
+const SANS = '"Radio Canada Big", system-ui, sans-serif';
 
 const PHONES = {
   youtube: { clip: 'clip-dyno', name: 'Crux Lab', colour: '#e8593c', frame: '#b9c8ab', back: '#bfcdb0' },
@@ -70,7 +70,7 @@ export async function createDesk(target, { detail = 1 } = {}) {
   const names = ['card-calendar', 'card-comments', 'card-views', ...Object.values(PHONES).map(p => p.clip)];
   const [images] = await Promise.all([
     Promise.all(names.map(n => image(`/home/${n}.webp`))),
-    document.fonts.load('200px "Gochi Hand"'), document.fonts.load('600 40px Geist'),
+    document.fonts.load('200px "Gochi Hand"'), document.fonts.load('600 40px "Radio Canada Big"'),
   ]);
   const art = Object.fromEntries(names.map((n, i) => [n, images[i]]));
 

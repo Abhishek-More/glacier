@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { outline } from './iphone.js';
 
-const FONT = '500 100px Geist, system-ui, sans-serif';
+const FONT = '500 100px "Radio Canada Big", system-ui, sans-serif';
 const CENTRE_LINE = [0.016, 0.006, 0.003, 0.006];
 const PENGUIN = [
   '....kkkkkk....', '...kkkkkkkk...', '..kkwwkkwwkk..', '..kwwwwwwwwk..', '..kwxwwwwxwk..', '..kwwwooowwk..', '..kwwwwowwwk..',

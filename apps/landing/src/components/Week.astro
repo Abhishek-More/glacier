@@ -1,37 +1,35 @@
 ---
 import Icon from './Icon.astro';
 
+// Each day has a morning and an evening spot. At least one stays free, so the loose video fits on any day.
 const week = [
-  { day: 'Mon', date: 21, posts: [{ time: '9:00 AM', image: 'day-4', alt: 'A pickleball player reaching for a low ball' }] },
-  { day: 'Tue', date: 22, posts: [{ time: '6:00 PM', image: 'day-3', alt: 'A climber jumping for a hold' }] },
-  // Empty until its video drops in
-  { day: 'Wed', date: 23, look: 'free', posts: [{ time: '7:00 PM', image: 'day-6', alt: 'A climber looking up at the next hold' }] },
-  { day: 'Thu', date: 24, posts: [{ time: '12:30 PM', image: 'day-7', alt: 'Two pickleball partners lunging for a ball' }] },
-  {
-    day: 'Fri', date: 25, look: 'today', posts: [
-      { time: '6:00 AM', image: 'day-1', alt: 'A climber hanging upside down' },
-      { time: '1:00 PM', image: 'day-9', alt: 'A pickleball player at the net', goesOut: true },
-    ],
-  },
-  { day: 'Sat', date: 26, posts: [{ time: '10:00 AM', image: 'day-10', alt: 'A climber gripping a hold' }] },
-  { day: 'Sun', date: 27, posts: [{ time: '5:00 PM', image: 'day-2', alt: 'A shoe on the kitchen line' }] },
+  { day: 'Monday', date: 21, today: true, spots: [{ time: 'Posted', image: 'day-4', alt: 'A pickleball player reaching for a low ball' }, null] },
+  { day: 'Tuesday', date: 22, spots: [null, { time: '6:00 PM', image: 'day-3', alt: 'A climber jumping for a hold' }] },
+  { day: 'Wednesday', date: 23, spots: [null, null] },
+  { day: 'Thursday', date: 24, spots: [{ time: '12:30 PM', image: 'day-7', alt: 'Two pickleball partners lunging for a ball' }, null] },
+  { day: 'Friday', date: 25, spots: [null, { time: '6:00 PM', image: 'day-1', alt: 'A climber hanging upside down' }] },
+  { day: 'Saturday', date: 26, spots: [{ time: '10:00 AM', image: 'day-10', alt: 'A climber gripping a hold' }, null] },
+  { day: 'Sunday', date: 27, spots: [null, { time: '5:00 PM', image: 'day-2', alt: 'A shoe on the kitchen line' }] },
 ];
 ---
 <section class="open on-paper">
   <header>
-    <h2>Pick a day.<br> It goes out.</h2>
-    <p>Upload a video once, write a caption for each channel, then post it now or schedule it.</p>
+    <h2>Plan out<br> the week</h2>
+    <div class="loose">
+      <figure class="post yours">
+        <img src="/home/day-6.avif" width="420" height="746" decoding="sync" draggable="false" alt="A climber looking up at the next hold">
+        <figcaption><span class="time"></span> <Icon name="youtube" /><Icon name="instagram" /><Icon name="facebook" /></figcaption>
+      </figure>
+      <span class="hint" role="status">Drag it to a day, or just pick one</span>
+    </div>
   </header>
-  <ul class="week" data-scene="week" tabindex="0" aria-label="A week of scheduled videos">
-    {week.map(({ day, date, look, posts }) => (
-      <li class:list={['day', look]}>
-        <h3><span>{day}</span> <b>{date}</b></h3>
-        {posts.map(({ time, image, alt, goesOut }) => (
-          <div class:list={['post', { goes: goesOut }]}>
-            <img src={`/home/${image}.avif`} width="420" height="746" loading="lazy" decoding="async" alt={alt}>
-            <span class="chip">{goesOut ? <><span>{time}</span> <span>Posted</span></> : time}</span>
-            <span class="on-all"><Icon name="youtube" /><Icon name="instagram" /><Icon name="facebook" /></span>
-          </div>
+  <ul class="week" data-scene="week" aria-label="A week of scheduled videos">
+    {week.map(({ day, date, today, spots }) => (
+      <li class:list={['day', { today }]} data-day={day}>
+        <h3><span>{today ? 'Today' : day.slice(0, 3)}</span> <b>{date}</b></h3>
+        <button class="pick" type="button" aria-label={`Schedule the loose video for ${day} ${date}`}></button>
+        {spots.map(post => (
+          <div class="spot">{post && <figure class="post"><img src={`/home/${post.image}.avif`} width="420" height="746" loading="lazy" decoding="sync" alt={post.alt}><figcaption><span class="time">{post.time}</span> <Icon name="youtube" /><Icon name="instagram" /><Icon name="facebook" /></figcaption></figure>}</div>
         ))}
       </li>
     ))}

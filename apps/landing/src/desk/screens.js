@@ -1,6 +1,6 @@
 // What each app draws over a playing video. A screen is 333 x 724, the shape of the iPhone 17 display,
 // and the video fills the top 592 of it.
-const SANS = 'Geist, system-ui, sans-serif';
+const SANS = '"Radio Canada Big", system-ui, sans-serif';
 export const SCREEN = [333, 724];
 
 // 24 x 24 line icons

@@ -1,10 +1,38 @@
+---
+const columns = {
+  Product: {
+    'Try the demo': 'https://dashboard.glaciersocials.com',
+    'Sign in': 'https://dashboard.glaciersocials.com/auth/login',
+    Docs: 'https://docs.glaciersocials.com',
+  },
+  'Open source': {
+    GitHub: 'https://github.com/Abhishek-More/glacier',
+    'Host it yourself': 'https://docs.glaciersocials.com/self-host/install',
+  },
+  Help: {
+    'Email us': 'mailto:admin@glaciersocials.com',
+    'Delete your data': '/data-deletion',
+  },
+};
+---
 <footer>
-  <span>Glacier is made by Glacier Socials LLC. Screens show sample data.</span>
-  <nav aria-label="Footer">
-    <a href="https://docs.glaciersocials.com">Docs</a>
-    <a href="https://github.com/Abhishek-More/glacier">GitHub</a>
-    <a href="/privacy">Privacy</a>
-    <a href="/terms">Terms</a>
-    <a href="mailto:admin@glaciersocials.com">admin@glaciersocials.com</a>
-  </nav>
+  <div class="top">
+    <div class="brand">
+      <a class="logo" href="/" aria-label="Glacier home">Glacier</a>
+      <p>Schedule videos, reply to comments and track your views on YouTube, Instagram and Facebook.</p>
+    </div>
+    {Object.entries(columns).map(([label, links]) => (
+      <nav aria-label={label}>
+        <b>{label}</b>
+        {Object.entries(links).map(([name, href]) => <a href={href}>{name}</a>)}
+      </nav>
+    ))}
+  </div>
+  <div class="legal">
+    <span>© {new Date().getFullYear()} Glacier Socials LLC. Screens show sample data.</span>
+    <nav aria-label="Legal">
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+    </nav>
+  </div>
 </footer>

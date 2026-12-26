@@ -5,13 +5,74 @@ const $ = (selector, from = document) => from.querySelector(selector);
 const all = (selector, from = document) => [...from.querySelectorAll(selector)];
 const number = elements => elements.forEach((e, i) => e.style.setProperty('--i', i));
 
-// --- Pick a day: the week opens on the day that's still empty
-const week = $('.week');
+// --- Plan out the week: drag the loose video to a day or click one. Left alone, it goes to Wednesday by itself.
+const week = $('.week'), yours = $('.yours'), hint = $('.hint');
 number(all('.day', week));
-const free = $('.free', week);
 const ready = () => { for (const i of all('img', week)) i.loading = 'eager'; };
 document.readyState === 'complete' ? ready() : addEventListener('load', ready); // so they're loaded before they drop in
-week.scrollLeft = week.clientWidth < 700 ? free.offsetLeft - 20 : (week.scrollWidth - week.clientWidth) / 2;
+let touched = false;
+
+// Moves the video into a spot from wherever it is on screen
+const settle = spot => {
+  const from = yours.getBoundingClientRect();
+  for (const a of yours.getAnimations()) a.cancel();
+  spot.prepend(yours);
+  yours.style.translate = '';
+  if (!moving) return;
+  const to = yours.getBoundingClientRect();
+  const x = from.left + from.width / 2 - to.left - to.width / 2, y = from.top + from.height / 2 - to.top - to.height / 2;
+  yours.animate({ translate: [`${x}px ${y}px`, '0 0'], scale: [from.width / to.width, 1] }, { duration: 550, easing: 'cubic-bezier(.3,.9,.25,1)' });
+};
+const schedule = (day, near) => {
+  const spots = all('.spot', day), free = spots.filter(s => !s.firstChild || s.contains(yours));
+  const spot = free.includes(near) ? near : free.at(-1);
+  const time = spot === spots[0] ? '9:00 AM' : '7:00 PM';
+  $('.time', yours).textContent = time;
+  hint.textContent = `Set for ${day.dataset.day}, ${time.replace(' ', '\u00a0')}. Try another day?`;
+  settle(spot);
+  if (moving) all('.icon', yours).forEach((icon, i) => icon.animate({ scale: [0, 1.4, 1] }, { duration: 400, delay: 450 + i * 130, fill: 'backwards' }));
+};
+for (const pick of all('.pick', week)) {
+  pick.addEventListener('click', () => {
+    touched = true;
+    schedule(pick.parentElement);
+  });
+}
+
+let start = null, over = null;
+const aim = day => {
+  over?.classList.remove('over');
+  over = day;
+  over?.classList.add('over');
+};
+yours.addEventListener('pointerenter', () => { touched = true; });
+yours.addEventListener('pointerdown', e => {
+  if (e.button || start) return;
+  touched = true;
+  start = { id: e.pointerId, x: e.pageX, y: e.pageY };
+  yours.setPointerCapture(e.pointerId);
+  yours.classList.add('held');
+});
+yours.addEventListener('pointermove', e => {
+  if (e.pointerId !== start?.id) return;
+  yours.style.translate = `${e.pageX - start.x}px ${e.pageY - start.y}px`;
+  aim(document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.pick'))?.parentElement);
+});
+const drop = e => {
+  if (e.pointerId !== start?.id) return;
+  const day = e.type === 'pointerup' && over;
+  start = null;
+  yours.classList.remove('held');
+  aim(null);
+  if (!day) return settle(yours.parentElement);
+  const distance = spot => {
+    const box = spot.getBoundingClientRect();
+    return Math.hypot(e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2);
+  };
+  schedule(day, all('.spot', day).sort((a, b) => distance(a) - distance(b))[0]);
+};
+yours.addEventListener('pointerup', drop);
+yours.addEventListener('pointercancel', drop);
 
 // --- Send it everywhere: click a video to pause it
 for (const button of all('.clip')) {
@@ -38,21 +99,6 @@ for (const button of all('.clip')) {
   }, { threshold: 0.25 }).observe(button);
 }
 
-// --- Every comment in one pile: the suggestion types itself, then gets approved
-const reply = $('.reply'), suggestion = $('.suggestion', reply), approve = $('.approve', reply);
-suggestion.replaceChildren(...suggestion.textContent.split(' ').flatMap((word, i) => {
-  const span = document.createElement('span');
-  span.textContent = word;
-  span.style.setProperty('--i', i);
-  return [span, ' '];
-}));
-const send = () => {
-  reply.classList.add('sent');
-  approve.textContent = 'Sent';
-  approve.disabled = true;
-};
-approve.addEventListener('click', send);
-
 // --- See what worked: thousands of views a day for each brand, [Crux Lab, Paddle IQ]
 const VIEWS = [
   [9.3, 6.3], [8.6, 6.2], [6.4, 7.3], [8.3, 6], [8.4, 5.7], [7.3, 7.3], [7.8, 7.6], [6.1, 8.4], [6.8, 7.8], [8, 5.8],
@@ -72,7 +118,7 @@ const bars = VIEWS.map(([crux, paddle], i) => {
 });
 chart.append(...bars);
 
-let over = -1;
+let hovered = -1;
 const jump = (bar, height) => bar?.animate(
   [{ translate: '0 0', easing: 'cubic-bezier(.2,.7,.4,1)' }, { translate: `0 ${-height}px`, offset: 0.35, easing: 'cubic-bezier(.5,0,.8,.6)' }, { translate: '0 0', offset: 0.75 }, { translate: `0 ${-height * 0.16}px`, offset: 0.87 }, { translate: '0 0' }],
   { duration: 520 },
@@ -81,8 +127,8 @@ chart.addEventListener('pointermove', e => {
   const box = chart.getBoundingClientRect(), shown = bars.filter(b => b.offsetWidth);
   const at = Math.min(shown.length - 1, Math.max(0, Math.floor((e.clientX - box.left) / box.width * shown.length)));
   const i = bars.indexOf(shown[at]);
-  if (i === over) return;
-  over = i;
+  if (i === hovered) return;
+  hovered = i;
   if (moving) for (const [offset, height] of [[0, 34], [-1, 16], [1, 16], [-2, 6], [2, 6]]) jump(bars[i + offset], height);
   const day = new Date(2026, 10, 26 + i).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   tip.textContent = `${day}  ·  ${(VIEWS[i][0] + VIEWS[i][1]).toFixed(1)}K views`;
@@ -90,7 +136,7 @@ chart.addEventListener('pointermove', e => {
   tip.classList.add('on');
 }, { passive: true });
 chart.addEventListener('pointerleave', () => {
-  over = -1;
+  hovered = -1;
   tip.classList.remove('on');
 });
 const count = () => {
@@ -105,7 +151,8 @@ const count = () => {
 
 // --- Start each one when it's in view
 if (moving) {
-  const extra = { thread: () => setTimeout(send, 3000), figures: count };
+  const wednesday = () => setTimeout(() => { if (!touched) schedule($('[data-day=Wednesday]')); }, 2600);
+  const extra = { week: wednesday, figures: count };
   const watch = new IntersectionObserver(entries => {
     for (const { isIntersecting, target } of entries) {
       if (!isIntersecting) continue;
