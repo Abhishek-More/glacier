@@ -345,21 +345,20 @@ function Conversation({ id: opened, sample, connect, onStart, children }: { id: 
       <form className="relative mx-auto w-full max-w-180" onSubmit={event => { event.preventDefault(); submit(); }}>
         {editing && <p className="fade flex items-center gap-2 px-4 pb-2 text-[13px] text-muted-foreground">Editing your last message
           <button type="button" className="font-medium text-primary" onClick={cancelEdit}>Cancel</button></p>}
-        <div className={cn('grid grid-cols-[auto_minmax(0,1fr)_auto] items-end rounded-[24px] border border-input bg-background shadow-[0_1px_2px_#17191d0a,0_10px_28px_#17191d12] transition-[padding] duration-300 focus-within:border-primary/50 dark:bg-card',
-          started ? 'gap-x-1.5 p-1.5' : 'p-3')}>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1.5 rounded-[27px] border bg-muted p-1.5 focus-within:border-input dark:bg-popover">
           {sample ? <p className="col-span-3 flex min-h-10 items-center px-3.5 text-base text-muted-foreground"><span><a href="/auth/login" className="font-medium text-primary">Sign in</a> to chat with Glacier.</span></p>
             : <>
               <Attachments uploads={uploads} />
               <textarea ref={box} rows={1} value={text} onChange={event => setText(event.target.value)} onKeyDown={onKeyDown} maxLength={MAX_MESSAGE}
                 aria-label="Message" placeholder={started ? 'Reply to Glacier' : 'Ask Glacier anything'}
-                className={cn('field-sizing-content max-h-[40dvh] w-full min-w-0 resize-none bg-transparent text-base leading-6.5 outline-none placeholder:text-muted-foreground', started ? 'col-start-2 row-start-2 py-[7px]' : 'col-span-3 row-start-2 mb-1 min-h-7 px-2 pt-1')} />
-              <label title="Attach videos" className={cn('col-start-1 grid size-10 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-within:ring-3 focus-within:ring-ring/50', started ? 'row-start-2' : 'row-start-3')}>
-                <Plus size={20} aria-hidden /><input type="file" multiple accept="video/mp4,.mp4" aria-label="Attach videos" className="sr-only"
+                className="col-start-2 row-start-2 field-sizing-content max-h-[40dvh] w-full min-w-0 resize-none bg-transparent py-[7px] text-base leading-6.5 outline-none placeholder:text-muted-foreground" />
+              <label title="Attach videos" className="col-start-1 row-start-2 grid size-10 cursor-pointer place-items-center rounded-full hover:bg-foreground/10 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+                <Plus size={22} aria-hidden /><input type="file" multiple accept="video/mp4,.mp4" aria-label="Attach videos" className="sr-only"
                   onChange={event => { uploads.add([...event.target.files ?? []]); event.target.value = ''; box.current?.focus(); }} /></label>
               {busy && !text.trim() && !uploads.list.length
                 ? <button type="button" onClick={stop} aria-label="Stop" className="col-start-3 row-start-2 grid size-10 shrink-0 place-items-center rounded-full bg-foreground text-background transition-transform active:scale-95"><Square size={13} fill="currentColor" /></button>
                 : <button type="submit" disabled={!sendable} aria-label={busy ? 'Send next' : 'Send'}
-                  className={cn('col-start-3 grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-[background-color,color,transform] duration-150 active:scale-95 disabled:bg-muted disabled:text-muted-foreground', started ? 'row-start-2' : 'row-start-3')}><ArrowUp size={19} strokeWidth={2.2} /></button>}
+                  className="col-start-3 row-start-2 grid size-10 shrink-0 place-items-center rounded-full bg-foreground text-background transition-[opacity,transform] duration-150 active:scale-95 disabled:opacity-30"><ArrowUp size={19} strokeWidth={2.2} /></button>}
             </>}
         </div>
       </form>
