@@ -1,9 +1,12 @@
 'use client';
 
-import { ChartLine, Heart, MessageCircle, UserPlus } from 'lucide-react';
+import { ArrowRight, ChartLine, Heart, MessageCircle, UserPlus } from 'lucide-react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { PlatformIcon } from '../../components/platform-icon';
+import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import { Label } from '../../components/ui/label';
 import { RadioGroup, RadioGroupPill } from '../../components/ui/radio-group';
@@ -11,7 +14,7 @@ import { clock, platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { ExportMenu, Filters } from './filters';
 import { filterText, kept, percentChange, type Metric, type Report, type Summary } from './model';
-import { span } from './range';
+import { address, span } from './range';
 import { RangePicker } from './range-picker';
 import { TICK, TOOLTIP } from './retention';
 
@@ -50,8 +53,44 @@ function Delta({ rate, now, prior, against }: { rate?: boolean; now: number | nu
   return <Chip value={r} text={`${r.toFixed(1)}${rate ? ' pp' : '%'}`} title={`vs ${against}`} />;
 }
 
+/** The dates, filters and chosen channel, shared with the See more page. `children` go next to the dates. */
+export function Head({ report, today, children }: { report: Report; today: string; children?: ReactNode }) {
+  const { range, gaps, accounts, filter } = report;
+  const against = range.compare ? span(range.compare) : '';
+  const channel = filter.channel ? accounts[0] : undefined;
+  const filters = filterText(report);
+  return <>
+    <div className="hidden print:block">
+      <h1 className="text-2xl font-semibold tracking-tight">Social media report</h1>
+      <p className="mt-1">{span(range)}{against && `, compared with ${against}`}</p>
+      {filters && <p className="text-muted-foreground">Only {filters}</p>}
+    </div>
+    <header className="flex flex-wrap items-center gap-2">
+      <div className="mr-auto min-w-0 @max-md:w-full print:hidden">
+        <p className="text-sm font-medium text-muted-foreground">{span(range)}{against && <span className="font-normal"> compared with {against}</span>}</p>
+      </div>
+      <div className="flex gap-2 print:hidden">
+        <RangePicker range={range} today={today} />
+        {children}
+      </div>
+      <Filters report={report} />
+      {gaps.length > 0 && <p className="w-full text-[13px] text-muted-foreground">{gaps.join(' ')}</p>}
+    </header>
+    {channel && <div className="flex min-w-0 items-center gap-3">
+      <PlatformIcon identifier={channel.identifier} size={32} />
+      <div className="min-w-0">
+        <h2 className="truncate text-lg leading-6 font-semibold tracking-tight">{channel.name}</h2>
+        <p className="truncate text-[13px] text-muted-foreground">
+          {[platform(channel.identifier).name, channel.profile && `@${channel.profile.replace(/^@/, '')}`, channel.brand].filter(Boolean).join(' · ')}
+        </p>
+      </div>
+    </div>}
+  </>;
+}
+
 export function Overview({ report, today }: { report: Report; today: string }) {
-  const { range, period, gaps, accounts, total, previous, youtube, chart, filter } = report;
+  const { range, period, accounts, total, previous, youtube, chart, filter } = report;
+  const params = useSearchParams();
   const [metric, setMetric] = useState<Metric>('views');
   const [overlay, setOverlay] = useState(false);
   const against = range.compare ? span(range.compare) : '';
@@ -68,38 +107,11 @@ export function Overview({ report, today }: { report: Report; today: string }) {
     : bars ? `${unit} ${words.chart} by ${chart.by}` : metric === 'followers' ? 'Followers over time' : `${unit} engagement`;
   const pendingViews = accounts.reduce((sum, a) => sum + (a.pendingViews ?? 0), 0);
   const drawn = data.some(row => (row.stacks ?? [row.value]).some(v => v != null && v !== 0));
-  const channel = filter.channel ? accounts[0] : undefined;
   const value = (s: Summary) => metric === 'followers' ? s.total : s[metric];
   const tag = report.options.tags.find(t => t.id === filter.tag);
-  const filters = filterText(report);
 
   return <div className="@container flex min-w-0 flex-col gap-4">
-    <div className="hidden print:block">
-      <h1 className="text-2xl font-semibold tracking-tight">Social media report</h1>
-      <p className="mt-1">{span(range)}{against && `, compared with ${against}`}</p>
-      {filters && <p className="text-muted-foreground">Only {filters}</p>}
-    </div>
-    <header className="flex flex-wrap items-center gap-2">
-      <div className="mr-auto min-w-0 @max-md:w-full print:hidden">
-        <p className="text-sm font-medium text-muted-foreground">{span(range)}{against && <span className="font-normal"> compared with {against}</span>}</p>
-      </div>
-      <div className="flex gap-2 print:hidden">
-        <RangePicker range={range} today={today} />
-        <ExportMenu disabled={!accounts.length} />
-      </div>
-      <Filters report={report} />
-      {gaps.length > 0 && <p className="w-full text-[13px] text-muted-foreground">{gaps.join(' ')}</p>}
-    </header>
-    {channel && <div className="flex min-w-0 items-center gap-3">
-      <PlatformIcon identifier={channel.identifier} size={32} />
-      <div className="min-w-0">
-        <h2 className="truncate text-lg leading-6 font-semibold tracking-tight">{channel.name}</h2>
-        <p className="truncate text-[13px] text-muted-foreground">
-          {[platform(channel.identifier).name, channel.profile && `@${channel.profile.replace(/^@/, '')}`, channel.brand].filter(Boolean).join(' · ')}
-        </p>
-      </div>
-    </div>}
-
+    <Head report={report} today={today}><ExportMenu disabled={!accounts.length} /></Head>
     <section aria-labelledby="analytics-chart" className="grid overflow-hidden rounded-2xl border bg-card @3xl:grid-cols-[minmax(288px,28%)_1fr]">
       <div className="min-w-0 border-b bg-sidebar p-5 @3xl:border-r @3xl:border-b-0 @5xl:p-6">
         <p className="text-base font-medium text-muted-foreground">{words.total}</p>
@@ -165,13 +177,25 @@ export function Overview({ report, today }: { report: Report; today: string }) {
       </div>
     </section>
 
-    <div className={cn('grid grid-cols-2 gap-y-3 pb-5 @3xl:grid-cols-4 @3xl:divide-x @3xl:pt-1', !youtube && 'border-b')}>
+    <div className="grid grid-cols-2 gap-y-3 border-b pb-5 @3xl:grid-cols-4 @3xl:divide-x @3xl:pt-1">
       {CARDS.map(({ key, label, icon: Icon, style }) => <div key={key} className="flex min-w-0 items-center gap-2 @3xl:px-3 @5xl:gap-4 @5xl:px-6">
         <span className={cn('hidden size-10 shrink-0 items-center justify-center rounded-xl @sm:flex @3xl:hidden @4xl:flex', style)}><Icon size={21} /></span>
         <Stat label={label} text={fmt(key, total[key])}><Delta rate={key === 'engagement'} now={total[key]} prior={previous[key]} against={against} /></Stat>
       </div>)}
     </div>
-    {youtube && <section aria-labelledby="youtube-only" className="break-inside-avoid border-b pb-5">
+    {accounts.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 print:hidden">
+      <p className="text-[13px] text-muted-foreground">{youtube ? 'YouTube watch time and shares, takeaways and best times to post' : 'Takeaways and best times to post'}</p>
+      <Button variant="outline" nativeButton={false} render={<Link href={address(params, {}, '/analytics/more')} />}>See more<ArrowRight /></Button>
+    </div>}
+  </div>;
+}
+
+/** Daily numbers the other platforms don't have. */
+export function YouTube({ report: { youtube, range } }: { report: Report }) {
+  if (!youtube) return null;
+  const against = range.compare ? span(range.compare) : '';
+  return <div className="@container min-w-0">
+    <section aria-labelledby="youtube-only" className="break-inside-avoid border-b pb-5">
       <h2 id="youtube-only" className="mb-2 flex items-center gap-2 text-[13px] text-muted-foreground"><PlatformIcon identifier="youtube" size={18} />Only YouTube reports these per day</h2>
       <div className="grid grid-cols-2 gap-y-3 @3xl:grid-cols-4 @3xl:divide-x">
         {[
@@ -182,7 +206,7 @@ export function Overview({ report, today }: { report: Report; today: string }) {
             delta: youtube.now.lost != null && <span className="text-xs text-muted-foreground">after {fmt('lost', youtube.now.lost)} left</span> },
         ].map(({ label, text, delta }) => <div key={label} className="min-w-0 @3xl:px-3 @3xl:first:pl-0 @5xl:px-6"><Stat label={label} text={text}>{delta}</Stat></div>)}
       </div>
-    </section>}
+    </section>
   </div>;
 }
 

@@ -6,11 +6,11 @@ import { Breakdowns } from './breakdowns';
 import { Cards } from './cards';
 import type { Audience, Insights } from './insights';
 import type { Report } from './model';
-import { Overview } from './overview';
+import { Overview, YouTube } from './overview';
 import './print.css';
 import { Printing } from './table';
 
-/** Prints in light colors with every tab open. */
+/** Prints in light colors with every tab open, and what See more leads to. */
 function usePrinting({ from, to }: Report['range']) {
   const [on, setOn] = useState(false);
   // What to put back, while printing.
@@ -55,7 +55,8 @@ export function Dashboard({ report, today, insights, audience, postCount, compos
   return <Printing value={printing}>
     <div data-report className="flex min-w-0 flex-col gap-4 md:gap-6">
       <Overview report={report} today={today} />
-      {insights && report.accounts.length > 0 && <Cards insights={insights} />}
+      {printing.on && <YouTube report={report} />}
+      {printing.on && insights && report.accounts.length > 0 && <Cards insights={insights} />}
       <Breakdowns report={report} audience={audience} postCount={postCount} compose={compose} />
     </div>
   </Printing>;

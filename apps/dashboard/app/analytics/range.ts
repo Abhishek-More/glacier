@@ -81,11 +81,11 @@ export function parseFilter(query: Query): Filter {
 }
 
 /** The page's address with these parameters changed and the rest kept. Null removes one. */
-export function address(current: string | URLSearchParams, change: Record<string, string | string[] | null>) {
+export function address(current: string | URLSearchParams, change: Record<string, string | string[] | null>, path = '/analytics') {
   const next = new URLSearchParams(current);
   for (const [key, value] of Object.entries(change)) {
     next.delete(key);
     for (const one of [value ?? []].flat()) next.append(key, one);
   }
-  return `/analytics?${next}`;
+  return `${path}?${next}`;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTransition } from 'react';
 import { address } from './range';
 
@@ -8,7 +8,8 @@ import { address } from './range';
 export function useGo() {
   const router = useRouter();
   const params = useSearchParams();
+  const path = usePathname();
   const [pending, start] = useTransition();
-  const go = (change: Parameters<typeof address>[1]) => start(() => router.push(address(params, change), { scroll: false }));
+  const go = (change: Parameters<typeof address>[1]) => start(() => router.push(address(params, change, path), { scroll: false }));
   return [go, pending] as const;
 }
