@@ -8,6 +8,7 @@ import baked from './pile.json';
 const SANS = '"Radio Canada Big", system-ui, sans-serif';
 const COLOURS = ['#ff7a59', '#3fa57a', '#6c67ff', '#e4608f'], BLUE = '#2455e6';
 const FPS = 30, COLUMNS = 8, ROOM = tall(3) + 4; // the height of one row of printed cards
+const PICTURE = [52, 389, 1832, 1004]; // the part of what's in front of the camera that pile.avif shows: [left, top, width, height]
 
 const tracks = baked.segments.map(segment => new Map(segment.map(([card, start, ...changes]) => {
   for (let i = 7; i < changes.length; i++) changes[i] += changes[i - 7];
@@ -111,12 +112,12 @@ export async function createPile(target, detail = 1) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#ffcf3f');
+  scene.background = new THREE.Color('#fff'); // the page's own white, so the heap lies on the sheet
   const room = new THREE.PMREMGenerator(renderer);
   scene.environment = room.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.35;
   room.dispose();
-  scene.add(new THREE.HemisphereLight('#ffffff', '#fff0c0', 0.95));
+  scene.add(new THREE.HemisphereLight('#ffffff', '#eef1fc', 0.95));
   const sun = new THREE.DirectionalLight('#fff6e8', 3);
   sun.position.set(-3.5, 8, 0.5);
   sun.target.position.set(1.5, 0, 2);
@@ -126,7 +127,7 @@ export async function createPile(target, detail = 1) {
   sun.shadow.normalBias = 0.012;
   Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 5, bottom: -5, near: 0.1, far: 20 });
   scene.add(sun, sun.target);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: '#7a4a00', opacity: 0.3, toneMapped: false }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: '#16225e', opacity: 0.28, toneMapped: false }));
   floor.receiveShadow = true;
   scene.add(floor);
 
@@ -230,15 +231,12 @@ export async function createPile(target, detail = 1) {
   let pointer = null, over = false;
 
   return {
-    // scale: page pixels for each of the camera's own. x, y: where the penguin's spot goes, from 0 to 1
-    resize(width, height, sharpness, scale, x, y) {
+    // picture: where the still picture of the heap is on the canvas, {x, y, width}. The live one goes exactly over it.
+    resize(width, height, sharpness, picture) {
       renderer.setPixelRatio(sharpness);
       renderer.setSize(width, height, false);
-      const [w, h] = CAMERA.size;
-      camera.clearViewOffset();
-      camera.updateMatrixWorld();
-      p.set(SPOT[0], baked.rise / baked.fine, SPOT[1]).project(camera);
-      camera.setViewOffset(w, h, (p.x + 1) / 2 * w - x * width / scale, (1 - p.y) / 2 * h - y * height / scale, width / scale, height / scale);
+      const scale = picture.width / PICTURE[2];
+      camera.setViewOffset(...CAMERA.size, PICTURE[0] - picture.x / scale, PICTURE[1] - picture.y / scale, width / scale, height / scale);
       view = [width, height];
       stale = true;
     },

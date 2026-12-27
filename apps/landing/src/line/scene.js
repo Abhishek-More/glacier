@@ -6,8 +6,8 @@ import { makePenguin } from '../desk/penguin.js';
 
 const SIZE = 0.0105, CLIP = 0.576 / 1.024; // a block of a penguin. The shape of the clip on the phone
 // The camera is set up for WIDE. The pictures show other parts of what's in front of it: [left, top, width, height]
-const WIDE = [1400, 800], TOP = -30, PICTURE = [-500, TOP, 2400, 1200], TALL = [520, 48, 760, 640];
-const WIDEST = 1600; // on pages wider than this the penguins stop growing. Also in home.css
+const WIDE = [1400, 800], TOP = -30, PICTURE = [-600, TOP, 2600, 1300], TALL = [520, 48, 760, 640];
+const WIDEST = 1440; // on pages wider than this the penguins stop growing. Also in home.css
 const YOU = [-0.035, 0.05];
 
 // x, z, which way they face and where they look, in radians from straight ahead. size: a block, so how tall they are.
@@ -140,8 +140,9 @@ export async function createLine(target) {
   }
   scene.add(you.root);
 
-  // "you" and an arrow, written on the view rather than the floor so it's always easy to read
-  const label = (words, [left, top, w, h], draw) => {
+  // An arrow from the headline to your spot, drawn on the view rather than the floor so it's always easy to read.
+  // On phones the headline is too far away, so there it starts at the word "you".
+  const label = ([left, top, w, h], draw) => {
     const depth = new THREE.Vector3(YOU[0], 0.08, YOU[1]).applyMatrix4(camera.matrixWorldInverse).z;
     const unit = -depth * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / WIDE[1];
     const map = drawing(w * 3, h * 3, x => {
@@ -159,8 +160,8 @@ export async function createLine(target) {
     scene.add(mesh);
     return mesh;
   };
-  const wideLabel = label('you', [408, 396, 166, 76], x => { x.fillText('you', 4, 46); x.stroke(new Path2D('M98 34C116 26 138 32 154 54M138 53l17 3 2-18')); });
-  const tallLabel = label('you', [590, 292, 120, 104], x => { x.fillText('you', 4, 40); x.stroke(new Path2D('M92 34C110 40 114 62 104 90M92 78l11 14 13-13')); });
+  const wideLabel = label([428, 287, 214, 146], x => { x.lineWidth = 7; x.stroke(new Path2D('M6 23C68-4 156 10 191 115M161 95l30 23 15-35')); });
+  const tallLabel = label([590, 292, 120, 104], x => { x.fillText('you', 4, 40); x.stroke(new Path2D('M92 34C110 40 114 62 104 90M92 78l11 14 13-13')); });
 
   // --- Moving
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ball = new THREE.Sphere(), spot = new THREE.Vector3(), matrix = new THREE.Matrix4();

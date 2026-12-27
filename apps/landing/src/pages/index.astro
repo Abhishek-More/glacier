@@ -3,9 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import Desk from '../components/Desk.astro';
 import Icons from '../components/Icons.astro';
 import Week from '../components/Week.astro';
-import Videos from '../components/Videos.astro';
 import Comments from '../components/Comments.astro';
-import Views from '../components/Views.astro';
 import Access from '../components/Access.astro';
 import OpenSource from '../components/OpenSource.astro';
 import Footer from '../components/Footer.astro';
@@ -21,11 +19,11 @@ import '../styles/home.css';
   <main>
     <Icons />
     <Week />
-    <Videos />
     <Comments />
-    <Views />
-    <Access />
-    <OpenSource />
+    <div class="notes">
+      <Access />
+      <OpenSource />
+    </div>
   </main>
   <Footer />
 </Layout>

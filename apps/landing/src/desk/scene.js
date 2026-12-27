@@ -8,7 +8,7 @@ import { makeIphone, W as PHONE_W, H as PHONE_H } from './iphone.js';
 import { makePenguin } from './penguin.js';
 import { drawScreen } from './screens.js';
 
-const BLUE = '#2a5cf0', YELLOW = '#ffcf3f';
+const BLUE = '#2a5cf0';
 const SANS = '"Radio Canada Big", system-ui, sans-serif';
 
 const PHONES = {
@@ -267,7 +267,7 @@ export async function createDesk(target, { detail = 1 } = {}) {
     const shape = new THREE.Shape().moveTo(0, 0).lineTo(s, 0).lineTo(0, s * 1.1);
     shape.holes.push(new THREE.Path().moveTo(s * 0.16, s * 0.16).lineTo(s * 0.16, s * 0.66).lineTo(s * 0.6, s * 0.16));
     const g = new THREE.ExtrudeGeometry(shape, { depth: 0.004, bevelSize: 0.001, bevelThickness: 0.001, bevelSegments: 2 }).rotateX(-Math.PI / 2).translate(0, 0.001, 0);
-    return new THREE.Group().add(solid(new THREE.Mesh(g, standard(YELLOW, 0.25))));
+    return new THREE.Group().add(solid(new THREE.Mesh(g, standard('#ffffff', 0.25))));
   };
 
   const penguinAt = (s, x, z, yaw) => { const p = makePenguin(s); put(p.root, x, z, yaw); return p; };

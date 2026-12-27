@@ -14,7 +14,11 @@ const bring = () => $('.next').animate(
   [{ opacity: 0, translate: '45% 30%', rotate: '9deg', scale: 0.55 }, { opacity: 1, offset: 0.3 }, { opacity: 1, translate: '0 0', rotate: '0deg', scale: 1 }],
   { duration: 650, easing: 'cubic-bezier(.2,1.15,.35,1)', fill: 'backwards' },
 );
-const fill = ([name, app, colour, words, answer]) => {
+const fill = ([name, app, colour, words, answer, [image, title, channel]]) => {
+  $('.about img').src = `/home/${image}.avif`;
+  $('.about b').textContent = title;
+  $('.channel').textContent = channel;
+  $('.when')?.remove(); // only the video from the planner has a time
   $('.face').textContent = name[0];
   $('.face').className = `face ${FACES[colour]}`;
   $('.who').textContent = name;
@@ -61,7 +65,7 @@ const send = async () => {
   const over = at === WAITING.length;
   next.replaceWith(next.cloneNode(true));
   $('.reply').style.visibility = '';
-  $('.comment').hidden = $('.reply').hidden = over;
+  $('.about').hidden = $('.comment').hidden = $('.reply').hidden = over;
   $('.done').hidden = !over;
   if (!over) fill(WAITING[at]);
   bring();
@@ -104,9 +108,8 @@ const load = async () => {
   const { createPile } = await import('./scene.js');
   const small = Math.min(innerWidth, innerHeight) < 700, heap = await createPile(canvas, small ? 0.5 : 1);
   const fit = () => {
-    const w = canvas.clientWidth, h = canvas.clientHeight, narrow = matchMedia('(max-width: 900px)').matches;
-    const [scale, x, y] = narrow ? [0.9 + Math.max(0, w - 366) / 1600, 0.5, 0.53] : [Math.max(w / 1400, 0.8), 0.72, 0.5];
-    heap.resize(w, h, Math.min(devicePixelRatio, 2), scale, x, y);
+    const outer = canvas.getBoundingClientRect(), { left, top, width } = $('picture').getBoundingClientRect();
+    heap.resize(canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 2), { x: left - outer.left, y: top - outer.top, width });
   };
   fit();
   await heap.compile();

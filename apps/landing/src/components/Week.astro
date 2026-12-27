@@ -16,6 +16,7 @@ const week = [
   <header>
     <h2>Plan out<br> the week</h2>
     <div class="loose">
+      <img class="holder" src="/home/penguin-holding.webp" width="470" height="363" decoding="sync" draggable="false" alt="">
       <figure class="post yours">
         <img src="/home/day-6.avif" width="420" height="746" decoding="sync" draggable="false" alt="A climber looking up at the next hold">
         <figcaption><span class="time"></span> <Icon name="youtube" /><Icon name="instagram" /><Icon name="facebook" /></figcaption>
@@ -23,7 +24,7 @@ const week = [
       <span class="hint" role="status">Drag it to a day, or just pick one</span>
     </div>
   </header>
-  <ul class="week" data-scene="week" aria-label="A week of scheduled videos">
+  <ul class="week" aria-label="A week of scheduled videos">
     {week.map(({ day, date, today, spots }) => (
       <li class:list={['day', { today }]} data-day={day}>
         <h3><span>{today ? 'Today' : day.slice(0, 3)}</span> <b>{date}</b></h3>
