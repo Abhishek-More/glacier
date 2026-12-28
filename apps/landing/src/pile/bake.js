@@ -100,7 +100,7 @@ const rest = cards.map(pose), segments = [];
 // Each reply starts out of sight above the section, tilted a little, and drops from there.
 WAITING.forEach((_, i) => {
   const [x, z] = [[-0.8, 1.4], [0.3, 1.25], [-0.35, 1.75], [0.35, 1.6], [-0.9, 1.15]][i]; // near the middle, so phones show it too
-  add(SENT, true, SPOT[0] + x, 7.6, SPOT[1] + z, euler(0.75, [0.25, -0.3, 0.15, -0.2, 0.3][i], [-0.35, 0.3, 0.25, -0.3, 0.35][i]), -1);
+  add(SENT, true, SPOT[0] + x, 9.6, SPOT[1] + z, euler(0.75, [0.25, -0.3, 0.15, -0.2, 0.3][i], [-0.35, 0.3, 0.25, -0.3, 0.35][i]), -4);
   segments.push(record(2.6));
 });
 

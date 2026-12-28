@@ -224,11 +224,16 @@ footer .logo { width: fit-content; }
   .spot { margin: 0; }
   .post figcaption { top: 50%; left: calc(100% + 10px); translate: 0 -50%; }
   .post + .yours:not(.held) img { translate: -11% -5%; }
+  .pile { --heap: 133vw; }
+  .answer { margin-top: calc(var(--heap) * -.115); }
   .pile header { flex-direction: column; }
   .pile header p { width: auto; margin: 0; padding: 0; }
   .notes { grid-template-columns: 1fr; }
   .top { flex-wrap: wrap; }
   .brand { flex-basis: 100%; }
+}
+@media (max-width: 350px) {
+  .answer { min-height: 24.7rem; }
 }
 @media (max-width: 700px) {
   .view header { padding: .8rem 1.25rem; }
