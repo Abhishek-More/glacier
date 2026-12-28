@@ -9,7 +9,14 @@ import { isStudio } from '../lib/data';
 import { isDemo, session } from '../lib/session';
 import './globals.css';
 
-export const metadata = { title: 'Glacier', description: 'Social media manager' };
+export const metadata = {
+  title: 'Glacier', description: 'Social media manager',
+  // Shown when someone shares a link. The same words as the homepage, in apps/landing/src/pages/index.astro.
+  openGraph: {
+    type: 'website', siteName: 'Glacier', title: 'Glacier | Publish videos to YouTube, Facebook and Instagram',
+    description: 'Glacier schedules your videos, brings your comments together and shows how your posts perform on YouTube, Facebook and Instagram.',
+  },
+};
 
 // Runs before the first paint, so a dark page never flashes white. components/theme.tsx keeps it up to date.
 const THEME = `try{var t=localStorage.getItem('theme')}catch{}
