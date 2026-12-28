@@ -140,7 +140,7 @@ async function Inbox({ query, accounts, paused, editor }: { query: Query; accoun
             DONE.includes(c.state) && 'bg-muted/50 text-muted-foreground **:font-normal [&_svg]:opacity-50 [&_svg]:grayscale')}>
           <span className="flex items-center gap-2.5 font-semibold"><PlatformIcon identifier={c.platform} size={20} /><span className="truncate">{c.brand}</span>
             <span className="ml-auto shrink-0 text-[13px] font-normal text-muted-foreground">{ago(c.occurred_at).replace(/ ago$/, '')}</span></span>
-          <span className="truncate text-[15px] font-semibold">{c.title || `Post ${c.post_id}`}</span>
+          <span className="truncate text-[15px] font-semibold">{c.title || 'Untitled post'}</span>
           <span className="line-clamp-2 leading-[19px] wrap-anywhere text-muted-foreground">
             {c.thread_id && <CornerDownRight size={14} role="img" aria-label="Reply in a thread:" className="mr-1 inline align-[-2px]" />}{c.body || 'Waiting for comment text'}</span>
           {queue !== 'review' && <span><Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status></span>}
@@ -178,7 +178,7 @@ async function Detail({ comment: c }: { comment: Comment }) {
     <span className="flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground @3xl/main:h-[59px] @3xl/main:w-[84px]">
       {c.preview_url ? <video src={`${c.preview_url}#t=0.5`} aria-hidden muted playsInline preload="metadata" className="size-full object-cover" /> : <Film size={20} />}
     </span>
-    <div className="min-w-0"><h2 className="line-clamp-2 text-[15px] leading-snug font-semibold tracking-tight @3xl/main:text-[23px]">{c.title || `Post ${c.post_id}`}</h2>
+    <div className="min-w-0"><h2 className="line-clamp-2 text-[15px] leading-snug font-semibold tracking-tight @3xl/main:text-[23px]">{c.title || 'Untitled post'}</h2>
       <p className="mt-1 text-muted-foreground">{c.brand} · {network}</p></div>
   </>;
   return <>

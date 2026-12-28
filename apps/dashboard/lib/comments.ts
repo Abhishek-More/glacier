@@ -93,6 +93,7 @@ type Filter = { states: readonly State[]; id?: string; brand?: string; channel?:
 // ponytail: each scroll reloads the rows above it too; switch to a cursor if inboxes reach thousands (rows are deleted after 30 days).
 export const inbox = (filter: Filter) => read(async tx => {
   const like = filter.q && `%${filter.q.replace(/[\\%_]/g, '\\$&')}%`;
+  const title = tx`coalesce(v.script->>'title', v.narration->>'title', c.post_title)`;
   const scope = () => tx`from comments c join channels ch on ch.id = c.channel_id
     join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
     join comment_settings s on s.channel_id = c.channel_id
@@ -100,7 +101,7 @@ export const inbox = (filter: Filter) => read(async tx => {
     ${filter.channel ? tx`and c.channel_id = ${filter.channel}` : tx``}
     ${filter.id ? tx`and c.id = ${filter.id}` : tx``}
     ${like ? tx`and (c.body ilike ${like} or c.post_id ilike ${like}
-      or coalesce(v.script->>'title', v.narration->>'title') ilike ${like})` : tx``}`;
+      or ${title} ilike ${like})` : tx``}`;
   const counts = new Map((await tx<{ state: State; count: number }[]>`
     select c.state, count(*)::int as count ${scope()} group by c.state`).map(r => [r.state, r.count]));
   const count = (states: readonly State[]) => states.reduce((sum, s) => sum + (counts.get(s) ?? 0), 0);
@@ -109,7 +110,7 @@ export const inbox = (filter: Filter) => read(async tx => {
   const rows = await tx<Comment[]>`
     select c.id, c.channel_id, ch.platform, ch.integration_id as integration, n.id as brand_id,
       coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id, c.video_id,
-      coalesce(v.script->>'title', v.narration->>'title') as title, v.preview_url, c.external_id, c.body, c.occurred_at,
+      ${title} as title, coalesce(v.preview_url, c.post_preview) as preview_url, c.external_id, c.body, c.occurred_at,
       c.state, c.response, c.manual, c.error, c.thread_id, c.reply_id, n.status = 'active' and s.mode = 'live' as eligible
     ${scope()} and c.state in ${tx([...filter.states])}
     order by c.occurred_at desc, c.id desc limit ${page * PAGE_SIZE + 1}`;

@@ -117,7 +117,7 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
       }
       if (settings.queue_low) {
         const brands = await sql`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, array_agg(c.integration_id) as channels
-          from niches n join channels c on c.niche_id = n.id where n.status = 'active' group by n.id`;
+          from niches n join channels c on c.niche_id = n.id group by n.id`;
         const low = brands.flatMap(b => {
           const own = posts.filter(p => b.channels.includes(p.account_id));
           // A brand that stopped posting two weeks ago is resting, not running out.

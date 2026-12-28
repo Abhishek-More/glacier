@@ -97,7 +97,7 @@ export async function postItems(refs: Refs, list: Post[]) {
 export const videoItem = (v: Video) => ({ id: v.id, at: v.created_at.toISOString(), title: v.title ?? v.tip, brand: v.niche, status: v.status, preview: v.preview_url, href: `/videos/${v.id}` });
 
 export const commentItem = (c: Comment) => ({
-  id: c.id, at: c.occurred_at.toISOString(), title: c.title ?? 'Post', account: c.brand, platform: c.platform, body: c.body,
+  id: c.id, at: c.occurred_at.toISOString(), title: c.title || 'Untitled post', account: c.brand, platform: c.platform, body: c.body,
   reply: c.response, status: c.state, href: `/comments?edit=${c.id}`,
 });
 

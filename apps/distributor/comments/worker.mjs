@@ -1,4 +1,5 @@
 import { accessToken, metaProof } from '@glacier/accounts';
+import { title } from '../native-posts.mjs';
 import { provider } from './providers.mjs';
 import { draftBank, suggestReply } from './ai.mjs';
 import { budget } from './budget.mjs';
@@ -24,7 +25,7 @@ function samePost(platform, post, release) {
 // Posts that went out in the last 31 days, by account id.
 async function published(sql) {
   const posts = await sql`
-    select id, account_id, publish_at, release_id as "releaseId", release_url as "releaseURL", video_id as "videoId" from posts
+    select id, account_id, publish_at, title, media_url, release_id as "releaseId", release_url as "releaseURL", video_id as "videoId" from posts
     where state = 'published' and publish_at between now() - interval '31 days' and now()
       and (release_id is not null or release_url is not null)`;
   return Map.groupBy(posts.map(p => ({ ...p, publishDate: p.publish_at.toISOString() })), p => p.account_id);
@@ -58,6 +59,11 @@ async function ingest(sql, s, api, recent, now) {
           ${comment.own ? s.account_id : null}, ${own ?? ''}, ${comment.own ? 'own' : 'pending'}) on conflict do nothing`;
     }
   }
+  // What the inbox shows for each post, also on comments loaded before.
+  const labels = [...recent.values()].map(({ id, title, preview }) => ({ id, title, preview }));
+  await sql`update comments c set post_title = p.title, post_preview = p.preview
+    from jsonb_to_recordset(${sql.json(labels)}) p(id text, title text, preview text)
+    where c.channel_id = ${s.channel_id} and c.post_id = p.id and (c.post_title, c.post_preview) is distinct from (p.title, p.preview)`;
   await sql`update comment_settings set last_poll_at = ${now}, last_full_at = ${full ? now : s.last_full_at} where channel_id = ${s.channel_id}`;
 }
 
@@ -203,7 +209,8 @@ async function run(sql, until) {
       const recent = new Map();
       for (const [index, post] of (await api.recent()).entries()) {
         const release = posts.find(p => samePost(channel.platform, post, p));
-        recent.set(post.id, { ...post, newest: index < 5, videoId: release?.videoId ?? null, released: !!release });
+        recent.set(post.id, { ...post, newest: index < 5, videoId: release?.videoId ?? null, released: !!release,
+          title: title(release?.title || post.text), preview: release?.media_url ?? null });
       }
       await ingest(sql, channel, api, recent, now);
       const jobs = await sql`select * from comments where channel_id = ${channel.channel_id}

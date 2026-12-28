@@ -96,11 +96,11 @@ async function youtube({ accountId, token }) {
   }
 
   return {
-    // Public posts from the last 30 days, newest first.
+    // Public posts from the last 30 days, newest first. `text` is the title or caption.
     async recent() {
       const posts = [];
       const cutoff = iso(Date.now() - MONTH);
-      const params = { part: 'contentDetails,status', playlistId: uploads, maxResults: '50' };
+      const params = { part: 'snippet,contentDetails,status', playlistId: uploads, maxResults: '50' };
       let done = false;
       do {
         const page = await api('YouTube recent', 'GET', 'playlistItems', params);
@@ -109,7 +109,7 @@ async function youtube({ accountId, token }) {
           const publishedAt = iso(item.contentDetails?.videoPublishedAt);
           if (item.status?.privacyStatus !== 'public' || !VIDEO_ID.test(id ?? '') || !publishedAt) continue;
           if (publishedAt < cutoff) done = true;
-          else posts.push({ id, publishedAt });
+          else posts.push({ id, publishedAt, text: item.snippet?.title });
         }
         params.pageToken = page.nextPageToken;
       } while (!done && params.pageToken);
@@ -217,11 +217,11 @@ async function meta(platform, { accountId, token, proof }) {
     if (me.id !== accountId) throw new Error('facebook token belongs to a different Page');
     return {
       recent() {
-        return posts(`${accountId}/published_posts`, 'id,created_time,permalink_url,attachments{target{id}}', (post, id) => {
-          const url = post.permalink_url || `https://www.facebook.com/${id}`;
+        return posts(`${accountId}/published_posts`, 'id,created_time,message,permalink_url,attachments{target{id}}', (post, id) => {
+          const known = { url: post.permalink_url || `https://www.facebook.com/${id}`, text: post.message };
           // A video post has its own post id plus the video id our publisher stores.
           const target = String(post.attachments?.data?.[0]?.target?.id ?? '');
-          return META_ID.test(target) ? { url, aliases: [target, `${accountId}_${target}`].filter(alias => alias !== id) } : { url };
+          return META_ID.test(target) ? { ...known, aliases: [target, `${accountId}_${target}`].filter(alias => alias !== id) } : known;
         });
       },
 
@@ -267,7 +267,7 @@ async function meta(platform, { accountId, token, proof }) {
   const ours = item => !!item.user || (!!account.username && item.from?.username === account.username);
   const fields = 'id,text,timestamp,from{id,username},user,hidden';
   return {
-    recent: () => posts(`${accountId}/media`, 'id,timestamp,permalink', post => ({ url: post.permalink || '' })),
+    recent: () => posts(`${accountId}/media`, 'id,timestamp,permalink,caption', post => ({ url: post.permalink || '', text: post.caption })),
 
     // Newest comment first, and Instagram can't filter by time. 50 in a row with nothing new ends a quick check.
     // ponytail: reads the 50 replies that come with a comment; page through /replies if threads get longer than that.
