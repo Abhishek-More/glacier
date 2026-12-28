@@ -39,11 +39,11 @@ Without `ADMIN_EMAIL`, `AUTH_SECRET` and the Google variables, the dashboard onl
 
 | Variable | What it does | Docker |
 | --- | --- | --- |
-| `DATABASE_URL` | Postgres address, signed in as the role that ran the migrations. Use the pooled address if your host has one. Without it, pages are read-only. | Fixed |
+| `DATABASE_URL` | Postgres address, signed in as the role that ran the migrations. Use the pooled address if your host has one. Without it, Glacier can't show or save anything. | Fixed |
 
 ## Video storage
 
-Use either a Cloudflare R2 bucket or a folder. If both are set, Glacier uses R2.
+Use either a Cloudflare R2 bucket or a folder. If both are set, Glacier uses R2. R2 only works when all five `CLOUDFLARE_` values below are set.
 
 | Variable | What it does | Docker |
 | --- | --- | --- |
@@ -63,29 +63,29 @@ Instagram downloads cover images from the address above. If your dashboard isn't
 
 | Variable | What it does | Docker |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | Turns on comments and the Overview chat. | Setup |
-| `CHAT_MONTHLY_USD` | Stops your own chat for the month at this amount, in US dollars. The default is 20. | You |
+| `OPENAI_API_KEY` | Turns on comments, the Overview chat and **Rewrite** in **Compose**. The key needs access to `gpt-6.1-terra` and `gpt-6-luna`. | Setup |
+| `CHAT_MONTHLY_USD` | Stops the chat and **Rewrite** for you and your team once they've used this much in a month, in US dollars. The default is 20. Replies to comments don't count. | You |
 | `RESEND_API_KEY` | Turns on email alerts. | Setup |
-| `ALERT_FROM` | Sender address on a domain you verified in Resend. Without it, Resend only delivers to your own Resend account's address. | You |
+| `ALERT_FROM` | Sender address on a domain you verified in Resend, such as `Glacier <alerts@example.com>`. Without it, Resend only delivers to your own Resend account's address. | You |
 
 ## Costs page
 
-All optional. Each provider shows up on the **Costs** page once its variables are set. R2 costs also need the `CLOUDFLARE_` values above.
+All optional. The **Costs** page always lists every provider. Ones without an amount are listed after **Not counted, no bill found**. R2 costs also need `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_BUCKETNAME`.
 
 | Variable | Provider | Docker |
 | --- | --- | --- |
 | `ELEVENLABS_API_KEY` | ElevenLabs | You |
-| `OPENAI_ADMIN_KEY` | OpenAI | You |
-| `OPENAI_PROJECT_ID` | OpenAI | You |
+| `OPENAI_ADMIN_KEY` | OpenAI. An organization admin key, not your normal API key. | You |
+| `OPENAI_PROJECT_ID` | OpenAI. Starts with `proj_`. Separate several with commas. | You |
 | `CLOUDFLARE_ANALYTICS_TOKEN` | Cloudflare R2 | You |
 | `VERCEL_API_TOKEN` | Vercel | You |
 | `VERCEL_TEAM_ID` | Vercel | You |
 | `VERCEL_PROJECT_ID` | Vercel | You |
 | `NEON_API_KEY` | Neon | You |
 | `NEON_PROJECT_ID` | Neon | You |
-| `X_BEARER_TOKEN` | X | You |
-| `COSTS_INBOX` | Receipts, from a mailbox in Resend used only for them | You |
-| `COSTS_SENDERS` | Receipts: which sender addresses to trust, and whether each one is for `domains`, `elevenlabs`, `claude` or `codex` | You |
+| `X_BEARER_TOKEN` | X. Only reads your credit balance, which you can ask the Overview chat about. | You |
+| `COSTS_INBOX` | Receipts in US dollars, from a mailbox in Resend used only for them. Needs `RESEND_API_KEY`. | You |
+| `COSTS_SENDERS` | Receipts: which sender addresses to trust, and whether each one is for `domains` or `elevenlabs`. For example `{"billing@example.com":"domains"}`. | You |
 
 ## Only in `deploy/.env`
 

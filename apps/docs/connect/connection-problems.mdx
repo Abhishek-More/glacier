@@ -6,6 +6,9 @@ description: "Find the message you see and what to do about it."
 ## Messages when you sign in to Glacier
 
 <AccordionGroup>
+  <Accordion title="I see channels I don't know, or: Changes are off in the demo.">
+    You're signed out, so Glacier shows its demo. This happens 12 hours after you sign in. Press **Sign in** at the top. Your own channels and posts are still there.
+  </Accordion>
   <Accordion title="Glacier is invite-only for now, and that Google account hasn't been invited.">
     You chose a Google account that isn't on the list. Try again and choose the account that was invited. If you're not sure which one that is, email [admin@glaciersocials.com](mailto:admin@glaciersocials.com).
   </Accordion>
@@ -38,7 +41,10 @@ description: "Find the message you see and what to do about it."
     If it keeps happening with Facebook or Instagram, copy the **App ID** and **App secret** into Glacier again.
   </Accordion>
   <Accordion title="Sign-in was cancelled.">
-    The Google or Meta page was closed or cancelled. Nothing was connected. Start again when you're ready.
+    You pressed Cancel on Google's or Meta's page, or it sent you back before you finished. Nothing was connected. Start again when you're ready.
+  </Accordion>
+  <Accordion title="Only the owner of this workspace can connect accounts.">
+    You're on someone's team. Ask the owner to connect the account.
   </Accordion>
 </AccordionGroup>
 
@@ -74,7 +80,10 @@ description: "Find the message you see and what to do about it."
     Glacier's address is missing from your app, or a little different. Go back to [Tell Meta where Glacier is](/connect/facebook#tell-meta-where-glacier-is). Copy the address again with the copy button, paste it, press Enter and save.
   </Accordion>
   <Accordion title="Invalid Scopes">
-    Meta lists one or more names after this message. Those permissions are missing from your app. Add them under **Use cases**, as in [Turn on what Glacier needs](/connect/facebook#turn-on-what-glacier-needs), then connect again.
+    Meta lists one or more names after this message. Those permissions are missing from your app. Add them under **Use cases**, then connect again.
+
+    - **Names that start with** `instagram_`: see [Turn on Instagram in your Meta app](/connect/instagram#turn-on-instagram-in-your-meta-app).
+    - **All others:** see [Turn on what Glacier needs](/connect/facebook#turn-on-what-glacier-needs).
   </Accordion>
   <Accordion title="The app isn't available, or isn't active">
     You're probably logged in to a different Facebook account. Log in with the one you used to make the app, then connect again.

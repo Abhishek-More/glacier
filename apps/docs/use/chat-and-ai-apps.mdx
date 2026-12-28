@@ -5,9 +5,11 @@ description: "Ask Glacier questions, have it make changes, or use it from your o
 
 **Overview** is a chat. You can ask about your posts, comments and numbers, or ask Glacier to change something.
 
-<Frame caption="The Overview chat, with sample answers.">
-  <img src="/images/overview.webp" alt="A chat that answers what is going out tomorrow and which accounts did best this month" />
+<Frame caption="The Overview chat, with a sample answer and a change to confirm.">
+  <img src="/images/overview.webp" alt="A chat that answers what is going out tomorrow, then shows a card that moves the post from 9:00 AM to 6:00 PM, with the buttons Move and Don't move" />
 </Frame>
+
+Below the message box, Glacier lists what needs you: failed posts, drafts to approve, comments to answer and signed-out accounts.
 
 ## What you can ask
 
@@ -17,7 +19,7 @@ description: "Ask Glacier questions, have it make changes, or use it from your o
 - "Go through the comments that need a reply with me."
 - "Add #baking to my Sunny Bakery hashtags."
 
-Times in the chat are in your [workspace's time zone](/use/team#set-the-time-zone). Your chats are private: nobody else on your team sees them.
+Times in the chat are in your [workspace's time zone](/use/team#set-the-time-zone). Your chats are private: nobody else on your team sees them. Press **Chats** at the top to open an old one, or **New chat** to start again.
 
 ## How changes work
 
@@ -35,7 +37,13 @@ Glacier can't watch your video. Say what it's about, which brand it's for and wh
 
 ## What the chat can't do
 
-It can't connect or disconnect accounts, change an account's comment settings, write your approved replies or edit a video.
+It can't:
+
+- connect or disconnect accounts
+- change the text, cover or tags of a post you already saved
+- approve a teammate's draft
+- change an account's comment settings, or write your approved replies
+- edit a video
 
 The chat uses your [monthly AI allowance](/help/limits#monthly-ai-allowance).
 
@@ -43,7 +51,15 @@ The chat uses your [monthly AI allowance](/help/limits#monthly-ai-allowance).
 
 You can ask the same things inside Claude, ChatGPT or another AI app, without opening Glacier. The app can do what your role allows, and nothing more.
 
+Each person on a team connects their own apps.
+
 On **Overview**, press the overlapping logos at the top right to start.
+
+<Frame>
+  <img width="400" className="mx-auto" src="/images/connect-ai.webp" alt="The window Use Glacier in your AI app, with the tabs Claude, ChatGPT and Other and the button Open Claude" />
+</Frame>
+
+If you use your own copy of Glacier, copy the address from this window instead of the one below.
 
 <Tabs>
   <Tab title="Claude">
@@ -98,11 +114,11 @@ On **Overview**, press the overlapping logos at the top right to start.
 You can't upload a video from these apps. Do that in Glacier.
 
 <Warning>
-  Always approve changes yourself. These apps read comments written by strangers, and a comment could try to talk the AI into a change. In Claude, don't set Glacier's changes to be allowed every time. In ChatGPT, set Glacier's permission to **Allow read-only tools**.
+  Always approve changes yourself. These apps read comments written by strangers, and a comment could try to talk the AI into a change. In Claude, don't set Glacier's changes to be allowed every time. In ChatGPT's settings, set Glacier's permission to **Allow read-only tools**. ChatGPT then asks you before each change.
 </Warning>
 
 ## Disconnect an AI app
 
-Press the overlapping logos again and choose the app's tab. Press **Disconnect**. Its access ends right away.
+Press the overlapping logos again and open the app's tab. Claude Code is at the bottom of **Claude**, and all other apps are under **Other**. Press **Disconnect**. Its access ends right away.
 
 Access also ends by itself if the app isn't used for 90 days.

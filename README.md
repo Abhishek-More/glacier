@@ -60,7 +60,7 @@ Check **Publishing** to see which posts are scheduled, which went live and which
 
 ### Reply to comments
 
-Review comments across accounts in one inbox. Reply yourself, edit a suggested response or turn on automatic replies. Glacier holds suspicious comments for review. (I use GPT-Terra for comment management but you can use a lighter/stronger model)
+Review comments across accounts in one inbox. Reply yourself, edit a suggested response or turn on automatic replies. Glacier holds suspicious comments for review.
 
 ![The comments inbox, with a viewer's question open and a reply box](docs/comments.webp)
 
@@ -77,7 +77,7 @@ Compare views, followers and engagement by brand, channel, video and tag, includ
 | A domain, with `glacier.` pointing at the machine and ports 80 and 443 open | HTTPS, which Google and Meta need for sign-in |
 | Google OAuth client | Signing in and YouTube |
 | Meta app | Facebook, and Instagram accounts linked to a Facebook Page |
-| OpenAI API key | Loading and answering comments, and the Overview chat |
+| OpenAI API key | Loading and answering comments, the Overview chat, and **Rewrite** in Compose |
 | Resend API key | Email alerts when a post fails or a channel disconnects |
 
 The setup script prints the redirect addresses to paste into Google and Meta. You can skip any key and add it to `deploy/.env` later. Then:

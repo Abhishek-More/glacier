@@ -22,7 +22,7 @@ ask() {
 secret() { openssl rand -hex "${1:-32}"; }
 
 if [ ! -f .env ]; then
-  ask ADMIN_EMAIL 'Your Google account email (the only one that can sign in)'
+  ask ADMIN_EMAIL 'Your Google account email (it owns this Glacier)'
   case "$ADMIN_EMAIL" in *?@?*.?*) ;; *) echo 'ADMIN_EMAIL must be an email address' >&2; exit 1 ;; esac
   ask DOMAIN 'Domain pointing at this machine, e.g. example.com (blank to try it on localhost)'
   echo 'Keys below are optional. Leave any blank and add it to deploy/.env later.' >&2

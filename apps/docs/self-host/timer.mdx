@@ -23,6 +23,8 @@ Comments need `OPENAI_API_KEY` and `TOKEN_KEY`. Email alerts need `RESEND_API_KE
 
 Open **Settings**, then **System health**. **Publishing** shows when the timer was last seen, and says **Stopped** after about 40 minutes without it.
 
+The other rows show whether accounts are signed out, comments and numbers are up to date, costs load and the database answers.
+
 With Docker, you can also read the timer's log. It only prints problems:
 
 ```sh
@@ -30,15 +32,20 @@ cd deploy
 docker compose logs timer
 ```
 
-To start a job by hand, send the secret from `deploy/.env`:
+To start a job by hand with Docker, load your settings first:
 
 ```sh
-curl -H "Authorization: Bearer $CRON_SECRET" https://glacier.example.com/cron/publish
+cd deploy
+. ./.env
+curl -H "Authorization: Bearer $CRON_SECRET" "$DASHBOARD_URL/cron/publish"
 ```
+
+On Vercel, put your own secret and address in their place.
 
 | Answer | What it means |
 | --- | --- |
 | `{"idle":true}` | It works, and nothing is due. |
+| `{"published":1,"waiting":0,"failed":0}` | It works, and posts were due. |
 | `Wrong secret.` | The secret doesn't match the dashboard's `CRON_SECRET`. |
 | `Set CRON_SECRET.` | The dashboard has no `CRON_SECRET`. |
 
