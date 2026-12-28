@@ -226,7 +226,7 @@ export async function createPile(target, detail = 1) {
   camera.lookAt(...CAMERA.target);
 
   // Which replies are dropping, and since when. They can overlap when someone replies quickly.
-  let playing = [], stale = true, view = [1, 1];
+  let playing = [], stale = true;
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), look = new THREE.Vector3(), ball = new THREE.Sphere();
   let pointer = null, over = false;
 
@@ -237,19 +237,9 @@ export async function createPile(target, detail = 1) {
       renderer.setSize(width, height, false);
       const scale = picture.width / PICTURE[2];
       camera.setViewOffset(...CAMERA.size, PICTURE[0] - picture.x / scale, PICTURE[1] - picture.y / scale, width / scale, height / scale);
-      view = [width, height];
       stale = true;
     },
     compile: () => renderer.compileAsync(scene, camera),
-    // Where a reply starts its drop, in page pixels: its middle and its width
-    from(i) {
-      pose(tracks[i].get(baked.looks.length + i), 0, pose1);
-      const [left, right, middle] = [-WIDTH / 400, WIDTH / 400, 0].map(x => {
-        p.set(x, THICK / 2, 0).applyMatrix4(pose1).project(camera);
-        return [(p.x + 1) / 2 * view[0], (1 - p.y) / 2 * view[1]];
-      });
-      return { x: middle[0], y: middle[1], width: right[0] - left[0], height: (right[0] - left[0]) * tall(SENT) / WIDTH };
-    },
     send(i, words, now) {
       const [sheet, x] = art(1, 1, 1.6), s = shape(tall(SENT)), root = new THREE.Group();
       x.fillStyle = BLUE;
@@ -264,7 +254,7 @@ export async function createPile(target, detail = 1) {
       back.applyMatrix4(BACK);
       scene.add(root.add(body, face, back));
       cards.push({ root });
-      playing.push({ segment: i, since: now, hop: now + 0.45 });
+      playing.push({ segment: i, since: now, hop: now + 0.73 });
     },
     // x and y run from 0 to 1 across the canvas
     point(x, y) { pointer = [x * 2 - 1, 1 - y * 2]; },

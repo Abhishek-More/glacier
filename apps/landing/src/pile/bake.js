@@ -97,12 +97,11 @@ for (let step = 0; step < 7.6 * 60; step++) {
 }
 const rest = cards.map(pose), segments = [];
 
-// Each reply starts out facing the camera, where the page's own blue card shrinks to, and drops from there.
-const facing = euler(Math.atan2(CAMERA.eye[2] - CAMERA.target[2], CAMERA.eye[1] - CAMERA.target[1]), 0, 0);
+// Each reply starts out of sight above the section, tilted a little, and drops from there.
 WAITING.forEach((_, i) => {
-  const [x, z] = [[-0.8, 0.95], [0.95, 0.75], [-0.1, 1.4], [1.15, 1.4], [-1.25, 1.35]][i];
-  add(SENT, true, SPOT[0] + x, top + 14 * SIZE + 0.55, SPOT[1] + z, facing);
-  segments.push(record(1.8));
+  const [x, z] = [[-0.8, 1.4], [0.3, 1.25], [-0.35, 1.75], [0.35, 1.6], [-0.9, 1.15]][i]; // near the middle, so phones show it too
+  add(SENT, true, SPOT[0] + x, 7.6, SPOT[1] + z, euler(0.75, [0.25, -0.3, 0.15, -0.2, 0.3][i], [-0.35, 0.3, 0.25, -0.3, 0.35][i]), -1);
+  segments.push(record(2.6));
 });
 
 // Hand out the comments so the ones in plain view are all different. face: which way round to print it, so none is

@@ -14,11 +14,7 @@ const bring = () => $('.next').animate(
   [{ opacity: 0, translate: '45% 30%', rotate: '9deg', scale: 0.55 }, { opacity: 1, offset: 0.3 }, { opacity: 1, translate: '0 0', rotate: '0deg', scale: 1 }],
   { duration: 650, easing: 'cubic-bezier(.2,1.15,.35,1)', fill: 'backwards' },
 );
-const fill = ([name, app, colour, words, answer, [image, title, channel]]) => {
-  $('.about img').src = `/home/${image}.avif`;
-  $('.about b').textContent = title;
-  $('.channel').textContent = channel;
-  $('.when')?.remove(); // only the video from the planner has a time
+const fill = ([name, app, colour, words, answer]) => {
   $('.face').textContent = name[0];
   $('.face').className = `face ${FACES[colour]}`;
   $('.who').textContent = name;
@@ -29,43 +25,24 @@ const fill = ([name, app, colour, words, answer, [image, title, channel]]) => {
   $('.suggestion').textContent = answer;
 };
 const send = async () => {
-  const next = $('.next'), reply = $('.reply'), suggestion = $('.suggestion'), words = suggestion.textContent.trim();
+  const next = $('.next'), suggestion = $('.suggestion'), words = suggestion.textContent.trim();
   if (sending) return;
   if (!words) return suggestion.focus();
   sending = true;
   suggestion.removeAttribute('contenteditable');
   const inside = section.contains(document.activeElement) || document.activeElement === document.body;
 
-  // The reply shrinks into a card above the heap, where the 3D one takes over and drops.
-  const outer = section.getBoundingClientRect(), box = reply.getBoundingClientRect();
-  const card = document.createElement('div'), to = pile?.from(at) ?? { x: outer.width * 0.7, y: outer.height * 0.35, width: 230, height: 110 };
-  card.className = 'flying';
-  card.append(document.createElement('small'), document.createElement('p'));
-  card.firstChild.textContent = 'Crux Lab';
-  card.lastChild.textContent = words;
-  section.append(card);
-  const size = (left, top, width, height, radius) => ({ left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, borderRadius: `${radius}px` });
-  const x = box.left - outer.left, y = box.top - outer.top, left = to.x - to.width / 2, top = to.y - to.height / 2;
-  const flight = card.animate([
-    { ...size(x, y, box.width, box.height, 20), rotate: '0deg' },
-    { ...size((x + left) / 2, Math.min(y, top) - 40, (box.width + to.width) / 2, (box.height + to.height) / 2, 24), rotate: '-7deg' },
-    { ...size(left, top, to.width, to.height, to.width * 0.084), rotate: '0deg' },
-  ], { duration: 520, easing: 'cubic-bezier(.45,.05,.4,1)', fill: 'forwards' });
-  reply.style.visibility = 'hidden';
-  next.animate({ opacity: [1, 0], scale: [1, 0.94] }, { duration: 260, fill: 'forwards' });
-  await flight.finished;
-  if (pile) {
-    pile.send(at, words, seconds());
-    wake();
-    requestAnimationFrame(() => requestAnimationFrame(() => card.remove()));
-  } else card.animate({ opacity: 0 }, { duration: 200 }).finished.then(() => card.remove());
+  // The panel clears, the reply drops in from above the section, and the next comment comes up as it lands.
+  pile?.send(at, words, seconds());
+  wake();
+  await next.animate({ opacity: [1, 0], scale: [1, 0.94] }, { duration: 260, fill: 'forwards' }).finished;
+  if (pile) await next.animate({}, 420).finished;
 
   // A fresh card for the next comment
   at++;
   const over = at === WAITING.length;
   next.replaceWith(next.cloneNode(true));
-  $('.reply').style.visibility = '';
-  $('.about').hidden = $('.comment').hidden = $('.reply').hidden = over;
+  $('.comment').hidden = $('.reply').hidden = over;
   $('.done').hidden = !over;
   if (!over) fill(WAITING[at]);
   bring();
@@ -129,7 +106,7 @@ const load = async () => {
   canvas.classList.add('live');
   pile = heap;
 
-  new ResizeObserver(() => { fit(); wake(); }).observe(canvas);
+  new ResizeObserver(() => { fit(); heap.draw(seconds(), 0.001); wake(); }).observe(canvas);
   new IntersectionObserver(([e]) => {
     cancelAnimationFrame(running);
     if (!e.isIntersecting) return;

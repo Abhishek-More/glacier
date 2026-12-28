@@ -27,9 +27,6 @@ const schedule = (day, spot = all('.spot', day).findLast(s => !$('.post:not(.you
   const time = spot === $('.spot', day) ? '9:00 AM' : '7:00 PM';
   $('.time', yours).textContent = time;
   hint.textContent = `Set for ${day.dataset.day}, ${time.replace(' ', '\u00a0')}. Try another day?`;
-  // The first comment in the pile is about this video. Gone once that comment is answered.
-  const when = $('.when');
-  if (when) when.textContent = ` · ${day.dataset.day}, ${time}`;
   settle(spot);
   if (moving) all('.icon', yours).forEach((icon, i) => icon.animate({ scale: [0, 1.4, 1] }, { duration: 400, delay: 450 + i * 130, fill: 'backwards' }));
 };

@@ -55,17 +55,13 @@ export const COMMENTS = [
 // Replies already on the pile. They're from the channel, so they have no name on them.
 export const REPLIES = ['Part 2 is on Friday.', 'Slow version is up\nnow.', 'Small hands work\nfine.', 'You will get there!', 'It’s legal, promise.', 'A jump where you\nlet go.'];
 
-// The videos they're about: picture, title, channel
-const DEADPOINT = ['day-6', 'How to time a deadpoint', 'Crux Lab'], JUMP = ['day-3', 'How to jump for a hold', 'Crux Lab'];
-const SWING = ['day-10', 'How to stop swinging off the wall', 'Crux Lab'], KITCHEN = ['day-2', 'Both feet out. Still a kitchen fault?', 'Paddle IQ'];
-
 // The ones to answer, in order. The first is also written in Comments.astro.
 export const WAITING = [
-  ['Maya', 'youtube', 0, 'Does this work the same on an overhang, or only on vertical?', 'Works on both. On an overhang, keep your hips closer to the wall.', DEADPOINT],
-  ['Jordan', 'instagram', 1, 'So the kitchen line counts too??', 'Yep, the line is part of the kitchen.', KITCHEN],
-  ['Rosa', 'instagram', 3, 'How long until it stops being scary?', 'A few sessions. Start low and practice letting go.', JUMP],
-  ['Marcus', 'youtube', 1, 'Is it still a fault if my hat falls in the kitchen?', 'If you were volleying, yes. Hats count. Sorry.', KITCHEN],
-  ['Sam', 'facebook', 2, 'Tried this at the gym tonight. Finally stopped barn dooring!', 'Love it! Try it on a smaller hold next.', SWING],
+  ['Maya', 'youtube', 0, 'Does this work the same on an overhang, or only on vertical?', 'Works on both. On an overhang, keep your hips closer to the wall.'],
+  ['Jordan', 'instagram', 1, 'So the kitchen line counts too??', 'Yep, the line is part of the kitchen.'],
+  ['Rosa', 'instagram', 3, 'How long until it stops being scary?', 'A few sessions. Start low and practice letting go.'],
+  ['Marcus', 'youtube', 1, 'Is it still a fault if my hat falls in the kitchen?', 'If you were volleying, yes. Hats count. Sorry.'],
+  ['Sam', 'facebook', 2, 'Tried this at the gym tonight. Finally stopped barn dooring!', 'Love it! Try it on a smaller hold next.'],
 ];
 
 // Card sizes in the 3D scene, where 200 pixels of artwork make one unit
