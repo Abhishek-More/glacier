@@ -16,7 +16,7 @@ The **Docker** column says where each value comes from:
 | Variable | What it does | Docker |
 | --- | --- | --- |
 | `ADMIN_EMAIL` | The Google account that owns this Glacier. Others can only sign in after you invite them. | Setup |
-| `AUTH_SECRET` | Signs the 12-hour sessions and the access of connected AI apps. Changing it ends both. Make one with `openssl rand -hex 32`. | Setup |
+| `AUTH_SECRET` | Signs the 30-day sessions and the access of connected AI apps. Changing it ends both. Make one with `openssl rand -hex 32`. | Setup |
 | `TOKEN_KEY` | Encrypts account sign-ins. Must be 64 hex characters: `openssl rand -hex 32`. If you lose it, you have to reconnect every account. | Setup |
 | `CRON_SECRET` | Lets the timer start the background jobs. Use the same value in the timer. | Setup |
 

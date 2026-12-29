@@ -9,7 +9,7 @@ const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = proce
 const OAUTH = 'glacier-oauth';
 // Display only (sidebar footer), readable by the browser; access is decided by SESSION alone.
 const PROFILE = 'glacier-profile';
-const MAX_AGE = 12 * 3600;
+const MAX_AGE = 30 * 24 * 3600;
 // Secure follows the origin, so Vercel (https) and local production QA on http://127.0.0.1 both work.
 export const cookie = (origin: string) => ({ httpOnly: true, secure: origin.startsWith('https:'), sameSite: 'lax', path: '/' } as const);
 
@@ -111,7 +111,7 @@ async function memberOf(email: string) {
   return row?.id;
 }
 
-/** GET /auth/callback: exchanges Google's code and starts a signed 12h session, for accounts that belong to a workspace. */
+/** GET /auth/callback: exchanges Google's code and starts a signed 30-day session, for accounts that belong to a workspace. */
 export async function googleCallback(request: NextRequest) {
   const origin = publicOrigin(request.headers);
   const { searchParams } = request.nextUrl;
