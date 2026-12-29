@@ -347,7 +347,6 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   }
   if (!published) gaps.push('Posts made with Glacier couldn’t be loaded.');
   if (!outside) gaps.push('Posts made outside Glacier couldn’t be loaded.');
-  if (compare && all.views != null && previous.views == null) gaps.push(`Some daily numbers are missing, so views have no fair comparison with ${span(compare)} yet.`);
   if (tag) gaps.push(`The tag “${tag.name}” narrows posts only. Platforms don’t split channel totals by tag.`);
   return {
     range, days, gaps, period: range.to === day && range.key !== 'custom' && range.key !== 'month' ? `in the last ${days} days` : `from ${span(range)}`,
