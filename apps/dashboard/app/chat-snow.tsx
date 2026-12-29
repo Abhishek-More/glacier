@@ -5,14 +5,15 @@ import { useEffect, useRef, type RefObject } from 'react';
 const HEAD = ['kkkkkk', 'kkkkkkkk', 'kkwwkkwwkk', 'kwwwwwwwwk', 'kwxwwwwxwk', 'kwwwwwwwwk', 'kwwwwwwwwk'];
 const BODY = ['kwwwwwwwwk', 'kwwwwwwwwk', 'kwwwwwwwwk', 'kwwwwwwwwk', 'kwwwwwwk', 'kkwwwwkk'];
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-const TALL = 14.4; // blocks, with a little air
-/** Pixels: the tallest it gets, the shortest that still looks like one, and how far its feet are from the bottom. */
-const MAX = 210, MIN = 120, GROUND = 20;
+const TALL = 14.4, WIDE = 14; // blocks, with a little air: how tall the penguin is, and how wide the igloo
+/** Pixels: the most and the least the penguin's height and the igloo's width can be, and how far both stand from the bottom. */
+const MAX = 210, MAX_WIDE = 250, MIN = 100, GROUND = 20;
+const COLUMN = 720; // the message box, and what's under it
 const CELL = 3.2; // pixels per cell of the depth grid that hides the far side
 
 type Cell = [x: number, y: number, z: number, color: string];
 type Speck = { part: number; color: string; x: number; y: number; z: number; nx: number; ny: number; nz: number; shaded: boolean; size: number; chance: number };
-enum Part { Body, Head, Left, Right, FootLeft, FootRight }
+enum Part { Body, Head, Left, Right, FootLeft, FootRight, Igloo }
 
 /** Fills each row as an oval slice. */
 function solid(rows: string[], top: number) {
@@ -34,7 +35,7 @@ function specks(cells: Cell[], part: Part): Speck[] {
     if (taken.has(`${x + nx},${y + ny},${z + nz}`)) return [];
     // The neck, between the top of the body and the underside of the head, only shows when it looks up.
     const neck = (part === Part.Body && ny === 1 && y > 5) || (part === Part.Head && ny === -1 && painted !== 'o'), color = neck ? 'k' : painted;
-    const n = color === 'k' ? 3 : 4, shaded = neck || (part === Part.Head && color === 'w' && nz === 1 && Math.abs(x) < 2 && y < 1);
+    const n = part === Part.Igloo ? 5 : color === 'k' ? 3 : 4, shaded = neck || (part === Part.Head && color === 'w' && nz === 1 && Math.abs(x) < 2 && y < 1);
     return Array.from({ length: n * n }, (_, i): Speck => {
       const u = ((i % n + 0.5) / n - 0.5) * 0.84, v = ((Math.floor(i / n) + 0.5) / n - 0.5) * 0.84;
       return {
@@ -56,6 +57,20 @@ function makePenguin() {
   ];
 }
 
+let igloo: Speck[] | undefined;
+/** A dome of snow blocks, with a doorway you can see into. */
+function makeIgloo() {
+  const steps = Array.from({ length: 14 }, (_, i) => i - 6.5), cells: Cell[] = [];
+  for (const x of steps) for (let y = 0.5; y < 7; y++) for (const z of [...steps, 7.5, 8.5]) {
+    const across = Math.abs(x), dome = x * x + y * y * 0.9 + z * z < 41;
+    const porch = z > 0 && z < 8 && across < 3 && y < (across < 2 ? 5 : 4);
+    const door = z > 3 && across < 2 && y < (across < 1 ? 4 : 3);
+    if ((dome || porch) && !door) cells.push([x, y, z, 'w']);
+  }
+  // Leaves out what faces the inside of the doorway, so it stays dark.
+  return specks(cells, Part.Igloo).filter(s => !(s.z > 2.9 && Math.abs(s.x) < 2.1 && s.y < 4.1 && s.z < 7.9));
+}
+
 // Rotations as nine numbers, row by row.
 type Turn = number[];
 const about = {
@@ -75,9 +90,33 @@ const settle = (t: number) => 1 - (1 - t) ** 3;
 /** It only falls into place once. Coming back to the page, it is already there. */
 let arrived = false;
 
+/** A speck in its place on the page. `lit` is how much light it catches. */
+type Placed = { s: Speck; x: number; y: number; lit: number };
+type Pose = { turn: Turn; at: [x: number, y: number, z: number] };
+
+/** Puts specks on the page, `unit` pixels to a block, around `middle` and standing on `ground`. Leaves out the ones something hides. */
+function project(list: Speck[], poses: Partial<Record<Part, Pose>>, camera: Turn, unit: number, middle: number, ground: number): Placed[] {
+  const parts = Object.fromEntries(Object.entries(poses).map(([part, { turn, at: [x, y, z] }]) =>
+    [part, { m: then(turn, camera), at: [0, 3, 6].map(r => camera[r] * x + camera[r + 1] * y + camera[r + 2] * z) }]));
+  // Room for a hop and raised flippers.
+  const reach = unit * 18, span = Math.ceil(reach * 2 / CELL), depth = new Float32Array(span * span).fill(-99);
+  const seen: (Placed & { z: number; cell: number })[] = [];
+  for (const s of list) {
+    const { m, at } = parts[s.part];
+    const toward = m[6] * s.nx + m[7] * s.ny + m[8] * s.nz;
+    if (toward < 0.04) continue;
+    const x = middle + (m[0] * s.x + m[1] * s.y + m[2] * s.z + at[0]) * unit, y = ground - unit * 0.75 - (m[3] * s.x + m[4] * s.y + m[5] * s.z + at[1]) * unit;
+    const z = m[6] * s.x + m[7] * s.y + m[8] * s.z + at[2], cell = Math.round((x - middle + reach) / CELL) + Math.round((y - ground + reach * 1.7) / CELL) * span;
+    for (const near of [cell, cell - 1, cell + 1, cell - span, cell + span]) if (depth[near] < z) depth[near] = z;
+    seen.push({ s, x, y, z, cell, lit: clamp(0.42 - (m[0] * s.nx + m[1] * s.ny + m[2] * s.nz) * 0.3 + (m[3] * s.nx + m[4] * s.ny + m[5] * s.nz) * 0.35 + toward * 0.35) });
+  }
+  return seen.filter(({ z, cell }) => depth[cell] <= z + 0.95);
+}
+
 /**
- * Snow behind the empty chat, and a penguin made of it at the bottom of the page. It looks at the pointer, up at the message
- * box while someone types, and hops when it's pressed. `leaving` blows it all away. It keeps clear of whatever is in `above`.
+ * Snow behind the empty chat, with an igloo and a penguin made of it in the bottom corners. The penguin looks at the pointer,
+ * up at the message box while someone types, and hops when it's pressed. `leaving` takes it all down with the message box,
+ * fading on the way. Both keep clear of whatever is in `above`.
  */
 export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement | null>; typing: boolean; leaving: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -87,14 +126,17 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
   useEffect(() => {
     // Back on a page whose chat already started.
     if (now.current.leaving) return;
-    const view = canvas.current!, page = view.parentElement!, ctx = view.getContext('2d')!;
+    const view = canvas.current!, page = view.parentElement!, ctx = view.getContext('2d')!, box = page.querySelector('form')!;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const body = penguin ??= makePenguin();
+    const body = penguin ??= makePenguin(), house = igloo ??= makeIgloo();
     const pointer = { x: 0, y: 0, moved: -1e9 };
-    let width = 0, height = 0, frame = 0, drawn = 0, started = performance.now() - (arrived || still ? 6000 : 0), left = 0, hopped = -1e9;
-    let look = 0, nod = 0, tall = 0, middle = 0;
-    let flakes: { x: number; y: number; size: number; speed: number; sway: number; alpha: number }[] = [], drift: { x: number; y: number; size: number; alpha: number }[] = [];
-    let depth = new Float32Array(0);
+    const started = performance.now() - (arrived || still ? 6000 : 0);
+    let width = 0, height = 0, frame = 0, drawn = 0, left = 0, hopped = -1e9;
+    let look = 0, nod = 0, tall = 0, wide = 0, middle = 0, boxAt = 0;
+    let flakes: { x: number; y: number; size: number; speed: number; sway: number; alpha: number }[] = [];
+    let drift: { x: number; y: number; size: number; alpha: number; phase: number; glint: boolean }[] = [];
+    /** The igloo never moves, so it's only worked out again when its size changes. */
+    let built: { wide: number; specks: Placed[] } = { wide: 0, specks: [] };
 
     function resize() {
       const ratio = Math.min(2, devicePixelRatio);
@@ -104,107 +146,113 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
       flakes = Array.from({ length: Math.round(width * height / 7500) }, () => ({
         x: Math.random() * width, y: Math.random() * height, size: 1.2 + Math.random() * 2, speed: 12 + Math.random() * 22, sway: Math.random() * 7, alpha: 0.15 + Math.random() * 0.35,
       }));
-      drift = Array.from({ length: Math.round(width * 1.6) }, () => {
+      drift = Array.from({ length: Math.round(width * 1.6) }, (_, i) => {
         const x = Math.random() * width, top = height - 15 - 7 * Math.sin(x * 0.006 + 1) - 4 * Math.sin(x * 0.017), down = Math.random() ** 1.5;
-        return { x, y: top + down * (height - top), size: 1.2 + Math.random() * 1.2, alpha: (0.3 + Math.random() * 0.5) * (1 - down * 0.5) };
+        return { x, y: top + down * (height - top), size: 1.2 + Math.random() * 1.2, alpha: (0.3 + Math.random() * 0.5) * (1 - down * 0.5), phase: Math.random() * 7, glint: i % 14 === 0 };
       });
-      tall = 0;
+      tall = wide = built.wide = 0;
       if (still) draw(performance.now());
     }
 
     function draw(time: number) {
-      const t = (time - started) / 1000, dt = Math.min(0.05, (time - drawn) / 1000), gone = left ? (time - left) / 1000 : 0;
+      const t = (time - started) / 1000, dt = Math.min(0.05, (time - drawn) / 1000);
       drawn = time;
       if (t > 3 && !left) arrived = true;
       const light = !document.documentElement.classList.contains('dark'), snow = light ? '#1f3a9e' : '#ffffff', faint = light ? 0.45 : 1;
       let color = '';
-      const dot = (x: number, y: number, size: number, alpha: number, fill = snow) => {
+      const bar = (x: number, y: number, w: number, h: number, alpha: number, fill = snow) => {
         if (alpha < 0.01) return;
         if (fill !== color) ctx.fillStyle = color = fill;
         ctx.globalAlpha = Math.min(1, alpha);
-        ctx.fillRect(x - size / 2, y - size / 2, size, size);
+        ctx.fillRect(x - w / 2, y - h / 2, w, h);
       };
-      ctx.clearRect(0, 0, width, height);
-      const calm = 1 - clamp(gone / 0.6);
-      for (const f of flakes) dot((f.x + Math.sin(t * 0.6 + f.sway) * 14 + gone * gone * 700) % width, (f.y + t * f.speed) % height, f.size, f.alpha * clamp(t) * calm * faint);
-
-      // Under what's above it when that fits, else beside it, else not at all.
-      const top = page.getBoundingClientRect().top, room = height - GROUND - ((above.current?.getBoundingClientRect().bottom ?? top) - top) - 16;
-      const beside = room < MIN, size = beside ? 150 : Math.min(MAX, room), place = beside ? width - 108 : width / 2;
-      const fits = !beside || width > 1000;
-      const ease = tall ? Math.min(1, dt * 6) : 1;
-      if (!left) { tall += (size - tall) * ease; middle += (place - middle) * ease; }
-      if (fits) stand(t, dt, gone, dot, light, snow);
-      for (const d of drift) dot(d.x, d.y, d.size, d.alpha * clamp(t * 1.2 - d.x / width * 0.4) * calm * faint);
-    }
-
-    function stand(t: number, dt: number, gone: number, dot: (x: number, y: number, size: number, alpha: number, fill?: string) => void, light: boolean, snow: string) {
-      const u = tall / TALL, ground = height - GROUND, watching = drawn - pointer.moved < 4000;
-      const facing = -0.42 + Math.sin(t * 0.35) * 0.16, dx = pointer.x - middle, dy = pointer.y - (ground - tall * 0.7);
-      const wantLook = now.current.typing ? -facing : watching ? clamp(dx / 420, -1, 1) * 0.85 - facing : Math.sin(t * 0.5) * 0.3;
-      const wantNod = now.current.typing ? -0.24 : watching ? clamp(dy / 500, -0.8, 0.5) * 0.45 : 0;
-      look += (wantLook - look) * Math.min(1, dt * 5);
-      nod += (wantNod - nod) * Math.min(1, dt * 5);
-      const hop = (drawn - hopped) / 1000 * 1.7, air = hop < 1 ? Math.sin(Math.max(0, hop) * Math.PI) : 0;
-      const breath = Math.sin(t * 2.2), flap = 0.12 + breath * 0.04 + air * 1.4;
-      const hello = t > 2.4 && t < 4.6 ? Math.sin((t - 2.4) / 2.2 * Math.PI) * (2.1 + Math.sin(t * 13) * 0.28) : 0;
-      const shut = t % 4.3 < 0.13;
-
-      // Where each part is, seen from slightly above.
-      const camera = then(about.y(facing), about.x(0.17)), tilt = about.z(Math.sin(t * 0.7) * 0.05), rest = about.x(0);
-      const poses: [Turn, number, number, number][] = [
-        [rest, 0, 1, 0], [then(then(about.x(nod), about.y(look)), tilt), 0, 7, 0],
-        [about.z(-flap), -5, 6.5, 0], [about.z(flap + hello), 5, 6.5, 0], [rest, -2.5, 0, 1], [rest, 2.5, 0, 1],
-      ];
-      const parts = poses.map(([turn, x, y, z]) => {
-        const up = y ? y * (1 + breath * 0.008) + air * 5 : air * 5;
-        return { m: then(turn, camera), at: [0, 3, 6].map(r => camera[r] * x + camera[r + 1] * up + camera[r + 2] * z) };
-      });
-
-      const span = Math.ceil(tall * 2 / CELL), corner = middle - tall, roof = ground - tall * 1.6;
-      if (depth.length !== span * span) depth = new Float32Array(span * span);
-      depth.fill(-99);
-      const seen: { s: Speck; x: number; y: number; z: number; cell: number; lit: number }[] = [];
-      for (const s of body) {
-        const { m, at } = parts[s.part];
-        const toward = m[6] * s.nx + m[7] * s.ny + m[8] * s.nz;
-        if (toward < 0.04 || (s.color === 'x' && s.nz === 1 && !shut && !light)) continue;
-        const x = middle + (m[0] * s.x + m[1] * s.y + m[2] * s.z + at[0]) * u, y = ground - u * 0.75 - (m[3] * s.x + m[4] * s.y + m[5] * s.z + at[1]) * u;
-        const z = m[6] * s.x + m[7] * s.y + m[8] * s.z + at[2], cell = Math.round((x - corner) / CELL) + Math.round((y - roof) / CELL) * span;
-        for (const near of [cell, cell - 1, cell + 1, cell - span, cell + span]) if (depth[near] < z) depth[near] = z;
-        seen.push({ s, x, y, z, cell, lit: clamp(0.42 - (m[0] * s.nx + m[1] * s.ny + m[2] * s.nz) * 0.3 + (m[3] * s.nx + m[4] * s.ny + m[5] * s.nz) * 0.35 + toward * 0.35) });
-      }
-
-      const reach = drawn - pointer.moved < 1500 ? 46 : 0;
-      for (const { s, x: homeX, y: homeY, z, cell, lit } of seen) {
-        if (depth[cell] > z + 0.95) continue;
-        const { color, chance } = s, eye = color === 'x' && s.nz === 1 && !shut, white = color === 'w' || (color === 'x' && !eye);
-        const base = eye ? 1.6 : s.shaded ? 0.24 : light ? white ? 0.26 : color === 'k' ? 0.95 : 0.7 : white ? 0.88 : color === 'o' ? s.part === Part.Head ? 1.5 : 0.9 : 0.5;
-        const size = (white ? 1.84 : color === 'o' ? 2.04 : 1.6) * u / 17.4 * s.size;
-        let x = homeX, y = homeY, alpha = base * mix(0.42, 1.05, lit);
-        const p = settle(clamp((t - 0.15 - (ground - homeY) / tall * 0.9 - chance * 0.5) / 1.1));
+      const ground = height - GROUND, near = time - pointer.moved < 1500 ? 46 : 0;
+      /** One speck of something standing on the ground, on its way down at first and pushed aside by the pointer. */
+      const speck = ({ s: { chance }, x: homeX, y: homeY }: Placed, size: number, alpha: number, fill?: string) => {
+        let x = homeX, y = homeY;
+        const p = settle(clamp((t - 0.15 - (ground - homeY) / MAX * 0.9 - chance * 0.5) / 1.1));
         if (p < 1) {
-          x = mix(homeX + Math.sin(chance * 7 + t * 2) * 120 * (1 - p) + (chance - 0.5) * width * 0.5, homeX, p);
+          x = mix(homeX + Math.sin(chance * 7 + t * 2) * 120 * (1 - p) + (chance - 0.5) * width * 0.4, homeX, p);
           y = mix(homeY - 260 - chance * 260, homeY, p);
-          alpha *= p;
         }
         const away = Math.hypot(x - pointer.x, y - pointer.y);
-        if (away < reach) {
-          const push = (1 - away / reach) ** 2 * 15 / (away || 1);
+        if (away < near) {
+          const push = (1 - away / near) ** 2 * 15 / (away || 1);
           x += (x - pointer.x) * push;
           y += (y - pointer.y) * push;
         }
-        // A gust from the left.
-        const blown = clamp((gone - (homeX - middle + tall / 2) / tall * 0.2 - chance * 0.2) / 0.65) ** 2;
-        x += blown * (300 + chance * 420);
-        y -= blown * (40 + chance * 180) + Math.sin(blown * 6 + chance * 7) * 16 * blown;
-        dot(x, y, size, alpha * (1 - blown), eye ? '#0b0f1e' : light && color === 'o' ? '#ff8a2b' : snow);
+        bar(x, y, size, size, alpha * p, fill);
+      };
+
+      ctx.clearRect(0, 0, width, height);
+      for (const f of flakes) bar((f.x + Math.sin(t * 0.6 + f.sway) * 14 + width) % width, (f.y + t * f.speed) % height, f.size, f.size, f.alpha * clamp(t) * faint);
+
+      // Each has its corner: as big as fits beside the middle column, or under what's in it when that leaves more.
+      if (!left) {
+        const top = page.getBoundingClientRect().top, room = ground - ((above.current?.getBoundingClientRect().bottom ?? top) - top) - 16;
+        const margin = width < 640 ? 8 : 24, beside = (width - COLUMN) / 2 - margin - 12, ease = tall ? Math.min(1, dt * 6) : 1;
+        tall += (Math.min(MAX, Math.max(beside, room), width * 0.38) - tall) * ease;
+        wide += (Math.min(MAX_WIDE, Math.max(beside, room * 1.6), width * 0.48) - wide) * ease;
+        middle = width - margin - tall * 0.52;
+        if (Math.abs(wide - built.wide) > 0.5) {
+          built = { wide, specks: project(house, { [Part.Igloo]: { turn: about.x(0), at: [0, 0, 0] } }, then(about.y(0.55), about.x(0.17)), wide / WIDE, margin + wide / 2, ground + 4) };
+        }
+      }
+      if (wide > MIN) for (const at of built.specks) speck(at, wide / WIDE * 0.105 * at.s.size, (light ? 0.5 : 0.72) * mix(0.3, 1.05, at.lit));
+      if (tall > MIN) stand(t, dt, light, speck);
+
+      for (const d of drift) {
+        const alpha = d.alpha * clamp(t * 1.2 - d.x / width * 0.4) * faint * (0.8 + 0.2 * Math.sin(t * 1.4 + d.phase * 3));
+        bar(d.x, d.y, d.size, d.size, alpha);
+        // A few catch the light now and then, more often around the pointer.
+        if (!d.glint || t < 1.5) continue;
+        const flash = Math.sin(t * (Math.abs(d.x - pointer.x) < 90 && near ? 2.4 : 0.9) + d.phase * 9) ** 24, arm = 4 + d.size * 4;
+        bar(d.x, d.y, arm * flash, 0.9, flash);
+        bar(d.x, d.y, 0.9, arm * flash, flash);
+        bar(d.x, d.y, 2.4, 2.4, flash);
+      }
+    }
+
+    function stand(t: number, dt: number, light: boolean, speck: (at: Placed, size: number, alpha: number, fill?: string) => void) {
+      const ground = height - GROUND, watching = drawn - pointer.moved < 4000;
+      // Turned towards the rest of the page.
+      const facing = -0.5 + Math.sin(t * 0.35) * 0.14, dx = pointer.x - middle, dy = pointer.y - (ground - tall * 0.7);
+      const wantLook = now.current.typing ? -0.7 - facing : watching ? clamp(dx / 420, -1, 1) * 0.85 - facing : Math.sin(t * 0.5) * 0.3;
+      const wantNod = now.current.typing ? -0.2 : watching ? clamp(dy / 500, -0.8, 0.5) * 0.45 : 0;
+      look += (wantLook - look) * Math.min(1, dt * 5);
+      nod += (wantNod - nod) * Math.min(1, dt * 5);
+      const hop = (drawn - hopped) / 1000 * 1.7, air = hop < 1 ? Math.sin(Math.max(0, hop) * Math.PI) * 5 : 0;
+      const breath = Math.sin(t * 2.2), lift = 1 + breath * 0.008, flap = 0.12 + breath * 0.04 + air * 0.28;
+      const hello = t > 2.4 && t < 4.6 ? Math.sin((t - 2.4) / 2.2 * Math.PI) * (2.1 + Math.sin(t * 13) * 0.28) : 0;
+      const shut = t % 4.3 < 0.13, rest = about.x(0), unit = tall / TALL;
+
+      const placed = project(body, {
+        [Part.Body]: { turn: rest, at: [0, lift + air, 0] },
+        [Part.Head]: { turn: then(then(about.x(nod), about.y(look)), about.z(Math.sin(t * 0.7) * 0.05)), at: [0, 7 * lift + air, 0] },
+        [Part.Left]: { turn: about.z(-flap), at: [-5, 6.5 * lift + air, 0] },
+        [Part.Right]: { turn: about.z(flap + hello), at: [5, 6.5 * lift + air, 0] },
+        [Part.FootLeft]: { turn: rest, at: [-2.5, air, 1] },
+        [Part.FootRight]: { turn: rest, at: [2.5, air, 1] },
+      }, then(about.y(facing), about.x(0.17)), unit, middle, ground);
+      for (const at of placed) {
+        const { color, nz, shaded, part, size } = at.s, eye = color === 'x' && nz === 1 && !shut, white = color === 'w' || (color === 'x' && !eye);
+        // On black, an eye is a gap in the snow.
+        if (eye && !light) continue;
+        const base = eye ? 1.6 : shaded ? 0.24 : light ? white ? 0.26 : color === 'k' ? 0.95 : 0.7 : white ? 0.88 : color === 'o' ? part === Part.Head ? 1.5 : 0.9 : 0.5;
+        speck(at, (white ? 0.106 : color === 'o' ? 0.117 : 0.092) * unit * size, base * mix(0.42, 1.05, at.lit), eye ? '#0b0f1e' : light && color === 'o' ? '#ff8a2b' : undefined);
       }
     }
 
     function tick(time: number) {
       if (now.current.leaving && !left) { left = time; arrived = false; }
-      if (left && time - left > 1300) return ctx.clearRect(0, 0, width, height);
+      const at = box.getBoundingClientRect().bottom;
+      if (left) {
+        // As far down as the message box has come. It has a bit less than half the page to go.
+        const gone = clamp((at - boxAt) / (height * 0.43));
+        if (gone === 1 || time - left > 500) return ctx.clearRect(0, 0, width, height);
+        view.style.translate = `0 ${at - boxAt}px`;
+        view.style.opacity = String(1 - gone);
+      } else boxAt = at;
       frame = requestAnimationFrame(tick);
       // Half the frames are enough while nothing much happens.
       const lively = left || time - started < 5000 || time - pointer.moved < 1500 || time - hopped < 800;
