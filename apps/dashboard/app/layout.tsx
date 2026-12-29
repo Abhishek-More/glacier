@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { AppSidebar, DemoBanner, SidebarNav } from '../components/app-sidebar';
 import { ThemeSync } from '../components/theme';
 import { SidebarInset, SidebarProvider } from '../components/ui/sidebar';
+import { WebAnalytics } from '../components/web-analytics';
 import { isStudio } from '../lib/data';
 import { isDemo, session } from '../lib/session';
 import './globals.css';
@@ -31,6 +32,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <Suspense fallback={<SidebarNav />}><Navigation /></Suspense>
       <SidebarInset><Suspense><Demo /></Suspense>{children}</SidebarInset>
     </SidebarProvider>
+    {/* Vercel serves the script, so self-hosted copies skip it. */}
+    {process.env.VERCEL && <WebAnalytics />}
   </body></html>;
 }
 
