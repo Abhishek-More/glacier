@@ -165,6 +165,8 @@ async function postUrl(c: Comment) {
   return url && /^https:\/\/(www\.)?instagram\.com\//i.test(url) ? url : null;
 }
 
+const ours = 'text-[#224078] dark:text-primary';
+
 async function Detail({ comment: c, account }: { comment: Comment; account: string }) {
   const [url, messages] = await Promise.all([postUrl(c), conversation(c)]);
   const network = platform(c.platform).name;
@@ -182,14 +184,16 @@ async function Detail({ comment: c, account }: { comment: Comment; account: stri
       {url && <a href={url} target="_blank" rel="noreferrer noopener" aria-label="View post"
         className="ml-auto inline-flex shrink-0 items-center justify-center gap-1 font-medium text-primary hover:underline @max-3xl/main:size-10"><span className="hidden @4xl/main:inline">View post</span><ArrowUpRight size={16} /></a>}
     </div>
-    <ol className="divide-y">
-      {messages.map(m => <li key={m.id} aria-current={several && m.id === c.id ? 'true' : undefined} className="space-y-1 px-4 py-5 @3xl/main:px-6">
-        <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground"><span className="font-medium text-foreground">{m.ours ? account : 'Viewer'}</span>
-          {m.ours && <span>{m.state === 'shadow' ? 'Preview only · never sent' : 'You'}</span>}
+    <ol className="space-y-5 px-4 py-6 @3xl/main:px-6">
+      {messages.map(m => <li key={m.id} aria-current={several && m.id === c.id ? 'true' : undefined} className={cn('flex flex-col gap-2', m.ours ? 'items-end' : 'items-start')}>
+        <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground"><span className={cn('font-medium', m.ours ? ours : 'text-foreground')}>{m.ours ? account : 'Viewer'}</span>
+          {m.ours && m.state === 'shadow' && <span>Preview only · never sent</span>}
           {m.ours && m.state && m.state !== 'replied' && m.state !== 'shadow' ? <Status tone={STATUS[m.state][1]}>{STATUS[m.state][0]}</Status> : <span>{ago(m.at)}</span>}
           {m.id === c.id && c.state !== 'review' && c.state !== 'unknown' && <Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status>}
-          {several && m.id === c.id && c.state === 'review' && <span className="font-medium text-foreground">Replying to this</span>}</p>
-        <p className={cn('max-w-prose text-base whitespace-pre-wrap', several && !m.ours && m.id !== c.id && 'text-muted-foreground')}>{m.body || 'Waiting for comment text'}</p>
+          {several && m.id === c.id && c.state === 'review' && <span className="font-medium text-primary">Replying to this</span>}</p>
+        <p className={cn('max-w-[min(88%,28rem)] rounded-[18px] px-4 py-3 text-base wrap-break-word whitespace-pre-wrap',
+          m.ours ? cn('rounded-br-[4px] bg-(--primary)/10 dark:bg-(--primary)/15', ours) : 'rounded-tl-[4px] bg-muted',
+          several && !m.ours && (m.id === c.id ? 'ring-2 ring-primary/50' : 'text-muted-foreground'))}>{m.body || 'Waiting for comment text'}</p>
       </li>)}
     </ol>
     {c.error && c.state !== 'unknown' && <p className="px-4 pb-5 text-destructive @3xl/main:px-6">{c.error}</p>}
