@@ -2,10 +2,9 @@ import 'server-only';
 import { within } from '@glacier/accounts';
 import { notFound } from 'next/navigation';
 import type postgres from 'postgres';
-import { cache } from 'react';
 import type { AlertSettings } from './alerts';
 import { demoDb, systemDb } from './db';
-import { ADMIN, isDemo, session } from './session';
+import { ADMIN, session } from './session';
 
 export type Video = {
   id: string;
@@ -55,7 +54,7 @@ export async function writer() {
 export const write = async <T>(fn: (tx: Tx) => Promise<T>) => (await writer())(fn);
 
 /** Whether to show the video library and costs: the operator's own workspace, and the demo of it. Customers only publish. */
-export const isStudio = cache(async () => await isDemo() || await read(async tx => !!(await tx<{ studio: boolean }[]>`select studio from workspaces`)[0]?.studio));
+export const isStudio = async () => (await session())?.studio ?? true;
 
 /** Call first on a page customers don't have. */
 export async function studioPage() {

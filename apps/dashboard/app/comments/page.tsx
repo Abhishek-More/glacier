@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { Access } from '../../components/access';
 import { Empty, Status, type Tone } from '../../components/bits';
 import { Jump, Refresh } from '../../components/client';
+import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
@@ -23,8 +24,20 @@ import { zone } from '../../lib/zone';
 import { CommentActions, LoadMore, PauseComments } from './controls';
 
 export default function Page({ searchParams }: PageProps<'/comments'>) {
-  return <Suspense fallback={<Empty>Loading…</Empty>}><Comments searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<Frame><Loading /></Frame>}><Comments searchParams={searchParams} /></Suspense>;
 }
+
+/** The page's own header and full-height body. */
+const Frame = ({ tools, children }: { tools?: React.ReactNode; children: React.ReactNode }) =>
+  <div className="@container/main flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl">
+    <header className="flex h-16 shrink-0 items-center gap-2 border-b px-3 @max-3xl/main:[&:has(~_div_[data-detail-open])]:hidden @3xl/main:gap-4 @3xl/main:px-5">
+      <SidebarTrigger className="-ml-1" />
+      <span aria-hidden className="hidden h-5 border-l @3xl/main:block" />
+      <h1 className="text-base font-medium">Comments</h1>
+      {tools}
+    </header>
+    {children}
+  </div>;
 
 const LABELS = { review: 'Review', issues: 'Issues', queued: 'Queued', all: 'All' };
 const STATUS: Record<State, [string, Tone]> = {
@@ -57,11 +70,7 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
   const names = new Map(live?.map(c => [c.id, c.name]));
   const scoped = list.filter(a => !query.brand || a.brand_id === query.brand).map(a => ({ ...a, name: names.get(a.integration) || a.brand }));
   const { paused } = control;
-  return <ZoneProvider value={local}><div className="@container/main flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl">
-    <header className="flex h-16 shrink-0 items-center gap-2 border-b px-3 @max-3xl/main:[&:has(~_div_[data-detail-open])]:hidden @3xl/main:gap-4 @3xl/main:px-5">
-      <SidebarTrigger className="-ml-1" />
-      <span aria-hidden className="hidden h-5 border-l @3xl/main:block" />
-      <h1 className="text-base font-medium">Comments</h1>
+  return <ZoneProvider value={local}><Frame tools={<>
       <div className="relative ml-auto min-w-0 max-w-44 [&_select]:h-9 [&_select]:truncate [&_select]:pl-8 [&>div]:max-w-full">
         <Layers size={16} className="pointer-events-none absolute top-2.5 left-2.5" />
         <Jump label="Filter by brand" value={query.brand ?? ''} options={[
@@ -71,12 +80,12 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
       </div>
       <Button variant="outline" size="icon-lg" aria-label="Comment settings" title="Comment settings" nativeButton={false} render={<Link href="/settings?view=comments" />}><Settings /></Button>
       {editor && <div className="hidden @3xl/main:block"><PauseComments paused={paused} /></div>}
-    </header>
+    </>}>
     {paused && <p className="bg-warning/10 px-5 py-3 text-warning">Comments are paused for every account. New ones aren’t loaded and nothing is sent until you resume.</p>}
     <div className="relative grid min-h-0 flex-1 grid-rows-1 @3xl/main:grid-cols-[clamp(330px,36%,480px)_minmax(0,1fr)]">
       <Inbox query={query} accounts={scoped} paused={paused} editor={editor} />
     </div>
-  </div></ZoneProvider>;
+  </Frame></ZoneProvider>;
 }
 
 function Pager({ previous, next, children }: { previous?: string; next?: string; children: React.ReactNode }) {

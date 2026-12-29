@@ -1,10 +1,10 @@
 import { ArrowLeft, Clock3, ExternalLink, FileText, Film, Images, LayoutGrid, MessageSquareText, Send, Video, X } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Fragment } from 'react';
+import { Fragment, Suspense } from 'react';
 import { ChannelCell, Empty, Status, VideoStatus } from '../../../components/bits';
 import { LocalTime, Refresh } from '../../../components/client';
-import { Shell } from '../../../components/shell';
+import { Shell, ShellLoading } from '../../../components/shell';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -16,7 +16,8 @@ import { POST_STATE, postsById, released, settle } from '../../../lib/posts';
 import { videoCounters } from '../../../lib/native-analytics';
 
 export default function Page({ params }: PageProps<'/videos/[id]'>) {
-  return <Shell title="Video library" section="/videos"><Detail params={params} /></Shell>;
+  const frame = { section: '/videos', title: 'Video library' } as const;
+  return <Suspense fallback={<ShellLoading {...frame} />}><Shell {...frame}><Detail params={params} /></Shell></Suspense>;
 }
 
 const words = (s: string) => s.replaceAll('_', ' ');

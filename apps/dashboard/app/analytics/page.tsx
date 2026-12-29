@@ -2,7 +2,7 @@ import { io } from 'next/cache';
 import { cache, Suspense } from 'react';
 import { Unavailable } from '../../components/bits';
 import { Refresh } from '../../components/client';
-import { Shell } from '../../components/shell';
+import { Shell, ShellLoading } from '../../components/shell';
 import { today } from '../../lib/format';
 import { can } from '../../lib/studio';
 import { Dashboard } from './dashboard';
@@ -24,7 +24,9 @@ const load = cache(async (searchParams: Search['searchParams']) => {
 });
 
 export default function Page({ searchParams }: PageProps<'/analytics'>) {
-  return <Shell section="/analytics" header={<Suspense><Actions searchParams={searchParams} /></Suspense>}><Analytics searchParams={searchParams} /></Shell>;
+  return <Suspense fallback={<ShellLoading section="/analytics" />}>
+    <Shell section="/analytics" header={<Actions searchParams={searchParams} />}><Analytics searchParams={searchParams} /></Shell>
+  </Suspense>;
 }
 
 async function Actions({ searchParams }: Search) {

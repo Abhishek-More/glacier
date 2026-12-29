@@ -1,6 +1,9 @@
 import { io } from 'next/cache';
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
+import { Loading } from '../components/loading';
+import { Separator } from '../components/ui/separator';
+import { SidebarTrigger } from '../components/ui/sidebar';
 import { ZoneProvider } from '../components/zone';
 import { postItems, Refs } from '../lib/assistant-tools';
 import type { Message } from '../lib/chat';
@@ -20,8 +23,18 @@ import { ConnectApps } from './connect';
 export const maxDuration = 300;
 
 export default function Page() {
-  return <Suspense><Overview /></Suspense>;
+  return <Suspense fallback={<Opening />}><Overview /></Suspense>;
 }
+
+/** The chat's header, in place before anything is read. */
+const Opening = () => <>
+  <header className="flex h-(--header-height) shrink-0 items-center gap-1 px-4 lg:gap-2 lg:px-6">
+    <SidebarTrigger className="-ml-1" />
+    <Separator orientation="vertical" className="mx-2 h-4 data-vertical:self-auto" />
+    <h1 className="text-base font-medium">Overview</h1>
+  </header>
+  <Loading />
+</>;
 
 async function Overview() {
   await io();

@@ -19,4 +19,4 @@ export const systemDb = () => system ??= connect({ max: 5 });
  * For the demo schema. The same query has other column types there, and Postgres refuses to run a statement prepared for one
  * against the other, so nothing here is prepared.
  */
-export const demoDb = () => demo ??= connect({ max: 2, prepare: false });
+export const demoDb = () => demo ??= connect({ max: 5, prepare: false });

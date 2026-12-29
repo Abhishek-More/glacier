@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useContext, useEffect, useState } from 'react';
 import { Empty } from '../../components/bits';
+import { Loading } from '../../components/loading';
 import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
@@ -195,7 +196,8 @@ function Details({ video, report, compose }: { video: VideoRow; report: PageRepo
         <span className="truncate">{platforms.filter(name => name === platforms[i]).length > 1 ? accountOf(p.channelId)?.name : platforms[i]}</span>
       </RadioGroupPill>)}
     </RadioGroup>}
-    {!post ? <p role="status" className="grid min-h-40 place-items-center border-t text-muted-foreground">{posts ? 'These numbers couldn’t be loaded.' : 'Loading…'}</p> : <>
+    {!posts ? <Loading className="min-h-40 border-t" />
+      : !post ? <p role="status" className="grid min-h-40 place-items-center border-t text-muted-foreground">These numbers couldn’t be loaded.</p> : <>
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-4 tabular-nums sm:grid-cols-4">
       {/* The first four are on every platform, so a gap there is worth showing. */}
       {NUMBERS.filter((n, i) => i < 4 || post[n.key] != null).map(n => <div key={n.key}>

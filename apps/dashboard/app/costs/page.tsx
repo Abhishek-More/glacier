@@ -5,7 +5,7 @@ import { Suspense } from 'react';
 import { Access } from '../../components/access';
 import { Empty } from '../../components/bits';
 import { Jump } from '../../components/client';
-import { Shell } from '../../components/shell';
+import { Shell, ShellLoading } from '../../components/shell';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { costs, services, type Month, type Row } from '../../lib/costs';
 import { studioPage } from '../../lib/data';
@@ -34,7 +34,7 @@ const monthName = (key: string, month: 'short' | 'long' = 'short', year?: 'numer
 const find = (month: Month | undefined, provider: string) => month?.rows.find(r => r.provider === provider);
 
 export default function Page({ searchParams }: { searchParams: Search }) {
-  return <Suspense fallback={<Shell section="/costs">Loading…</Shell>}>
+  return <Suspense fallback={<ShellLoading section="/costs" />}>
     <Costs searchParams={searchParams} />
   </Suspense>;
 }

@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { z } from 'zod';
 import { Access } from '../../../components/access';
 import { Empty, Panel, Unavailable } from '../../../components/bits';
+import { Loading } from '../../../components/loading';
 import { Shell } from '../../../components/shell';
 import { Logo } from '../../../components/nav';
 import { brandBestTimes } from '../../../lib/best-times';
@@ -23,7 +24,7 @@ import { copyOf, postToCopy } from './copy';
 import { publishableRenders, type Brand, type Destination, type Product, type Render } from './types';
 
 export default function Page({ searchParams }: PageProps<'/publishing/new'>) {
-  return <Suspense fallback={<p className="p-12 text-center text-muted-foreground">Loading composer…</p>}>
+  return <Suspense fallback={<Loading />}>
     <New searchParams={searchParams} />
   </Suspense>;
 }

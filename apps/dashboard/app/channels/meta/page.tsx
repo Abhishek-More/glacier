@@ -1,9 +1,9 @@
 import { ArrowUpRight, Check } from 'lucide-react';
 import { headers } from 'next/headers';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { CopyButton } from '../../../components/client';
 import { PlatformIcon } from '../../../components/platform-icon';
-import { Shell } from '../../../components/shell';
+import { Shell, ShellLoading } from '../../../components/shell';
 import { buttonVariants } from '../../../components/ui/button';
 import { isStudio, read } from '../../../lib/data';
 import { can, publicOrigin } from '../../../lib/studio';
@@ -15,7 +15,8 @@ const PAGE_PERMISSIONS = ['pages_manage_posts', 'pages_manage_engagement', 'page
 const INSTAGRAM_PERMISSIONS = ['instagram_basic', 'instagram_content_publish', 'instagram_manage_comments', 'instagram_manage_insights'];
 
 export default function Page() {
-  return <Shell section="/channels" title="Set up Facebook and Instagram"><Guide /></Shell>;
+  const frame = { section: '/channels', title: 'Set up Facebook and Instagram' } as const;
+  return <Suspense fallback={<ShellLoading {...frame} />}><Shell {...frame}><Guide /></Shell></Suspense>;
 }
 
 /** These describe the service Glacier Socials LLC runs, so nobody else's Glacier may hand them out. */

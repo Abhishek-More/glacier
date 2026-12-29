@@ -2,17 +2,24 @@
 
 import { Check, Copy } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useOptimistic, useState, useTransition } from 'react';
+import { cn } from '../lib/utils';
 import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Button } from './ui/button';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { useWorkspaceZone } from './zone';
 
-/** A select whose options are links: picking one navigates to its href. */
+/** A select whose options are links: picking one navigates to its href. Shows the choice at once, dimmed until the page catches up. */
 export function Jump({ label, value, options }: { label: string; value: string; options: { value: string; label: string; href: string }[] }) {
   const router = useRouter();
-  return <NativeSelect aria-label={label} className="min-w-0" value={value}
-    onChange={e => router.push(options.find(o => o.value === e.target.value)!.href)}>
+  const [pending, start] = useTransition();
+  const [shown, show] = useOptimistic(value);
+  const go = (next: string) => start(() => {
+    show(next);
+    router.push(options.find(o => o.value === next)!.href);
+  });
+  return <NativeSelect aria-label={label} aria-busy={pending} className={cn('min-w-0 transition-opacity', pending && 'opacity-60')} value={shown}
+    onChange={e => go(e.target.value)}>
     {options.map(o => <NativeSelectOption key={o.value} value={o.value}>{o.label}</NativeSelectOption>)}
   </NativeSelect>;
 }

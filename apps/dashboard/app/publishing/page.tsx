@@ -7,7 +7,7 @@ import { Access } from '../../components/access';
 import { Empty, Panel, TimerStopped, Unavailable } from '../../components/bits';
 import { Jump, Refresh } from '../../components/client';
 import { PostRow, type Item } from '../../components/posts';
-import { Shell } from '../../components/shell';
+import { Shell, ShellLoading } from '../../components/shell';
 import { Button } from '@/components/ui/button';
 import { channelLinks, savedChannels, type Brand } from '../../lib/channel-mapping';
 import { read } from '../../lib/data';
@@ -23,7 +23,7 @@ import { ManageTags } from './tags/manage';
 type Search = PageProps<'/publishing'>['searchParams'];
 
 export default function Page({ searchParams }: { searchParams: Search }) {
-  return <Suspense fallback={<Shell section="/publishing">Loading…</Shell>}>
+  return <Suspense fallback={<ShellLoading section="/publishing" />}>
     <Publishing searchParams={searchParams} />
   </Suspense>;
 }

@@ -140,6 +140,11 @@
   button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
 }
 
+/* components/loading.tsx */
+@keyframes loading-bob { to { transform: translateY(-2px); } }
+.loading { animation: chat-fade 200ms ease-out 150ms backwards; }
+.loading .mark-tip { animation: loading-bob 900ms ease-in-out infinite alternate; }
+
 /* Chat. The message box sits mid-page, then glides down as the row below it closes. */
 .chat-rows {
   grid-template: minmax(0, 1fr) auto minmax(0, 1fr) / minmax(0, 1fr);
@@ -167,4 +172,5 @@
   .chat-rows { transition: none; }
   .rise { animation-name: chat-fade; }
   .shimmer { animation: none; color: var(--muted-foreground); background: none; }
+  .loading .mark-tip { animation-name: chat-fade; }
 }

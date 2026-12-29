@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
-import { Shell } from '../../components/shell';
+import { Shell, ShellLoading } from '../../components/shell';
 import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
 import { accounts, commentControl } from '../../lib/comments';
@@ -44,7 +44,7 @@ const latest = (dates: (Date | null | undefined)[]) => Math.max(0, ...dates.map(
 const NO_DATABASE = "Unknown while the database can't be reached";
 
 export default function Page({ searchParams }: PageProps<'/settings'>) {
-  return <Suspense fallback={<Shell section="/settings">Loading…</Shell>}><Settings searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<ShellLoading section="/settings" />}><Settings searchParams={searchParams} /></Suspense>;
 }
 
 async function Views({ view }: { view: 'general' | 'team' | 'comments' | 'health' | 'people' }) {

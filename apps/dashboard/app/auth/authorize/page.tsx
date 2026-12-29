@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { ChatGPTMark, ClaudeMark } from '../../../components/app-marks';
+import { Loading } from '../../../components/loading';
 import { Logo } from '../../../components/nav';
 import { Button, buttonVariants } from '../../../components/ui/button';
 import { backToApp, findClient, readSignIn } from '../../../lib/mcp-access';
@@ -25,7 +26,7 @@ const ACCESS: Record<Role, (typeof LOOK)[]> = {
 export default function Page({ searchParams }: PageProps<'/auth/authorize'>) {
   return <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-4 md:p-10 dark:bg-background">
     <Logo />
-    <Suspense><Allow searchParams={searchParams} /></Suspense>
+    <Suspense fallback={<Loading className="flex-none" />}><Allow searchParams={searchParams} /></Suspense>
   </div>;
 }
 

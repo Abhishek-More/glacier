@@ -15,11 +15,11 @@ export const SESSION = 'glacier-session';
 /** What a member may do, least first. Each one also may do everything before it; see 046_teams.sql. */
 export const ROLES = ['viewer', 'contributor', 'editor', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
-/** `member` is null only in local development without sign-in. */
-export type Session = { workspace: string; member: string | null; role: Role };
+/** `member` is null only in local development without sign-in. `studio` and `zone` are the workspace's; see isStudio() and zone(). */
+export type Session = { workspace: string; member: string | null; role: Role; studio: boolean; zone: string };
 
 /** Set only while /mcp runs a request whose token it checked: the member who allowed the app, and the dashboard's public origin. */
-export const viaMcp = new AsyncLocalStorage<Session & { studio: boolean; origin: string }>();
+export const viaMcp = new AsyncLocalStorage<Session & { origin: string }>();
 
 export function studioNeedsLogin() { return !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && secret && ADMIN); }
 
@@ -34,7 +34,8 @@ async function sessionMember(token = ''): Promise<Session | null> {
   const [, member, expires, given] = /^([0-9a-f-]{36})\.(\d+)\.([a-f0-9]{64})$/.exec(token) ?? [];
   if (!given || Number(expires) <= Date.now()) return null;
   if (!timingSafeEqual(Buffer.from(given), Buffer.from(signature(`${member}.${expires}`)))) return null;
-  const [row] = await systemDb()<{ workspace: string; role: Role }[]>`select workspace_id as workspace, role from members where id = ${member}`;
+  const [row] = await systemDb()<Omit<Session, 'member'>[]>`select w.id as workspace, m.role, w.studio, w.time_zone as zone
+    from members m join workspaces w on w.id = m.workspace_id where m.id = ${member}`;
   return row ? { ...row, member } : null;
 }
 
@@ -49,7 +50,9 @@ export const session = cache(async (): Promise<Session | null> => {
   // Only the loopback-bound `pnpm dev` command opts in. Never trust Host alone on a deployment.
   if (process.env.NODE_ENV !== 'development' || process.env.GLACIER_LOCAL_STUDIO !== '1') return null;
   if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test((await headers()).get('host') ?? '')) return null;
-  return { workspace: await workspaceId(systemDb()), member: null, role: 'owner' };
+  const workspace = await workspaceId(systemDb());
+  const [{ zone }] = await systemDb()<{ zone: string }[]>`select time_zone as zone from workspaces where id = ${workspace}`;
+  return { workspace, member: null, role: 'owner', studio: true, zone };
 });
 
 export const isDemo = async () => !await session();

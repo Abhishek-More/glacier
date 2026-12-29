@@ -1,8 +1,9 @@
 import { Eye, Heart, MessageCircle, Search } from 'lucide-react';
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { Empty, VideoStatus } from '../../components/bits';
 import { Jump, Refresh } from '../../components/client';
-import { Shell } from '../../components/shell';
+import { Shell, ShellLoading } from '../../components/shell';
 import { Input } from '../../components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { library, studioPage, UUID, type Video } from '../../lib/data';
@@ -12,7 +13,8 @@ import { recentReleases } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
 
 export default function Page({ searchParams }: PageProps<'/videos'>) {
-  return <Shell title="Video library" section="/videos"><Library searchParams={searchParams} /></Shell>;
+  const frame = { section: '/videos', title: 'Video library' } as const;
+  return <Suspense fallback={<ShellLoading {...frame} />}><Shell {...frame}><Library searchParams={searchParams} /></Shell></Suspense>;
 }
 
 const LIMIT = 120;
@@ -45,11 +47,10 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
     days: days && Object.hasOwn(DAYS, days) ? days : undefined,
     sort: sort === 'oldest' ? sort : metric,
   };
-  const [published, demo] = await Promise.all([recentReleases(), isDemo()]);
   const rank = metric && (!query.status || query.status === 'published');
-  const { list, counts, brands } = await library({
+  const [published, demo, { list, counts, brands }] = await Promise.all([recentReleases(), isDemo(), library({
     q: query.q, status: query.status as Video['status'] | undefined, brand: query.brand, days: Number(query.days) || undefined, oldest: sort === 'oldest',
-  }, rank ? null : LIMIT);
+  }, rank ? null : LIMIT)]);
   const count = [...counts.values()].reduce((a, b) => a + b, 0);
   const shown = query.status ? counts.get(query.status as Video['status']) ?? 0 : count;
   const filtered = !!(query.q || query.status || query.brand || query.days);

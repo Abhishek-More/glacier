@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { createContext, memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CopyButton } from '../components/client';
+import { Loading } from '../components/loading';
 import { Markdown } from '../components/markdown';
 import { Button } from '../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
@@ -446,7 +447,8 @@ function Chats({ current }: { current: string | null }) {
           <ul>{chats.map(c => <li key={c.id}><Link href={`/?chat=${c.id}`} onClick={() => setOpen(false)} aria-current={c.id === current ? 'page' : undefined}
             className="block truncate rounded-lg px-3 py-2 hover:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-primary">{c.title}</Link></li>)}</ul>
         </section>)}
-        {!found?.length && <p className="px-3 py-6 text-center text-muted-foreground">{failed ? "Chats couldn't be loaded." : !list ? 'Loading…' : query ? 'No chats match.' : 'Your chats will show up here.'}</p>}
+        {!list && !failed ? <Loading className="min-h-32" />
+          : !found?.length && <p className="px-3 py-6 text-center text-muted-foreground">{failed ? "Chats couldn't be loaded." : query ? 'No chats match.' : 'Your chats will show up here.'}</p>}
       </div>
     </PopoverContent>
   </Popover>;

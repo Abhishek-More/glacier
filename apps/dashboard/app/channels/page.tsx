@@ -1,8 +1,9 @@
+import { Suspense } from 'react';
 import { Access } from '../../components/access';
 import { Empty, Status, Unavailable, type Tone } from '../../components/bits';
 import { Avatar, Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
-import { Shell } from '../../components/shell';
+import { Shell, ShellLoading } from '../../components/shell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { brandSettings } from '../../lib/brands';
 import { isStudio, read } from '../../lib/data';
@@ -27,7 +28,7 @@ const CONNECTION = new Map<unknown, string>([
 ]);
 
 export default function Page({ searchParams }: PageProps<'/channels'>) {
-  return <Shell section="/channels"><Channels searchParams={searchParams} /></Shell>;
+  return <Suspense fallback={<ShellLoading section="/channels" />}><Shell section="/channels"><Channels searchParams={searchParams} /></Shell></Suspense>;
 }
 
 function health(channel: Channel): [string, Tone] {

@@ -6,7 +6,7 @@ import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { z } from 'zod';
 import { read, write } from './data';
 import { systemDb } from './db';
-import { signature, studioNeedsLogin, type Role } from './session';
+import { signature, studioNeedsLogin, type Session } from './session';
 
 // OAuth 2.1 for /mcp: someone signed in allows an app once to act as them, then it renews its own access.
 /** The apps Glacier knows, by the client metadata address each one publishes. Any other app can ask too, and is shown as unknown. */
@@ -208,10 +208,10 @@ export async function exchange(form: URLSearchParams) {
 export async function accessWorkspace(token: string) {
   const access = verify('access', token);
   if (!access) return null;
-  const [row] = await systemDb()<{ workspace: string; member: string; role: Role; studio: boolean }[]>`
+  const [row] = await systemDb()<Session[]>`
     update mcp_connections c set last_used_at = now() from members m join workspaces w on w.id = m.workspace_id
     where c.id = ${access.id} and c.connected_at is not null and m.id = c.member_id and m.workspace_id = c.workspace_id
-    returning w.id as workspace, m.id as member, m.role, w.studio`;
+    returning w.id as workspace, m.id as member, m.role, w.studio, w.time_zone as zone`;
   return row ?? null;
 }
 
