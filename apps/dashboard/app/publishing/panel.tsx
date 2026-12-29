@@ -19,6 +19,7 @@ import { InputGroup, InputGroupAddon, InputGroupText, InputGroupTextarea } from 
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { platform, zoneLabel } from '../../lib/format';
 import { splitTags, tagList } from '../../lib/hashtags';
 import { editProblem, mayChange, textLimit, textProblem, type Operation } from '../../lib/post-rules';
@@ -32,14 +33,15 @@ import { RewriteMenu } from './new/rewrite';
 import { uploadVideo } from './new/upload';
 
 type Props = BoardProps & {
-  opened: Opened; phone: boolean; /** Set to open from the left, this far in. */ left?: number;
+  opened: Opened; /** False while it slides away. */ open: boolean; onClosed: () => void;
   onOpen: (next: Opened | null) => void; dirty: RefObject<boolean>;
 };
 type Ask = { title: string; body: string; button: string; destructive?: boolean; operation: Operation; posts: PostBrief[]; then?: () => void };
 
-/** One brand's day, and any of its videos, beside the calendar. */
-export function Panel({ opened, phone, left, onOpen, dirty, view, brands, videos, tags, editor, writer, canRewrite }: Props) {
+/** One brand's day, and any of its videos, in a sheet over the calendar. */
+export function Panel({ opened, open, onClosed, onOpen, dirty, view, brands, videos, tags, editor, writer, canRewrite }: Props) {
   const router = useRouter();
+  const phone = useIsMobile();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [notice, setNotice] = useState('');
   // The page refreshes by itself. Someone typing keeps the video as they found it, and saving is compared with that.
@@ -61,10 +63,9 @@ export function Panel({ opened, phone, left, onOpen, dirty, view, brands, videos
   const arrow = (label: string, to: Opened | undefined) => <Button variant="ghost" size="icon-lg" aria-label={label} disabled={!to} onClick={() => go(to!)}>{label.startsWith('Prev') ? <ChevronLeft /> : <ChevronRight />}</Button>;
   const postOf = (v?: VideoItem) => v && { brandId: v.brandId, day: v.day, post: v.posts[0].id };
 
-  return <Sheet open modal={phone} disablePointerDismissal={!phone} onOpenChange={open => { if (!open) go(null); }}>
-    <SheetContent side={phone ? 'bottom' : left === undefined ? 'right' : 'left'} showCloseButton={false} overlayClassName={phone ? undefined : 'hidden'} style={left === undefined ? undefined : { left }}
-      className={cn('gap-0 overflow-hidden data-[side=bottom]:h-[92dvh] data-[side=bottom]:rounded-t-2xl md:inset-y-2! md:h-auto! md:rounded-xl md:border data-[side=right]:right-2 data-[side=left]:w-full data-[side=right]:w-full',
-        video ? 'data-[side=left]:sm:max-w-[520px] data-[side=right]:sm:max-w-[520px]' : 'data-[side=left]:sm:max-w-[400px] data-[side=right]:sm:max-w-[400px]')}>
+  return <Sheet open={open} onOpenChange={next => { if (!next) go(null); }} onOpenChangeComplete={next => { if (!next) onClosed(); }}>
+    <SheetContent side={phone ? 'bottom' : 'right'} showCloseButton={false}
+      className={cn('gap-0 overflow-hidden data-[side=bottom]:h-[92dvh] data-[side=bottom]:rounded-t-2xl data-[side=right]:w-full', video ? 'data-[side=right]:sm:max-w-[520px]' : 'data-[side=right]:sm:max-w-[400px]')}>
       <header className="flex min-h-16 shrink-0 items-center gap-2.5 px-4 py-2">
         {video && back && <Button variant="ghost" size="icon-lg" className="-ml-2" aria-label="Back to the day" onClick={() => go(back)}><ChevronLeft /></Button>}
         <BrandMark brand={brand} className={cn('rounded-lg text-base', video ? 'size-7 text-sm' : 'size-8')} />

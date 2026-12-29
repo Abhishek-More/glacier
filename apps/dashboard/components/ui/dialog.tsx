@@ -51,7 +51,8 @@ function DialogContent({
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay className={overlayClassName} />
+      {/* Also over a sheet or dialog this one was opened from, where pressing outside then closes only this one. */}
+      <DialogOverlay forceRender className={overlayClassName} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(

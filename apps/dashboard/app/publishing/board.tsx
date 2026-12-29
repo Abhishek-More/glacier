@@ -9,7 +9,6 @@ import { PlatformIcon } from '../../components/platform-icon';
 import { Thumbnail } from '../../components/thumbnail';
 import { useWorkspaceZone } from '../../components/zone';
 import { Button } from '@/components/ui/button';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { compact, zoneLabel } from '../../lib/format';
 import type { Tag } from '../../lib/tags';
 import { cn } from '../../lib/utils';
@@ -46,8 +45,6 @@ export function Platforms({ keys, size = 14 }: { keys: string[]; size?: number }
 export function Board(props: BoardProps) {
   const { view, day, first, today, brands, videos, counts, tags, tag, openPost } = props;
   const zone = useWorkspaceZone();
-  const phone = useIsMobile();
-  const box = useRef<HTMLDivElement>(null);
   const days = Array.from({ length: view === 'day' ? 1 : 7 }, (_, i) => shift(first, i));
   // Phones show one day of the week at a time.
   const [chosen, setChosen] = useState(days.includes(day) ? day : days[0]);
@@ -56,12 +53,15 @@ export function Board(props: BoardProps) {
     return video ? { brandId: video.brandId, day: video.day, post: openPost } : null;
   });
 
+  const [closing, setClosing] = useState(false);
   // Set by the panel while a video has unsaved changes.
   const dirty = useRef(false);
   function show(next: Opened | null) {
     if (dirty.current && !window.confirm('Discard your changes to this video?')) return;
     dirty.current = false;
-    setOpened(next);
+    // The panel stays until it has slid away.
+    setClosing(!next);
+    if (next) setOpened(next);
   }
 
   const href = (change: Partial<Record<'view' | 'day' | 'tag', string>>) => {
@@ -139,13 +139,11 @@ export function Board(props: BoardProps) {
   else body = <div>{dayHeads}{videos.length ? <div className="grid grid-cols-1 gap-2 md:grid-cols-7 md:gap-1.5">{rows.map(b => days.map(d => card(b, d)))}</div> : <Empty>{none ?? 'No videos this week.'}</Empty>}
     {videos.length > 0 && !perDay.has(chosen) && <div className="md:hidden"><Empty>{none ?? 'No videos this day.'}</Empty></div>}</div>;
 
-  return <div ref={box} className="flex min-w-0 flex-col gap-4">
+  return <div className="flex min-w-0 flex-col gap-4">
     {toolbar}
     {body}
     <p className="text-xs text-muted-foreground">Times are in {zoneLabel(zone)}.</p>
-    {opened && brands.some(b => b.id === opened.brandId) && <Panel {...props} opened={opened} phone={phone}
-      // Over the weekend's columns unless one of those was pressed; then over the first days.
-      left={!phone && view === 'week' && days.indexOf(opened.day) > 4 ? box.current?.getBoundingClientRect().left : undefined}
+    {opened && brands.some(b => b.id === opened.brandId) && <Panel {...props} opened={opened} open={!closing} onClosed={() => setOpened(null)}
       onOpen={show} dirty={dirty} />}
   </div>;
 }
