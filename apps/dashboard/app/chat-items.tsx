@@ -1,6 +1,7 @@
 import { Film } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { Still } from '../components/bits';
 import { PlatformIcon } from '../components/platform-icon';
 import { useWorkspaceZone } from '../components/zone';
 import type { Block } from '../lib/chat';
@@ -20,7 +21,7 @@ function Row({ href, lead, preview, title, detail, children }: {
   return <li><Link href={href} className="group flex min-h-17.5 items-center gap-3 py-2.5 @xl/main:gap-4">
     {lead && <span className="hidden w-19 shrink-0 text-sm font-medium text-muted-foreground tabular-nums @xl/main:block">{lead}</span>}
     <span className="grid h-11 w-15.5 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
-      {preview ? <video src={`${preview}#t=0.5`} aria-hidden muted playsInline preload="metadata" className="size-full object-cover" /> : <Film size={18} aria-hidden />}
+      {preview ? <Still src={preview} /> : <Film size={18} aria-hidden />}
     </span>
     <span className="min-w-0 flex-1">
       <span className="line-clamp-2 text-[15px] leading-5 font-[570] group-hover:text-primary">{title}</span>

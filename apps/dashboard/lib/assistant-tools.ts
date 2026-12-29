@@ -87,14 +87,14 @@ export async function postItems(refs: Refs, list: Post[]) {
     const open = group.find(p => state(p) === 'Failed') ?? first;
     return refs.add('posts', {
       id: first.id, at: first.publishDate, title: found?.title || excerpt(first.content).slice(0, 120) || 'Untitled post',
-      account: [...new Set(group.map(p => p.integration.name))].join(', '), preview: found?.preview_url ?? null,
+      account: [...new Set(group.map(p => p.integration.name))].join(', '), preview: found?.preview_url ?? found?.thumbnail_url ?? null,
       href: `/publishing?post=${encodeURIComponent(open.id)}`,
       channels: group.map(p => ({ id: p.id, platform: p.integration.providerIdentifier, state: state(p), error: state(p) === 'Failed' ? p.error?.slice(0, 200) ?? null : null })),
     });
   });
 }
 
-export const videoItem = (v: Video) => ({ id: v.id, at: v.created_at.toISOString(), title: v.title ?? v.tip, brand: v.niche, status: v.status, preview: v.preview_url, href: `/videos/${v.id}` });
+export const videoItem = (v: Video) => ({ id: v.id, at: v.created_at.toISOString(), title: v.title ?? v.tip, brand: v.niche, status: v.status, preview: v.preview_url ?? v.thumbnail_url, href: `/videos/${v.id}` });
 
 export const commentItem = (c: Comment) => ({
   id: c.id, at: c.occurred_at.toISOString(), title: c.title || 'Untitled post', account: c.brand, platform: c.platform, body: c.body,

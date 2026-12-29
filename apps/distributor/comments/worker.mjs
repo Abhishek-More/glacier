@@ -28,7 +28,10 @@ async function published(sql) {
     select id, account_id, publish_at, title, media_url, release_id as "releaseId", release_url as "releaseURL", video_id as "videoId" from posts
     where state = 'published' and publish_at between now() - interval '31 days' and now()
       and (release_id is not null or release_url is not null)`;
-  return Map.groupBy(posts.map(p => ({ ...p, publishDate: p.publish_at.toISOString() })), p => p.account_id);
+  // A library video's file is deleted soon after it was posted. Its thumbnail stays.
+  const stills = new Map((await sql`select unnest(post_ids) as id, thumbnail_url from videos
+    where preview_url is null and thumbnail_url is not null`).map(v => [v.id, v.thumbnail_url]));
+  return Map.groupBy(posts.map(p => ({ ...p, media_url: stills.get(p.id) ?? p.media_url, publishDate: p.publish_at.toISOString() })), p => p.account_id);
 }
 
 // Facebook and Instagram take one request per post, so their older posts wait for a full pass over the last 30 days.

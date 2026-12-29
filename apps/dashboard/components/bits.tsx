@@ -24,6 +24,10 @@ export function Status({ tone, children }: { tone: Tone; children: React.ReactNo
   );
 }
 
+/** A small picture of a video: the thumbnail of one whose file was deleted, or a frame of the file. */
+export const Still = ({ src }: { src: string }) => src.endsWith('.jpg') ? <img src={src} alt="" className="size-full object-cover" />
+  : <video src={`${src}#t=0.5`} aria-hidden muted playsInline preload="metadata" className="size-full object-cover" />;
+
 export function Panel({ title, action, children, className }: {
   title: string;
   action?: React.ReactNode;

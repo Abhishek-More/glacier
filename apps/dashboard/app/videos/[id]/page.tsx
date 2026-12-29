@@ -93,9 +93,9 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         <div className="min-w-0 space-y-4 @3xl/main:space-y-5">
         {v.thumbnail_url && !v.kept && <p role="note" className="rounded-xl border px-3.5 py-3 text-[13px] leading-relaxed text-muted-foreground @3xl/main:px-5">
           {v.preview_url
-            ? 'Glacier deletes this video 30 days after it’s posted, to save storage. The thumbnail, script and details stay, but you won’t be able to play it here.'
+            ? 'Glacier deletes this video 2 days after it’s posted, to save storage. The thumbnail, script and details stay, but you won’t be able to play it here.'
             : <>
-              <strong className="font-semibold text-foreground">This video was deleted.</strong> Glacier deletes videos 30 days after they’re posted, to save storage, so you can’t play it here.
+              <strong className="font-semibold text-foreground">This video was deleted.</strong> Glacier deletes videos 2 days after they’re posted, to save storage, so you can’t play it here.
               {watch.length > 0 && <> You can still watch it on {watch.map((post, i) => <Fragment key={post.id}>{i > 0 && ' or '}
                 <a href={post.releaseURL!} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">{platform(post.integration.providerIdentifier).name}</a></Fragment>)}.</>}
             </>}

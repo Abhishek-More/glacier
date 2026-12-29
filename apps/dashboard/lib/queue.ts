@@ -18,7 +18,7 @@ async function sweepUploads(sql: postgres.Sql) {
 }
 
 /**
- * Deletes a library video's file 30 days after its last post went out. The video itself stays, with its script and thumbnail,
+ * Deletes a library video's file two days after its last post went out. The video itself stays, with its script and thumbnail,
  * so one without a thumbnail is kept. The public demo plays some of them, so those are kept too.
  */
 async function sweepLibrary(sql: postgres.Sql) {
@@ -26,7 +26,7 @@ async function sweepLibrary(sql: postgres.Sql) {
     with old as (select v.id, v.preview_url from videos v
       where v.preview_url is not null and v.thumbnail_url is not null and not exists (select from demo.clips c where c.preview_url = v.preview_url)
         and exists (select from posts p where p.media_url = v.preview_url)
-        and not exists (select from posts p where p.media_url = v.preview_url and (p.state <> 'published' or p.publish_at > now() - interval '30 days'))
+        and not exists (select from posts p where p.media_url = v.preview_url and (p.state <> 'published' or p.publish_at > now() - interval '2 days'))
       limit 20 for update of v skip locked)
     update videos v set preview_url = null, updated_at = now() from old where v.id = old.id returning old.preview_url as path`);
 }

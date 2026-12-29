@@ -34,7 +34,7 @@ export function copyOf(post: Original, renders: Render[], destinations: Destinat
   const open = destinations.filter(d => !d.disabled && !d.reconnect);
   const taken = destinations.filter(d => d.brandId === render?.brandId && render?.postedTo.includes(d.id));
   const note = !source ? post.video ? 'That library video can’t be posted from here. Choose or upload another one. The text is kept.'
-    : 'Glacier no longer has this video. It deletes them about 30 days after posting. Upload it again. The text is kept.'
+    : 'Glacier no longer has this video. It deletes them some time after they’re posted. Upload it again. The text is kept.'
     : taken.length ? `A library video goes to each channel once. Left out, because they have it: ${taken.map(d => `${d.name} on ${platform(d.identifier).name}`).join(', ')}.` : undefined;
   const { body, tags } = splitTags(post.caption);
   return {

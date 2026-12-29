@@ -137,7 +137,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
     </div>
 
     {!demo && <p className="text-[13px] text-muted-foreground">
-      Glacier deletes videos 30 days after they’re posted, to save storage. Their thumbnail, script and details stay here, but you can’t play them.
+      Glacier deletes videos 2 days after they’re posted, to save storage. Their thumbnail, script and details stay here, but you can’t play them.
     </p>}
 
     {filtered && <p className="text-[13px] text-muted-foreground">

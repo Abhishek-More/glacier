@@ -3,7 +3,7 @@ import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Access } from '../../components/access';
-import { Empty, Status, type Tone } from '../../components/bits';
+import { Empty, Status, Still, type Tone } from '../../components/bits';
 import { Jump, Refresh } from '../../components/client';
 import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
@@ -185,7 +185,7 @@ async function Detail({ comment: c }: { comment: Comment }) {
   const several = messages.filter(m => !m.ours).length > 1;
   const post = <>
     <span className="flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground @3xl/main:h-[59px] @3xl/main:w-[84px]">
-      {c.preview_url ? <video src={`${c.preview_url}#t=0.5`} aria-hidden muted playsInline preload="metadata" className="size-full object-cover" /> : <Film size={20} />}
+      {c.preview_url ? <Still src={c.preview_url} /> : <Film size={20} />}
     </span>
     <div className="min-w-0"><h2 className="line-clamp-2 text-[15px] leading-snug font-semibold tracking-tight @3xl/main:text-[23px]">{c.title || 'Untitled post'}</h2>
       <p className="mt-1 text-muted-foreground">{c.brand} · {network}</p></div>
