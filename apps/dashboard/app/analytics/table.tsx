@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
@@ -9,21 +9,21 @@ import { platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
 
 const PAGE = 10;
+const FIRST = 8, STEP = 40;
 /** Rows of a table that make it onto paper. */
 const PRINTED = 50;
-/** `on` while the page is being printed: every tab shows, and tables show more than one page. */
-export const Printing = createContext({ on: false, print: () => {} });
+/** True while the page is being printed: every tab shows, and tables show more than one page. */
+export const Printing = createContext(false);
 
 // Container breakpoints: the card is ~724px wide at a 1024px viewport.
-export const LG = 'hidden @4xl:table-cell', XL = 'hidden @5xl:table-cell';
-export const NUM = 'text-right tabular-nums';
+export const LG = 'hidden @4xl:table-cell';
+/** A column of numbers. */
+export const NUM = 'text-right tabular-nums @4xl:min-w-32';
 export const HEAD = 'bg-sidebar hover:bg-sidebar [&_th]:h-9 [&_th]:text-xs [&_th]:font-[490] [&_th]:text-muted-foreground [&_th:first-child]:pl-5 [&_th:last-child]:pr-5';
 export const ROW = 'relative [&_td]:py-2.5 [&_td:first-child]:pl-5 [&_td:last-child]:pr-5';
 
 export const int = (n: number | null) => (n == null ? '–' : Math.round(n).toLocaleString('en-US'));
 export const pct = (n: number | null) => (n == null ? '–' : `${Math.abs(n) < 0.05 ? '0.0' : n.toFixed(1)}%`);
-export const signed = (n: number | null, text: string) => (n != null && n >= 0.05 ? `+${text}` : text);
-export const tone = (n: number | null) => (n != null && Math.abs(n) >= 0.05 ? (n > 0 ? 'text-success' : 'text-destructive') : '');
 
 export function useSort<K extends string>(initial: K) {
   const [[key, dir], set] = useState<[K, number]>([initial, 1]);
@@ -35,7 +35,7 @@ export function useSort<K extends string>(initial: K) {
     <button type="button" onClick={() => set([k, k === key ? -dir : 1])}
       className={cn('inline-flex cursor-pointer items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5',
         k === key && 'text-primary hover:text-primary')}>
-      {label}{k === key && (dir > 0 ? <ArrowDown aria-hidden /> : <ArrowUp aria-hidden />)}
+      {label}{k !== key ? <ChevronsUpDown aria-hidden className="opacity-60" /> : dir > 0 ? <ArrowDown aria-hidden /> : <ArrowUp aria-hidden />}
     </button>
   );
   const th = (k: K, label: ReactNode, className?: string) => (
@@ -43,16 +43,30 @@ export function useSort<K extends string>(initial: K) {
       {button(k, label)}
     </TableHead>
   );
-  return { key, dir, set, sort, button, th };
+  return { key, dir, set, sort, th };
 }
 
-/** The rows of the open page. It resets whenever `sig` (the sort) changes and clamps when rows shrink. */
-export function usePage<T>(rows: T[], sig = '') {
-  const printing = useContext(Printing).on;
+/** The rows of the open page. It resets whenever `sig` (the sort) changes and clamps when rows shrink. `total` counts rows that aren't here yet. */
+export function usePage<T>(rows: T[], sig = '', total = rows.length) {
+  const printing = useContext(Printing);
   const [at, set] = useState({ sig, page: 0 });
   const size = printing ? PRINTED : PAGE;
-  const page = at.sig === sig && !printing ? Math.min(at.page, Math.max(0, Math.ceil(rows.length / size) - 1)) : 0;
-  return { page, size, total: rows.length, shown: rows.slice(page * size, (page + 1) * size), turn: (page: number) => set({ sig, page }) };
+  const page = at.sig === sig && !printing ? Math.min(at.page, Math.max(0, Math.ceil(total / size) - 1)) : 0;
+  return { page, size, total, shown: rows.slice(page * size, (page + 1) * size), turn: (page: number) => set({ sig, page }) };
+}
+
+/** On phones, the list grows instead of turning pages. */
+export function useMore<T>(rows: T[], total = rows.length) {
+  const [size, set] = useState(FIRST);
+  const next = Math.min(total, size + STEP);
+  return { size, shown: rows.slice(0, size), total, next, grow: () => set(next) };
+}
+
+export function More({ more: { shown, total, next, grow }, noun }: { more: ReturnType<typeof useMore>; noun: string }) {
+  if (shown.length === total) return null;
+  return <Button variant="ghost" onClick={grow} className="h-12 w-full rounded-none border-t-border text-primary print:hidden">
+    {next === total ? `Show all ${total} ${noun}` : `Show ${next - shown.length} more ${noun}`}
+  </Button>;
 }
 
 export function Note({ children }: { children: ReactNode }) {

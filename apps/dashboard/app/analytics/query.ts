@@ -1,15 +1,19 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useTransition } from 'react';
-import { address } from './range';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useOptimistic, useTransition } from 'react';
+import { address, type Change } from './range';
 
-/** Changes some of the page's parameters and keeps the rest, so dates and filters don't reset each other. */
+/** The page's query, and a way to change some of it. It shows a change at once, before the server's numbers arrive, so quick changes add up. */
 export function useGo() {
   const router = useRouter();
   const params = useSearchParams();
-  const path = usePathname();
   const [pending, start] = useTransition();
-  const go = (change: Parameters<typeof address>[1]) => start(() => router.push(address(params, change, path), { scroll: false }));
-  return [go, pending] as const;
+  const [query, show] = useOptimistic(params.toString());
+  const go = (change: Change) => start(() => {
+    const next = address(query, change);
+    show(next.slice(next.indexOf('?') + 1));
+    router.push(next, { scroll: false });
+  });
+  return [query, go, pending] as const;
 }

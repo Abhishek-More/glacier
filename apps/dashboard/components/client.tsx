@@ -17,23 +17,24 @@ export function Jump({ label, value, options }: { label: string; value: string; 
   </NativeSelect>;
 }
 
-/** Re-renders the server components every 30s. */
-export function Refresh() {
+/** Re-renders the server components every 30s, or less often, and when coming back to the page after that long. */
+export function Refresh({ every = 30_000 }: { every?: number }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   useEffect(() => {
     if (pending) return;
+    const loaded = Date.now();
     const refresh = () => {
       // Sample data has nothing new to fetch, and public visitors shouldn't keep the database awake.
-      if (!document.hidden && !document.querySelector('[data-demo]')) start(() => router.refresh());
+      if (!document.hidden && Date.now() - loaded >= every - 1_000 && !document.querySelector('[data-demo]')) start(() => router.refresh());
     };
-    const interval = setInterval(refresh, 30_000);
+    const interval = setInterval(refresh, every);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [router, pending]);
+  }, [router, pending, every]);
   return null;
 }
 

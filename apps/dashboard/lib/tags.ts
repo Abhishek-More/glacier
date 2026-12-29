@@ -14,7 +14,7 @@ export const tagUse = () => read(async tx => [...await tx<TagUse[]>`select t.id,
 /** Post id -> its tags. */
 export const postTags = (ids: string[]) => read(async tx => Map.groupBy(
   ids.length ? await tx<(Tag & { post: string })[]>`select pt.post_id as post, t.id, t.name, t.color from post_tags pt join tags t on t.id = pt.tag_id
-    where pt.post_id in ${tx(ids)} order by lower(t.name)` : [], row => row.post));
+    where pt.post_id = any(${ids}::text[]) order by lower(t.name)` : [], row => row.post));
 
 /** Replaces the tags on these posts. Tags that no longer exist are left out. */
 export async function setTags(tx: postgres.TransactionSql, posts: string[], tagIds: string[]) {

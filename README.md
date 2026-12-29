@@ -66,7 +66,7 @@ Review comments across accounts in one inbox. Reply yourself, edit a suggested r
 
 ### Compare performance
 
-Compare views, followers and engagement by brand, channel, video and tag, including videos you posted without Glacier. See which hours work best and where viewers stop watching, then export it all as a spreadsheet or PDF.
+Compare views, followers and engagement by brand, channel and video, including videos you posted without Glacier. See where viewers stop watching, then export it all as a spreadsheet or PDF.
 
 ![Analytics: total views, daily views by brand and growth](docs/analytics.webp)
 

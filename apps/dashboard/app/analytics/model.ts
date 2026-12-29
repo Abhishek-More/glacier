@@ -22,7 +22,7 @@ export type Account = Summary & {
   momentum: 'Accelerating' | 'Stagnant' | 'Declining' | null;
   /** Views in the last 7 reported days, up to `to`, and the 7 before. */
   weeks: { to: string; now: number; before: number } | null;
-  /** Daily views over the last 14 days. */
+  /** Daily views over the last 14 whole days, up to the end of the range. */
   spark: Series;
 };
 export type Brand = Summary & { id: string; name: string; color: string; channelIds: string[] };
@@ -56,13 +56,20 @@ export type PostRow = Record<PostNumber, number | null> & {
   /** Posted without Glacier. */
   outside: boolean;
   tags: string[];
-  curve: number[] | null;
 };
-export type TagRow = Record<'views' | 'typical' | 'engagement' | 'percent', number | null> & {
-  /** Empty for posts without a tag. */
+/** Only read for an open video. `curve` is a whole graph for each post. */
+export type PostDetail = PostRow & { curve: number[] | null };
+/** One video, with its posts on every platform added up. */
+export type VideoRow = {
+  /** Of its first post. */
   id: string;
-  name: string; color: string; posts: number; curve: number[] | null;
+  title: string; brand: string; at: number; views: number | null; engagement: number | null;
+  /** To show it by. */
+  video: string | null; image: string | null;
+  posts: { id: string; channelId: string }[];
 };
+export type VideoOrder = { key: 'at' | 'views'; /** 1 for newest or most first. */ dir: 1 | -1 };
+export type TagRow = Record<'views' | 'typical' | 'engagement' | 'percent', number | null> & { name: string; posts: number };
 
 export type Report = {
   range: Range;
@@ -72,14 +79,18 @@ export type Report = {
   gaps: string[];
   days: number;
   filter: Filter;
-  options: { brands: { id: string; name: string }[]; channels: { id: string; name: string; identifier: string }[]; platforms: string[]; tags: Tag[] };
+  options: { brands: { id: string; name: string; color: string }[]; channels: { id: string; name: string; identifier: string }[]; platforms: string[]; tags: Tag[] };
   accounts: Account[]; brands: Brand[];
   total: Summary; previous: Values & { net: number | null };
   /** Numbers only YouTube gives per day, kept apart from the totals. */
   youtube: { now: Values; previous: Values } | null;
   chart: Chart;
-  posts: PostRow[]; tags: TagRow[];
+  posts: PostRow[]; videos: VideoRow[]; tags: TagRow[];
 };
+/** What the page itself shows. */
+export type PageReport = Omit<Report, 'posts' | 'tags' | 'youtube'>;
+
+export const UNTITLED = 'Untitled post';
 
 export const none = (): Values => ({ views: null, likes: null, comments: null, shares: null, followers: null, lost: null, minutes: null, posts: null, engagement: null, seconds: null });
 
@@ -119,12 +130,52 @@ export const kept = ({ followers, lost }: Pick<Values, 'followers' | 'lost'>) =>
 
 /** The filters in words, for the printed page and exports. */
 export function filterText({ filter, options }: Pick<Report, 'filter' | 'options'>) {
-  const channel = options.channels.find(c => c.id === filter.channel);
   return [
-    options.brands.find(b => b.id === filter.brand)?.name, channel && `${channel.name} on ${platform(channel.identifier).name}`,
-    filter.platforms.map(p => platform(p).name).join(' and '), filter.tag && `posts tagged ${options.tags.find(t => t.id === filter.tag)?.name}`,
+    words.format(options.brands.filter(b => filter.brands.includes(b.id)).map(b => b.name)),
+    words.format(options.channels.filter(c => filter.channels.includes(c.id)).map(c => `${c.name} on ${platform(c.identifier).name}`)),
+    words.format(filter.platforms.map(p => platform(p).name)),
   ].filter(Boolean).join(', ');
 }
+const words = new Intl.ListFormat('en-US');
+
+/** The same upload can reach the platforms this far apart and still be one video. Later, it was posted again. */
+const TOGETHER = 2 * 86_400_000;
+/**
+ * Posts of the same video as one row, newest first. `fileOf` names the video behind a post Glacier made. The platforms don't say
+ * which of their videos are the same, so the others go by title.
+ */
+export function videoRows(posts: PostRow[], fileOf: (id: string) => string | undefined, brandOf: (channelId: string) => { id: string; name: string }): VideoRow[] {
+  type Group = { brand: { id: string; name: string }; posts: PostRow[]; files: Set<string>; titles: Set<string> };
+  const open = new Map<string, Group[]>();
+  const groups: Group[] = [];
+  for (const post of posts.toSorted((a, b) => a.at - b.at)) {
+    const brand = brandOf(post.channelId), file = fileOf(post.id);
+    const title = post.title === UNTITLED ? '' : post.title.trim().toLowerCase();
+    const near = (open.get(brand.id) ?? []).filter(g => post.at - g.posts[0].at <= TOGETHER);
+    let group = near.find(g => (file ? g.files.has(file) : false) && g.posts.every(p => p.channelId !== post.channelId))
+      ?? near.find(g => title && g.titles.has(title) && g.posts.every(p => p.channelId !== post.channelId));
+    if (!group) {
+      group = { brand, posts: [], files: new Set(), titles: new Set() };
+      groups.push(group);
+      near.push(group);
+    }
+    group.posts.push(post);
+    if (file) group.files.add(file);
+    if (title) group.titles.add(title);
+    open.set(brand.id, near);
+  }
+  return groups.map(({ brand, posts }) => {
+    const { views, engagement } = combine(posts.map(p => ({ ...none(), views: p.views, engagement: p.engagement })));
+    return { id: posts[0].id, title: (posts.find(p => p.title !== UNTITLED) ?? posts[0]).title, brand: brand.name, at: posts[0].at, views, engagement,
+      video: posts.find(p => p.video)?.video ?? null, image: posts.find(p => p.image)?.image ?? null, posts: posts.map(({ id, channelId }) => ({ id, channelId })) };
+  }).sort((a, b) => b.at - a.at);
+}
+
+/** Videos without the number come last either way. */
+export const sortVideos = (rows: VideoRow[], { key, dir }: VideoOrder) => rows.toSorted((a, b) => {
+  const x = a[key], y = b[key];
+  return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (y - x) * dir;
+});
 
 const STEPS = 40;
 /** A retention curve as whole percents at 41 equal steps, enough to draw it and small enough to send with every post. */

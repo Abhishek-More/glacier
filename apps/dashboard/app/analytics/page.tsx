@@ -1,32 +1,45 @@
+import { io } from 'next/cache';
+import { cache, Suspense } from 'react';
 import { Unavailable } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { Shell } from '../../components/shell';
 import { today } from '../../lib/format';
-import { settle } from '../../lib/posts';
 import { can } from '../../lib/studio';
 import { Dashboard } from './dashboard';
-import { loadAudience, loadInsights } from './insights';
+import { ExportMenu, FilterMenu } from './filters';
 import { parseFilter, parseRange } from './range';
-import { loadReport } from './report';
+import { loadReport, VIDEOS } from './report';
 
-/** Posts sent to the browser, which sorts and pages them there. Exports have them all. */
-const MOST = 500;
+/** Numbers arrive every 10 minutes at the most. */
+const EVERY = 5 * 60_000;
+
+type Search = Pick<PageProps<'/analytics'>, 'searchParams'>;
+
+/** Once per request, for the header and the page. */
+const load = cache(async (searchParams: Search['searchParams']) => {
+  await io();
+  const query = await searchParams;
+  const day = today();
+  return { day, report: await loadReport(parseRange(query, day), day, parseFilter(query)) };
+});
 
 export default function Page({ searchParams }: PageProps<'/analytics'>) {
-  return <Shell section="/analytics"><Analytics searchParams={searchParams} /></Shell>;
+  return <Shell section="/analytics" header={<Suspense><Actions searchParams={searchParams} /></Suspense>}><Analytics searchParams={searchParams} /></Shell>;
 }
 
-async function Analytics({ searchParams }: Pick<PageProps<'/analytics'>, 'searchParams'>) {
-  const day = today();
-  const query = await searchParams;
-  const loaded = await loadReport(parseRange(query, day), day, parseFilter(query));
+async function Actions({ searchParams }: Search) {
+  const { day, report } = await load(searchParams);
+  if (!report) return null;
+  return <><FilterMenu options={report.options} today={day} shown={report.accounts.length} /><ExportMenu disabled={!report.accounts.length} /></>;
+}
+
+async function Analytics({ searchParams }: Search) {
+  const [{ report: loaded }, compose] = await Promise.all([load(searchParams), can('contributor')]);
   if (!loaded) return <Unavailable />;
-  // Two years of days for every channel stays here.
-  const { history: _, ...report } = loaded;
-  const compose = await can('contributor');
-  const [insights, audience] = await Promise.all([settle(loadInsights(report, day, compose)), settle(loadAudience(report))]);
+  // What only exports and the assistant read stays here.
+  const { history: _, posts: _posts, tags: _tags, youtube: _youtube, ...report } = loaded;
   return <>
-    <Refresh />
-    <Dashboard report={{ ...report, posts: report.posts.slice(0, MOST) }} postCount={report.posts.length} today={day} insights={insights} audience={audience} compose={compose} />
+    <Refresh every={EVERY} />
+    <Dashboard report={{ ...report, videos: report.videos.slice(0, VIDEOS) }} videoCount={report.videos.length} compose={compose} />
   </>;
 }

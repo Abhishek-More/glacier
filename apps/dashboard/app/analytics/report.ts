@@ -3,13 +3,13 @@ import { channelLinks, savedChannels } from '../../lib/channel-mapping';
 import { isStudio, postVideos, read, type PostVideo } from '../../lib/data';
 import { ago, platform } from '../../lib/format';
 import {
-  accountHistory, outsidePosts, postTimes, retentionCurves, unreportedPosts, videoCounters, type AccountDay, type OutsidePost, type VideoCounter,
+  accountHistory, outsideById, outsidePosts, postTimes, retentionCurves, unreportedPosts, videoCounters, type AccountDay, type OutsidePost, type VideoCounter,
 } from '../../lib/native-analytics';
-import { channels, excerpt, postsBetween, posts, settle, type Post } from '../../lib/posts';
+import { channels, publishedById, publishedPosts, settle, type Published } from '../../lib/posts';
 import { postTags, tags } from '../../lib/tags';
 import {
-  combine, engagement, momentum, none, percentChange, SUMS, thin,
-  type Account, type Brand, type Chart, type PostRow, type Report, type Series, type Stack, type Summary, type TagRow, type Values,
+  combine, engagement, momentum, none, percentChange, SUMS, thin, UNTITLED, videoRows,
+  sortVideos, type VideoOrder, type Account, type Brand, type Chart, type PostDetail, type PostRow, type Report, type Series, type Stack, type Summary, type TagRow, type Values,
 } from './model';
 import { EVERYTHING, length, shift, span, type Filter, type Range } from './range';
 
@@ -17,6 +17,9 @@ const DAY = 86_400_000;
 /** A follower total still counts this many days after its reading. */
 const CARRY = 7;
 const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)'];
+/** Bars stay readable with this many colors. The rest share a gray one. */
+const COLORED = 5;
+const OTHERS = 'color-mix(in oklab, var(--muted-foreground) 50%, var(--card))';
 const UNASSIGNED = 'unassigned';
 const byViews = (a: Values, b: Values) => (b.views ?? -1) - (a.views ?? -1);
 const list = new Intl.ListFormat('en-US');
@@ -35,14 +38,14 @@ const numbers = (c?: VideoCounter) => ({
   follows: c?.follows ?? null, watch: c?.watch ?? null, average: c?.average ?? null, percent: c?.percent ?? null, skip: c?.skip ?? null,
   engagement: c ? engagement(c) : null, checked: c ? ago(c.checked_at) : null,
 });
-const glacierRow = (post: Post, counter?: VideoCounter, video?: PostVideo): PostRow => ({
-  ...numbers(counter), id: post.id, channelId: post.integration.id, at: counter?.published_at.getTime() ?? Date.parse(post.publishDate),
-  title: video?.title || post.title || excerpt(post.content).slice(0, 160) || 'Untitled post',
-  url: https(post.releaseURL), library: video ? `/videos/${video.id}` : null, video: https(video ? video.preview_url : post.media), image: https(video?.thumbnail_url ?? null), outside: false, tags: [], curve: null,
+const glacierRow = (post: Published, counter?: VideoCounter, video?: PostVideo): PostRow => ({
+  ...numbers(counter), id: post.id, channelId: post.integration.id, at: counter?.published_at.getTime() ?? post.at,
+  title: video?.title || post.title || UNTITLED,
+  url: https(post.url), library: video ? `/videos/${video.id}` : null, video: https(video ? video.preview_url : post.media), image: https(video?.thumbnail_url ?? null), outside: false, tags: [],
 });
 const outsideRow = (post: OutsidePost, counter?: VideoCounter): PostRow => ({
-  ...numbers(counter), id: post.id, channelId: post.account, at: post.at.getTime(), title: post.title.slice(0, 160) || 'Untitled post',
-  url: https(post.url), library: null, video: null, image: https(post.thumbnail), outside: true, tags: [], curve: null,
+  ...numbers(counter), id: post.id, channelId: post.account, at: post.at.getTime(), title: post.title.slice(0, 160) || UNTITLED,
+  url: https(post.url), library: null, video: null, image: https(post.thumbnail), outside: true, tags: [],
 });
 
 /** Totals for the range, and for the days of the comparison that match a reported one. A number missing on any of those has no comparison. */
@@ -82,32 +85,20 @@ function growth(totals: Series) {
 
 /** Per tag, from the shown posts. Posts with several tags count for each. */
 function tagRows(posts: PostRow[], all: Report['options']['tags']): TagRow[] {
-  const row = (id: string, name: string, color: string, own: PostRow[]): TagRow => {
+  const row = (name: string, own: PostRow[]): TagRow => {
     const known = (key: 'views' | 'percent') => own.flatMap(p => p[key] ?? []);
     const sums = combine(own.map(p => ({ ...none(), views: p.views, engagement: p.engagement })));
-    const curves = own.flatMap(p => p.curve ? [p.curve] : []);
-    return { id, name, color, posts: own.length, views: sums.views, typical: median(known('views')), engagement: sums.engagement, percent: median(known('percent')),
-      curve: curves.length ? curves[0].map((_, i) => median(curves.map(c => c[i]))!) : null };
+    return { name, posts: own.length, views: sums.views, typical: median(known('views')), engagement: sums.engagement, percent: median(known('percent')) };
   };
-  const rows = all.map(t => row(t.id, t.name, `var(--chart-${t.color})`, posts.filter(p => p.tags.includes(t.id)))).filter(t => t.posts);
+  const rows = all.map(t => row(t.name, posts.filter(p => p.tags.includes(t.id)))).filter(t => t.posts);
   const rest = posts.filter(p => !p.tags.length);
-  return rows.length && rest.length ? [...rows, row('', 'No tag', 'var(--muted-foreground)', rest)] : rows;
+  return rows.length && rest.length ? [...rows, row('No tag', rest)] : rows;
 }
 
-/**
- * A report for `range`, against `range.compare` when set, narrowed to `wanted`. `day` is today in UTC. `history` has every
- * day of every shown channel, for exports: don't send it to the browser.
- */
-export async function loadReport(range: Range, day: string, wanted: Filter = EVERYTHING): Promise<(Report & { history: Map<string, ChannelDay[]> }) | null> {
-  const days = length(range);
-  const since = Date.parse(range.from);
-  const until = Math.min(Date.now(), Date.parse(range.to) + DAY - 1);
-  const dates = Array.from({ length: days }, (_, i) => shift(range.from, i));
-  const compare = range.compare;
-  // posts() starts 30 days back.
-  const recent = shift(day, -30);
-  const [connected, scheduled, older, saved, known, studio] = await Promise.all([
-    settle(channels()), settle(posts(day)), range.from < recent ? settle(postsBetween(range.from, recent)) : [],
+/** The channels a filter comes down to, and the brands they belong to. Null when the channels can't be read. */
+async function scopeOf(wanted: Filter) {
+  const [connected, saved, known, studio] = await Promise.all([
+    settle(channels()),
     settle(read(tx => tx<Route[]>`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name,
       ${savedChannels(tx)} as channels from niches n`)),
     settle(tags()), settle(isStudio()),
@@ -122,43 +113,87 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   // A parameter that names nothing here is ignored, so an old link still opens.
   const brandIds = [...new Set(every.map(c => brandOf(c.id)))].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const platforms = [...new Set(every.map(c => platform(c.identifier).key))].sort();
-  const brand = brandIds.find(id => id === wanted.brand) ?? null;
+  const pickedBrands = brandIds.filter(id => wanted.brands.includes(id));
   const chosen = platforms.filter(key => wanted.platforms.includes(key));
-  const offered = every.filter(c => (!brand || brandOf(c.id) === brand) && (!chosen.length || chosen.includes(platform(c.identifier).key)));
-  const channel = offered.find(c => c.id === wanted.channel)?.id ?? null;
-  const tag = known?.find(t => t.id === wanted.tag) ?? null;
-  const live = channel ? offered.filter(c => c.id === channel) : offered;
-  const ids = live.map(c => c.id);
+  const offered = every.filter(c => (!pickedBrands.length || pickedBrands.includes(brandOf(c.id))) && (!chosen.length || chosen.includes(platform(c.identifier).key)));
+  const picked = offered.filter(c => wanted.channels.includes(c.id));
+  const live = picked.length ? picked : offered;
+  return { names, brandOf, nameOf, brandIds, platforms, pickedBrands, chosen, offered, picked, live, known, studio: !!studio,
+    ids: live.map(c => c.id), tag: known?.find(t => t.id === wanted.tag) ?? null };
+}
+type Scope = NonNullable<Awaited<ReturnType<typeof scopeOf>>>;
 
-  // Keyed by id: a post at midnight on the boundary comes back from both reads.
-  const published = [...new Map([...scheduled ?? [], ...older ?? []].map(p => [p.id, p])).values()].filter(p => p.state === 'PUBLISHED' && ids.includes(p.integration.id)
-    && Date.parse(p.publishDate) >= since && Date.parse(p.publishDate) <= until);
+/** The moments a range covers. Today only up to now. */
+const momentsOf = (range: Range) => ({ since: Date.parse(range.from), until: Math.min(Date.now(), Date.parse(range.to) + DAY - 1) });
+
+/** Every post of these channels in the range, newest first, with its numbers. */
+async function postsOf({ ids, known, studio, tag, brandOf, nameOf }: Scope, range: Range) {
+  const { since, until } = momentsOf(range);
+  const span = [new Date(since), new Date(until + 1)] as const;
+  const [own, outside] = ids.length ? await Promise.all([settle(publishedPosts(ids, ...span)), settle(outsidePosts(ids, ...span))]) : [[], []];
+  const published = own ?? [], publishedIds = published.map(p => p.id);
+  const [counters, tagged, library] = await Promise.all([
+    videoCounters(published, (outside ?? []).map(p => p.id)),
+    known?.length && published.length ? settle(postTags(publishedIds)) : null,
+    studio && published.length ? settle(postVideos(publishedIds)) : null,
+  ]);
+  const rows = [...published.map(p => glacierRow(p, counters.get(p.id), library?.get(p.id))), ...(outside ?? []).map(p => outsideRow(p, counters.get(p.id)))]
+    .map(row => ({ ...row, tags: tagged?.get(row.id)?.map(t => t.id) ?? [] }))
+    .sort((a, b) => b.at - a.at);
+  const shown = tag ? rows.filter(row => row.tags.includes(tag.id)) : rows;
+  const files = new Map(published.map(p => [p.id, library?.get(p.id)?.id ?? p.videoId ?? p.media]));
+  return { rows, shown, counters, published: own, outside, videos: videoRows(shown, id => files.get(id), id => ({ id: brandOf(id), name: nameOf(brandOf(id)) })) };
+}
+
+/** Videos sent to the browser at a time. */
+export const VIDEOS = 100;
+/** The next ones after `offset`, in an order the browser can't work out from the ones it has. */
+export async function loadVideos(range: Range, wanted: Filter, order: VideoOrder, offset: number) {
+  const scope = await scopeOf(wanted);
+  return scope && sortVideos((await postsOf(scope, range)).videos, order).slice(offset, offset + VIDEOS);
+}
+
+/** Everything about these posts, for one open video. */
+export async function loadPosts(ids: string[]): Promise<PostDetail[]> {
+  const [own, outside, studio] = await Promise.all([publishedById(ids), outsideById(ids), isStudio()]);
+  const [counters, curves, tagged, library] = await Promise.all([
+    videoCounters(own, outside.map(p => p.id)), retentionCurves(ids), postTags(ids), studio ? postVideos(ids) : null,
+  ]);
+  return [...own.map(p => glacierRow(p, counters.get(p.id), library?.get(p.id))), ...outside.map(p => outsideRow(p, counters.get(p.id)))]
+    .map(row => ({ ...row, tags: tagged.get(row.id)?.map(t => t.id) ?? [], curve: thin(curves.get(row.id)) }));
+}
+
+/**
+ * A report for `range`, against `range.compare` when set, narrowed to `wanted`. `day` is today in UTC. `history` has every
+ * day of every shown channel, for exports: don't send it to the browser.
+ */
+export async function loadReport(range: Range, day: string, wanted: Filter = EVERYTHING): Promise<(Report & { history: Map<string, ChannelDay[]> }) | null> {
+  const days = length(range);
+  const { since, until } = momentsOf(range);
+  const dates = Array.from({ length: days }, (_, i) => shift(range.from, i));
+  const compare = range.compare;
+  const scope = await scopeOf(wanted);
+  if (!scope) return null;
+  const { names, brandOf, nameOf, brandIds, platforms, pickedBrands, chosen, offered, picked, live, ids, known, tag } = scope;
+
   // Growth is measured from the day before, and a missed reading reaches back a week more.
   const readings = (from: string, to: string) => ({ from: shift(from, -1 - CARRY), to });
+  // Today is still filling up, so counting it would make every channel look like it is slowing down.
+  const lastWhole = [range.to, shift(day, -1)].sort()[0];
   // The trend needs 14 reported days, and YouTube runs a few days behind.
   const trendFrom = [range.from, shift(range.to, -21)].sort()[0];
-  const outside = ids.length ? await settle(outsidePosts(ids, new Date(since), new Date(until + 1))) : [];
-  const postIds = [...published.map(p => p.id), ...(outside ?? []).map(p => p.id)];
-  const [history, counters, curves, tagged, library, earlier] = await Promise.all([
+  const [{ rows, shown, videos, counters, published, outside }, history, earlier] = await Promise.all([
+    postsOf(scope, range),
     ids.length ? settle(accountHistory(ids, [{ from: trendFrom, to: range.to }, ...compare ? [compare] : []],
       [readings(range.from, range.to), ...compare ? [readings(compare.from, compare.to)] : []])) : null,
-    videoCounters(published, (outside ?? []).map(p => p.id)),
-    postIds.length ? settle(retentionCurves(postIds)) : null,
-    known?.length && published.length ? settle(postTags(published.map(p => p.id))) : null,
-    studio && published.length ? settle(postVideos(published.map(p => p.id))) : null,
     // Up to the same moment, so today isn't measured against a whole day.
     compare && ids.length ? settle(postTimes(ids, new Date(compare.from), new Date(Date.parse(compare.from) + until - since + 1), tag?.id ?? null)) : null,
   ]);
-
-  const rows = [...published.map(p => glacierRow(p, counters.get(p.id), library?.get(p.id))), ...(outside ?? []).map(p => outsideRow(p, counters.get(p.id)))]
-    .map(row => ({ ...row, tags: tagged?.get(row.id)?.map(t => t.id) ?? [], curve: thin(curves?.get(row.id)) }))
-    .sort((a, b) => b.at - a.at);
-  const shown = tag ? rows.filter(row => row.tags.includes(tag.id)) : rows;
   const rowsOf = Map.groupBy(rows, row => row.channelId);
-  const releases = new Map(published.map(p => [p.id, p.releaseId]));
+  const releases = new Map(published?.map(p => [p.id, p.releaseId]));
   const reported = new Map(live.filter(onYouTube).flatMap(c => history?.extents.get(c.id) ?? []).map(e => [e.id, e.last]));
   const pending = unreportedPosts(rows.map(r => ({ id: r.id, account: r.channelId, at: r.at, releaseId: releases.get(r.id) ?? null })), reported, counters);
-  const complete = !!scheduled && !!older && !!outside;
+  const complete = !!published && !!outside;
 
   /** Posts per UTC day, or null when nobody knows. */
   const perDay = (times: (number | Date)[], dates: string[], known: boolean): Series => {
@@ -207,15 +242,14 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
     const readingsOf = (days: ChannelDay[]) => days.length
       ? [carry(history?.totals.get(c.id), Array.from({ length: CARRY + 1 }, (_, i) => shift(days[0].date, i - CARRY - 1))).at(-1)!, ...days.map(d => d.total)] : [];
     const totals = readingsOf(now), totalsBefore = readingsOf(then);
-    // Today is still filling up, so counting it would make every channel look like it is slowing down.
-    const trend = own.filter(row => row.views != null && row.date <= range.to && row.date < day).slice(-14);
+    const trend = own.filter(row => row.views != null && row.date <= lastWhole).slice(-14);
     const whole = trend.length === 14 && Date.parse(trend[13].date) - Date.parse(trend[0].date) === 13 * DAY;
     const sum = (rows: AccountDay[]) => rows.reduce((n, row) => n + row.views!, 0);
     const weeks = whole ? { to: trend[13].date, now: sum(trend.slice(7)), before: sum(trend.slice(0, 7)) } : null;
     const account: Account = {
       id: c.id, name: c.name, identifier: c.identifier, profile: c.profile, brand: names.get(brandOf(c.id)) ?? null,
       ...current, ...growth(totals), change: percentChange(current.views, prior.views), pendingViews, weeks,
-      momentum: weeks && !late.length ? momentum(weeks) : null, spark: now.slice(-14).map(d => d.views),
+      momentum: weeks && !late.length ? momentum(weeks) : null, spark: Array.from({ length: 14 }, (_, i) => byDate.get(shift(lastWhole, i - 13))?.views ?? null),
     };
     return { account, now, then, prior, totals, totalsBefore };
   }).sort((a, b) => byViews(a.account, b.account));
@@ -238,7 +272,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   }
 
   const accounts = built.map(b => b.account);
-  // Assign colors by name so a brand keeps its color when the ranking or the filter changes.
+  // By name, so a brand keeps its color when the ranking or the filter changes.
   const colorOf = (id: string) => id === UNASSIGNED ? '#64748B' : COLORS[brandIds.filter(b => b !== UNASSIGNED).indexOf(id) % COLORS.length];
   const grouped = [...Map.groupBy(built, b => brandOf(b.account.id))].map(([id, group]) => ({ group,
     brand: { id, name: nameOf(id), color: colorOf(id), channelIds: group.map(b => b.account.id), ...summary(group) } satisfies Brand }))
@@ -252,15 +286,30 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   const chunks = (group: Built[]) => parts.map(([from, to]) => combine(group.flatMap(b => b.now.slice(from, to))));
   function bars(group: Built[]): Stack['bars'] {
     const values = chunks(group);
-    const own = byPost ? shown.filter(p => group.some(b => b.account.id === p.channelId)) : [];
+    const inGroup = new Set(group.map(b => b.account.id));
+    const byDay = Map.groupBy(byPost ? shown.filter(p => inGroup.has(p.channelId)) : [], p => utcDay(p.at));
     return {
       posts: values.map(v => v.posts),
-      views: byPost ? parts.map(([from, to]) => total(own.filter(p => utcDay(p.at) >= dates[from] && utcDay(p.at) <= dates[to - 1]).map(p => p.views))) : values.map(v => v.views),
+      views: byPost ? parts.map(([from, to]) => total(dates.slice(from, to).flatMap(date => byDay.get(date)?.map(p => p.views) ?? []))) : values.map(v => v.views),
     };
   }
-  const stacks: Stack[] = grouped.length > 1 ? grouped.map(({ brand: { channelIds: _, ...rest }, group }) => ({ ...rest, bars: bars(group) }))
-    : built.map((b, i) => ({ ...summary([b]), id: b.account.id, color: COLORS[i % COLORS.length], bars: bars([b]),
+  const pieces = grouped.length > 1 ? grouped.map(({ brand: { id, name, color }, group }) => ({ id, name, color, group }))
+    : built.map((b, i) => ({ id: b.account.id, color: COLORS[i % COLORS.length], group: [b],
       name: accounts.some(a => a !== b.account && a.name === b.account.name) ? platform(b.account.identifier).name : b.account.name }));
+  // Most views first. With one too many, a color is as short as a gray "1 other" would be.
+  const named = pieces.length > COLORED + 1 ? pieces.slice(0, COLORED) : pieces;
+  const rest = pieces.slice(named.length);
+  const used = new Set<string>();
+  const stacks: Stack[] = named.map(({ group, ...piece }) => {
+    // With more brands than colors, two of these can share one.
+    const color = used.has(piece.color) ? COLORS.find(c => !used.has(c)) ?? piece.color : piece.color;
+    used.add(color);
+    return { ...summary(group), ...piece, color, bars: bars(group) };
+  });
+  if (rest.length) {
+    const group = rest.flatMap(p => p.group);
+    stacks.push({ ...summary(group), id: 'others', name: `${rest.length} others`, color: OTHERS, bars: bars(group) });
+  }
   const ends = (series: Series) => parts.map(([, to]) => series[to] ?? null);
   /** A point of the comparison, or null when any channel that reports now has a hole there. */
   const earlierPoints = (key: 'views' | 'posts' | 'engagement', needs: 'views' | 'posts') => {
@@ -295,21 +344,22 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
       const first = group.flatMap(c => history?.extents.get(c.id)?.first ?? []).sort()[0];
       if (first && first > range.from) gaps.push(`${name} views start ${span({ from: first, to: first })}.`);
     }
-    if (!older) gaps.push('Older posts couldn’t be loaded.');
   }
+  if (!published) gaps.push('Posts made with Glacier couldn’t be loaded.');
   if (!outside) gaps.push('Posts made outside Glacier couldn’t be loaded.');
   if (compare && all.views != null && previous.views == null) gaps.push(`Some daily numbers are missing, so views have no fair comparison with ${span(compare)} yet.`);
   if (tag) gaps.push(`The tag “${tag.name}” narrows posts only. Platforms don’t split channel totals by tag.`);
   return {
     range, days, gaps, period: range.to === day && range.key !== 'custom' && range.key !== 'month' ? `in the last ${days} days` : `from ${span(range)}`,
-    filter: { brand, channel, platforms: chosen, tag: tag?.id ?? null },
+    filter: { brands: pickedBrands, channels: picked.map(c => c.id), platforms: chosen, tag: tag?.id ?? null },
     options: {
-      brands: brandIds.map(id => ({ id, name: nameOf(id) })), platforms, tags: known ?? [],
+      // As in the chart, where brands that share the gray bar are gray.
+      brands: brandIds.map(id => ({ id, name: nameOf(id), color: stacks.find(s => s.id === id)?.color ?? (rest.some(p => p.id === id) ? OTHERS : colorOf(id)) })), platforms, tags: known ?? [],
       channels: offered.map(({ id, name, identifier }) => ({ id, name, identifier })).sort((a, b) => a.name.localeCompare(b.name) || a.identifier.localeCompare(b.identifier)),
     },
     accounts, brands: grouped.map(g => g.brand), total: all,
     previous: { ...previous, net: earlierFollowers[0] == null ? null : growth(earlierFollowers).net },
     youtube: youtube.some(b => b.account.views != null) ? { now: combine(youtube.map(b => b.account)), previous: previousOf(youtube) } : null,
-    chart, posts: shown, tags: tagRows(shown, known ?? []), history: new Map(built.map(b => [b.account.id, b.now])),
+    chart, posts: shown, videos, tags: tagRows(shown, known ?? []), history: new Map(built.map(b => [b.account.id, b.now])),
   };
 }

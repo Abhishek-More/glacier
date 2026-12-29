@@ -70,22 +70,30 @@ export function parseRange(query: Query, today: string): Range {
   return { ...range, compare: comparison(range, query.compare) };
 }
 
-/** Ids as the URL has them. The report drops ones it doesn't know. */
-export type Filter = { brand: string | null; channel: string | null; platforms: string[]; tag: string | null };
-export const EVERYTHING: Filter = { brand: null, channel: null, platforms: [], tag: null };
-
-/** Reads ?brand=, ?channel=, ?tag= and any number of ?platform=. */
-export function parseFilter(query: Query): Filter {
-  const one = (value: Query[string]) => typeof value === 'string' && value ? value : null;
-  return { brand: one(query.brand), channel: one(query.channel), tag: one(query.tag), platforms: [query.platform ?? []].flat() };
+/** An address's parameters the way a page receives them. */
+export function toQuery(params: string | URLSearchParams): Query {
+  return Object.fromEntries([...Map.groupBy(new URLSearchParams(params), ([key]) => key)].map(([key, all]) => [key, all.length > 1 ? all.map(([, value]) => value) : all[0][1]]));
 }
 
-/** The page's address with these parameters changed and the rest kept. Null removes one. */
-export function address(current: string | URLSearchParams, change: Record<string, string | string[] | null>, path = '/analytics') {
+/** Ids as the URL has them. An empty list means all. The report drops ones it doesn't know. `tag` narrows posts, for the assistant. */
+export type Filter = { brands: string[]; channels: string[]; platforms: string[]; tag: string | null };
+export const EVERYTHING: Filter = { brands: [], channels: [], platforms: [], tag: null };
+
+/** Reads any number of ?brand=, ?channel= and ?platform=. */
+export function parseFilter(query: Query): Filter {
+  const all = (value: Query[string]) => [value ?? []].flat();
+  return { brands: all(query.brand), channels: all(query.channel), platforms: all(query.platform), tag: null };
+}
+
+/** Parameters to set. Null removes one. */
+export type Change = Record<string, string | string[] | null>;
+
+/** The page's address with these parameters changed and the rest kept. */
+export function address(current: string | URLSearchParams, change: Change) {
   const next = new URLSearchParams(current);
   for (const [key, value] of Object.entries(change)) {
     next.delete(key);
     for (const one of [value ?? []].flat()) next.append(key, one);
   }
-  return `${path}?${next}`;
+  return `/analytics?${next}`;
 }

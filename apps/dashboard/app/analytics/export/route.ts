@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { today } from '../../../lib/format';
-import { parseFilter, parseRange } from '../range';
+import { parseFilter, parseRange, toQuery } from '../range';
 import { loadReport } from '../report';
 import { FILES } from './files';
 
@@ -10,10 +10,7 @@ export async function GET(request: NextRequest) {
   const name = params.get('file');
   const file = FILES.get(name);
   if (!file) return new Response('There is no such export.', { status: 404 });
-  const query = Object.fromEntries([...new Set(params.keys())].map(key => {
-    const values = params.getAll(key);
-    return [key, values.length > 1 ? values : values[0]];
-  }));
+  const query = toQuery(params);
   const day = today();
   const report = await loadReport(parseRange(query, day), day, parseFilter(query));
   if (!report) return new Response('The numbers can’t be loaded right now.', { status: 503 });

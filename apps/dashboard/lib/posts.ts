@@ -93,6 +93,26 @@ export const posts = (day: string) => {
   return postsBetween(from, to);
 };
 
+/** What analytics needs of a post that is out. */
+export type Published = {
+  id: string; integration: { id: string }; at: number; title: string; url: string | null; releaseId: string | null;
+  /** The generated video it came from, and its own file. */
+  videoId: string | null; media: string;
+};
+const published = ({ id, integration, publishDate, title, content, releaseURL, releaseId, videoId, media }: Post): Published =>
+  ({ id, integration: { id: integration.id }, at: Date.parse(publishDate), title: title || excerpt(content).slice(0, 160), url: releaseURL, releaseId, videoId, media });
+
+/** The posts that went out on these accounts from `from` up to, not including, `to`. Leaves captions behind: a busy year has megabytes of them. */
+export async function publishedPosts(accounts: string[], from: Date, to: Date): Promise<Published[]> {
+  if (await isDemo()) return (await demoPosts(from, to)).filter(p => released(p) && accounts.includes(p.integration.id)).map(published);
+  const rows = await read(tx => tx<(Omit<Published, 'integration' | 'at'> & { account: string; at: Date; caption: string })[]>`
+    select id, account_id as account, publish_at as at, title, case when title = '' then left(caption, 600) else '' end as caption, release_url as url,
+      release_id as "releaseId", video_id as "videoId", media_url as media
+    from posts where account_id = any(${accounts}::text[]) and state = 'published' and publish_at >= ${from} and publish_at < ${to}`);
+  return rows.map(({ account, at, caption, ...row }) => ({ ...row, integration: { id: account }, at: at.getTime(), title: row.title || excerpt(caption).slice(0, 160) }));
+}
+export const publishedById = async (ids: string[]) => (await postsById(ids)).filter(released).map(published);
+
 /** These posts, however old. The demo's are all recent. */
 export async function postsById(ids: string[]) {
   if (await isDemo()) return (await posts(today())).filter(p => ids.includes(p.id));

@@ -118,7 +118,7 @@ export const postVideos = (ids: string[]) => read(async tx => new Map(
   (await tx<PostVideo[]>`
     select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url, v.thumbnail_url
     from videos v join tips t on t.id = v.tip_id, unnest(v.post_ids) p
-    where p in ${tx(ids)}`).map(row => [row.post, row]),
+    where p = any(${ids}::text[])`).map(row => [row.post, row]),
 ));
 
 export const alertSettings = () => read(tx => tx<AlertSettings[]>`select * from alert_settings`.then(rows => rows[0] ?? null));

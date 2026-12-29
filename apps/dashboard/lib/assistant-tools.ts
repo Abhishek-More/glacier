@@ -199,11 +199,11 @@ export const TOOLS = {
       const label = known.find(t => t.name.toLowerCase() === tag?.trim().toLowerCase());
       if (tag && !label) return { error: `No tag called ${tag}.${known.length ? ` There are: ${known.map(t => t.name).join(', ')}.` : ''}` };
       const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today()), today(),
-        { brand: match?.id ?? null, channel: null, platforms: network ? [network] : [], tag: label?.id ?? null });
+        { brands: match ? [match.id] : [], channels: [], platforms: network ? [network] : [], tag: label?.id ?? null });
       if (!report) return { error: "The numbers can't be loaded right now." };
       // The report ignores a filter that names no connected account, which would pass off everything as the answer.
-      if ((match && report.filter.brand !== match.id) || (network && !report.filter.platforms.length) || !report.accounts.length) return { error: 'No connected accounts match that.' };
-      const [insights, { when }] = await Promise.all([settle(loadInsights(report, today(), false)), dates()]);
+      if ((match && !report.filter.brands.length) || (network && !report.filter.platforms.length) || !report.accounts.length) return { error: 'No connected accounts match that.' };
+      const [insights, { when }] = await Promise.all([settle(loadInsights(report, today())), dates()]);
       const round = (n: number | null) => n == null ? null : Math.round(n * 10) / 10;
       const row = (r: typeof report.total) => ({ views: r.views, views_change_percent: round(r.change), likes: r.likes, comments: r.comments,
         followers_gained: r.followers, followers_lost: r.lost, followers_total: r.total, engagement_percent: round(r.engagement), posts: r.posts });
