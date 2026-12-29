@@ -4,6 +4,7 @@ import { ArrowUpRight, Check, Monitor, Sparkles, Terminal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition, type ReactNode } from 'react';
 import { AppBubbles, ChatGPTMark, ClaudeMark } from '../components/app-marks';
+import { Message } from '../components/bits';
 import { CopyButton } from '../components/client';
 import { Button, buttonVariants } from '../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../components/ui/dialog';
@@ -19,12 +20,11 @@ const KNOWN: Record<App, true> = { claude: true, 'claude-code': true, chatgpt: t
 const QUESTIONS = ['What’s going out tomorrow?', 'Which account grew the most this month?', 'Go through my comments with me'];
 const GUIDE = 'https://github.com/Abhishek-More/glacier#use-it-from-claude-chatgpt-or-another-ai-app';
 const PANEL = 'flex min-w-0 flex-col gap-4 pt-4 sm:gap-6';
-const WIDE = 'flex-1 max-md:h-10';
 /** The usual gray of an active tab barely shows on a dark dialog. */
-const TAB = 'flex-1 data-active:bg-accent max-md:h-10';
+const TAB = 'flex-1 data-active:bg-accent';
 
 const Open = ({ href, children }: { href: string; children: string }) => <a href={href} target="_blank" rel="noreferrer"
-  className={cn(buttonVariants({ size: 'lg' }), WIDE)}>{children}<ArrowUpRight aria-hidden /></a>;
+  className={cn(buttonVariants({ size: 'lg' }), 'flex-1')}>{children}<ArrowUpRight aria-hidden /></a>;
 
 const Address = ({ mcp }: { mcp: string }) => <div className="flex items-center justify-between gap-2 rounded-md border border-input py-1 pr-1 pl-3 text-foreground">
   <span className="min-w-0 wrap-anywhere select-all">{mcp}</span><CopyButton text={mcp} /></div>;
@@ -52,7 +52,7 @@ const Connected = ({ connection, name, href, busy, onDisconnect }: { connection:
     <span><span className="font-medium">{name} is connected</span><span className="block text-muted-foreground">{when(connection)}</span></span></p>
   <Questions copy />
   <div className="flex gap-2.5">
-    <Button variant="outline" size="lg" disabled={busy} onClick={onDisconnect} className={cn(WIDE, 'text-destructive hover:text-destructive')}>Disconnect</Button>
+    <Button variant="outline" size="lg" disabled={busy} onClick={onDisconnect} className="flex-1 text-destructive hover:text-destructive">Disconnect</Button>
     <Open href={href}>{`Open ${name}`}</Open>
   </div>
 </>;
@@ -84,7 +84,7 @@ export function ConnectApps({ mcp, demo, apps }: { mcp: string; demo: boolean; a
   const pasteIt = <><p className="text-muted-foreground">In Claude, press <b className="font-medium text-foreground">Add</b>, then <b className="font-medium text-foreground">Add custom connector</b>, and paste this address:</p><Address mcp={mcp} /></>;
 
   return <Dialog open={open} onOpenChange={next => { setOpen(next); setCopied(false); setProblem(''); }}>
-    <DialogTrigger render={<Button variant="ghost" className="max-md:h-9" aria-label={TITLE} title={TITLE} />}><AppBubbles /></DialogTrigger>
+    <DialogTrigger render={<Button variant="ghost" aria-label={TITLE} title={TITLE} />}><AppBubbles /></DialogTrigger>
     <DialogContent className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto sm:max-w-110 sm:gap-5 sm:p-5">
       <div className="space-y-2">
         <DialogTitle className="pr-8 font-semibold">{TITLE}</DialogTitle>
@@ -151,7 +151,7 @@ export function ConnectApps({ mcp, demo, apps }: { mcp: string; demo: boolean; a
               <p className="truncate font-medium">{app.name}</p><Row app={app} busy={busy} onDisconnect={() => cut(app)} /></li>)}</ul>}
           </TabsContent>
         </Tabs>}
-      {problem && <p role="alert" className="text-destructive">{problem}</p>}
+      <Message>{problem}</Message>
     </DialogContent>
   </Dialog>;
 }

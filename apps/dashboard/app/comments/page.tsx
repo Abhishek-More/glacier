@@ -1,9 +1,9 @@
-import { ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, CornerDownRight, Film, Settings } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, CornerDownRight, Settings } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Access } from '../../components/access';
-import { Empty, Status, Still, type Tone } from '../../components/bits';
+import { Empty, Message, Status, StillBox, TONES, type Tone } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { FilterMenu } from '../../components/filter-menu';
 import { Loading } from '../../components/loading';
@@ -41,10 +41,9 @@ const Frame = ({ tools, children }: { tools?: React.ReactNode; children: React.R
 const LABELS = { all: 'All', review: 'Review', issues: 'Issues', queued: 'Queued' };
 const STATUS: Record<State, [string, Tone]> = {
   review: ['Needs review', 'warning'], quarantined: ['Quarantined', 'danger'], pending: ['Classifying', 'neutral'],
-  ready: ['Queued', 'accent'], sending: ['Sending', 'accent'], shadow: ['Preview', 'neutral'], replied: ['Replied', 'success'],
+  ready: ['Queued', 'neutral'], sending: ['Sending', 'neutral'], shadow: ['Preview', 'neutral'], replied: ['Replied', 'neutral'],
   failed: ['Failed', 'danger'], unknown: ['Delivery unconfirmed', 'warning'], ignored: ['Ignored', 'neutral'],
 };
-const COLOR: Partial<Record<Tone, string>> = { warning: 'text-warning', danger: 'text-destructive' };
 type Query = { brand?: string; channel?: string; state?: string; edit?: string; q?: string; page?: string };
 type Channel = Account & { name: string };
 type Queue = keyof typeof QUEUES;
@@ -107,7 +106,7 @@ function Pager({ previous, next, children }: { previous?: string; next?: string;
   return <nav aria-label="comment" className="ml-auto flex items-center gap-1 tabular-nums @3xl/main:-mr-2">
     <span className="mr-1 text-muted-foreground @3xl/main:mr-2">{children}</span>
     {([['Previous', 'K', previous, ChevronLeft], ['Next', 'J', next, ChevronRight]] as const).map(([action, key, url, Icon]) =>
-      <Button key={action} variant="ghost" size="icon" className="@max-3xl/main:size-10" aria-label={`${action} comment`} title={`${action} comment (${key})`} disabled={!url} nativeButton={false}
+      <Button key={action} variant="ghost" size="icon" aria-label={`${action} comment`} title={`${action} comment (${key})`} disabled={!url} nativeButton={false}
         render={url ? <Link href={url} scroll={false} prefetch data-nav-prev={key === 'K' || undefined} data-nav-next={key === 'J' || undefined} /> : <span />}><Icon /></Button>)}
   </nav>;
 }
@@ -131,9 +130,9 @@ async function Inbox({ query, label, found: { rows, total, page }, accounts, pau
         {shown.map(c => {
           const [status, tone] = STATUS[c.state];
           return <CommentRow key={c.id} comment={c.id} done={DONE.includes(c.state)} id={`comment-${c.id}`} href={select(c.id)} scroll={false} aria-current={current === c ? 'true' : undefined}
-            className="relative flex min-w-0 flex-col gap-0.5 border-b px-4 py-2.5 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset @3xl/main:aria-current:bg-muted">
+            className="relative flex min-w-0 flex-col gap-0.5 border-b px-4 py-2.5 hover:bg-muted/50 focus-ring focus-visible:ring-inset @3xl/main:aria-current:bg-muted">
             <span className="flex items-center gap-2 text-xs text-muted-foreground"><PlatformIcon identifier={c.platform} size={14} /><span className="mr-auto truncate">{c.brand}</span>
-              <span className={c.state === 'review' ? 'sr-only' : cn('shrink-0', COLOR[tone])}>{status}</span>
+              <span className={c.state === 'review' ? 'sr-only' : cn('shrink-0', TONES[tone])}>{status}</span>
               <span className="shrink-0 tabular-nums">{ago(c.occurred_at).replace(/ ago$/, '')}</span></span>
             <span className="truncate font-medium">{c.title || 'Untitled post'}</span>
             <span className="truncate text-foreground/80 group-data-done/row:text-muted-foreground">
@@ -165,16 +164,12 @@ async function postUrl(c: Comment) {
   return url && /^https:\/\/(www\.)?instagram\.com\//i.test(url) ? url : null;
 }
 
-const ours = 'text-[#224078] dark:text-primary';
-
 async function Detail({ comment: c, account }: { comment: Comment; account: string }) {
   const [url, messages] = await Promise.all([postUrl(c), conversation(c)]);
   const network = platform(c.platform).name;
   const several = messages.filter(m => !m.ours).length > 1;
   const post = <>
-    <span className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
-      {c.preview_url ? <Still src={c.preview_url} /> : <Film size={16} />}
-    </span>
+    <StillBox src={c.preview_url} className="h-14 w-10" />
     <div className="min-w-0"><h2 className="line-clamp-2 text-xl font-semibold tracking-tight">{c.title || 'Untitled post'}</h2>
       <p className="mt-0.5 text-muted-foreground">{c.brand} · {network}</p></div>
   </>;
@@ -182,25 +177,25 @@ async function Detail({ comment: c, account }: { comment: Comment; account: stri
     <div className="flex items-center gap-3.5 border-b px-4 py-5 @3xl/main:px-6">
       {c.video_id ? <Link className="flex min-w-0 flex-1 items-center gap-3.5" href={`/videos/${c.video_id}`}>{post}</Link> : post}
       {url && <a href={url} target="_blank" rel="noreferrer noopener" aria-label="View post"
-        className="ml-auto inline-flex shrink-0 items-center justify-center gap-1 font-medium text-primary hover:underline @max-3xl/main:size-10"><span className="hidden @4xl/main:inline">View post</span><ArrowUpRight size={16} /></a>}
+        className="ml-auto inline-flex shrink-0 items-center justify-center gap-1 font-medium text-primary hover:underline @max-3xl/main:size-(--control)"><span className="hidden @4xl/main:inline">View post</span><ArrowUpRight size={16} /></a>}
     </div>
     <ol className="space-y-5 px-4 py-6 @3xl/main:px-6">
       {messages.map(m => <li key={m.id} aria-current={several && m.id === c.id ? 'true' : undefined} className={cn('flex flex-col gap-2', m.ours ? 'items-end' : 'items-start')}>
-        <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground"><span className={cn('font-medium', m.ours ? ours : 'text-foreground')}>{m.ours ? account : 'Viewer'}</span>
+        <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground"><span className={cn('font-medium', m.ours ? 'text-tint-foreground' : 'text-foreground')}>{m.ours ? account : 'Viewer'}</span>
           {m.ours && m.state === 'shadow' && <span>Preview only · never sent</span>}
           {m.ours && m.state && m.state !== 'replied' && m.state !== 'shadow' ? <Status tone={STATUS[m.state][1]}>{STATUS[m.state][0]}</Status> : <span>{ago(m.at)}</span>}
           {m.id === c.id && c.state !== 'review' && c.state !== 'unknown' && <Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status>}
           {several && m.id === c.id && c.state === 'review' && <span className="font-medium text-primary">Replying to this</span>}</p>
         <p className={cn('max-w-[min(88%,28rem)] rounded-[18px] px-4 py-3 text-base wrap-break-word whitespace-pre-wrap',
-          m.ours ? cn('rounded-br-[4px] bg-(--primary)/10 dark:bg-(--primary)/15', ours) : 'rounded-tl-[4px] bg-muted',
+          m.ours ? 'rounded-br-[4px] bg-tint text-tint-foreground' : 'rounded-tl-[4px] bg-muted',
           several && !m.ours && (m.id === c.id ? 'ring-2 ring-primary/50' : 'text-muted-foreground'))}>{m.body || 'Waiting for comment text'}</p>
       </li>)}
     </ol>
-    {c.error && c.state !== 'unknown' && <p className="px-4 pb-5 text-destructive @3xl/main:px-6">{c.error}</p>}
+    {c.state !== 'unknown' && <Message className="px-4 pb-5 @3xl/main:px-6">{c.error}</Message>}
     {c.state === 'unknown' && <div className="space-y-3 px-4 pb-5 @3xl/main:px-6">
       <div className="space-y-1 rounded-lg bg-warning/10 p-4 text-warning"><h3 className="flex items-center gap-2 text-base font-semibold"><CircleAlert size={16} />Delivery unconfirmed</h3>
         <p>Check the {network} post{!url && ` (${c.post_id})`} before marking this sent or not sent. We won’t retry automatically.</p></div>
-      {url && <Button className="@max-3xl/main:h-11 @max-3xl/main:w-full" nativeButton={false} render={<a href={url} target="_blank" rel="noreferrer noopener" />}>Check {network} post <ArrowUpRight /></Button>}
+      {url && <Button className="@max-3xl/main:w-full" nativeButton={false} render={<a href={url} target="_blank" rel="noreferrer noopener" />}>Check {network} post <ArrowUpRight /></Button>}
     </div>}
   </>;
 }

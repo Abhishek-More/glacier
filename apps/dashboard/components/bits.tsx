@@ -1,26 +1,48 @@
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, Film } from 'lucide-react';
 import Link from 'next/link';
 import type { Video } from '../lib/data';
-import { platform } from '../lib/format';
+import { platform, sentence } from '../lib/format';
 import { cn } from '../lib/utils';
 import { Avatar } from './client';
 
-export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
+export type Tone = 'neutral' | 'warning' | 'danger';
+export const TONES: Record<Tone, string> = { neutral: 'text-muted-foreground', warning: 'text-warning', danger: 'text-destructive' };
 
-/** Plain text. Only problems get an icon and a color. */
-export function Status({ tone, children }: { tone: Tone; children: React.ReactNode }) {
-  if (tone !== 'warning' && tone !== 'danger') return <span className="whitespace-nowrap text-muted-foreground">{children}</span>;
+/** The state of one thing, as plain text. Only problems get an icon and a color. `wrap` is for whole sentences. */
+export function Status({ tone = 'neutral', wrap, children }: { tone?: Tone; wrap?: boolean; children: React.ReactNode }) {
+  if (tone === 'neutral') return <span className={cn(!wrap && 'whitespace-nowrap', TONES.neutral)}>{children}</span>;
   return (
-    <span className={cn('inline-flex items-center gap-1.5 font-medium whitespace-nowrap', tone === 'warning' ? 'text-warning' : 'text-destructive')}>
-      <CircleAlert className="size-3.5 shrink-0" aria-hidden />
-      {children}
+    <span className={cn('inline-flex gap-1.5 font-medium', wrap ? 'items-start' : 'items-center whitespace-nowrap', TONES[tone])}>
+      <CircleAlert className={cn('size-3.5 shrink-0', wrap && 'mt-0.5')} aria-hidden />
+      {wrap ? <span className="min-w-0 wrap-anywhere">{children}</span> : children}
     </span>
   );
+}
+
+/** What came of something the person did, read out by screen readers: a problem, or with `ok` good news. Nothing without `children`. */
+export function Message({ ok, boxed, className, children, ...props }: { ok?: boolean; boxed?: boolean } & React.ComponentProps<'div'>) {
+  if (!children) return null;
+  return <div role={ok ? 'status' : 'alert'} className={cn('wrap-anywhere', ok ? 'text-muted-foreground' : 'text-destructive', boxed && 'rounded-lg bg-destructive/10 px-4 py-3', className)} {...props}>{children}</div>;
 }
 
 /** A small picture of a video: the thumbnail of one whose file was deleted, or a frame of the file. */
 export const Still = ({ src }: { src: string }) => src.endsWith('.jpg') ? <img src={src} alt="" className="size-full object-cover" />
   : <video src={`${src}#t=0.5`} aria-hidden muted playsInline preload="metadata" className="size-full object-cover" />;
+
+/** A `Still` in a gray box, which shows a film icon without one. `className` gives its size. */
+export function StillBox({ src, className }: { src?: string | null; className?: string }) {
+  return <span aria-hidden className={cn('grid shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground', className)}>
+    {src ? <Still src={src} /> : <Film size={16} />}
+  </span>;
+}
+
+/** A spot of the color that stands for something, such as a tag. */
+export const Dot = ({ color, className }: { color: string; className?: string }) =>
+  <span aria-hidden className={cn('size-2 shrink-0 rounded-full', className)} style={{ background: color }} />;
+
+/** A brand's first letter on its color. */
+export const BrandMark = ({ brand: { name, color }, className }: { brand: { name: string; color: string }; className?: string }) =>
+  <span aria-hidden className={cn('grid size-5 shrink-0 place-items-center rounded-sm text-xs font-semibold text-white', className)} style={{ background: color }}>{name[0]?.toUpperCase()}</span>;
 
 export function Panel({ title, action, children, className }: {
   title: string;
@@ -47,19 +69,7 @@ export function Unavailable() {
   return <Empty>This can't be loaded right now. See <Link href="/settings?view=health" className="text-primary">System health</Link>.</Empty>;
 }
 
-export function videoStatus(video: Video): [string, Tone] {
-  switch (video.status) {
-    case 'rendered': return ['Rendered', 'neutral'];
-    case 'drafted': return ['Drafted', 'accent'];
-    case 'scheduled': return ['Scheduled', 'success'];
-    case 'published': return ['Published', 'success'];
-  }
-}
-
-export function VideoStatus({ video }: { video: Video }) {
-  const [label, tone] = videoStatus(video);
-  return <Status tone={tone}>{label}</Status>;
-}
+export const VideoStatus = ({ video }: { video: Video }) => <Status>{sentence(video.status)}</Status>;
 
 export function ChannelCell({ name, picture, identifier, detail }: { name: string; picture?: string; identifier: string; detail?: string }) {
   return (
@@ -74,7 +84,7 @@ export function ChannelCell({ name, picture, identifier, detail }: { name: strin
 }
 
 export function TimerStopped() {
-  return <p role="alert" className="rounded-lg bg-destructive/10 px-4 py-3 text-destructive">
+  return <Message boxed>
     Scheduled posts won’t go out: the timer isn’t running. <a href="https://github.com/Abhishek-More/glacier#keep-the-timer-running" className="font-medium underline">Set it up</a>
-  </p>;
+  </Message>;
 }

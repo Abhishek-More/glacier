@@ -404,7 +404,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
       {connect}
       {!demo && <>
         <Chats current={opened} />
-        <Button variant="ghost" className="max-md:h-9" aria-label="New chat" onClick={() => {
+        <Button variant="ghost" aria-label="New chat" onClick={() => {
           uploads.take();
           openChat(null);
           if (opened) window.history.pushState(null, '', '/');
@@ -434,7 +434,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
             </div>}
           </div>
         </div>}
-        {started && away && <Button variant="outline" size="icon" aria-label="Jump to the latest" className="fade absolute bottom-3 left-1/2 -translate-x-1/2 max-md:size-9"
+        {started && away && <Button variant="outline" size="icon" aria-label="Jump to the latest" className="fade absolute bottom-3 left-1/2 -translate-x-1/2"
           onClick={() => { stick.current = true; scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }); }}><ArrowDown /></Button>}
       </div>
       <form className="relative mx-auto w-full max-w-180" onSubmit={event => { event.preventDefault(); submit(); }}>
@@ -528,7 +528,7 @@ function Chats({ current }: { current: string | null }) {
   }
   const found = list?.filter(c => c.title.toLowerCase().includes(query.trim().toLowerCase()));
   return <Popover open={open} onOpenChange={change}>
-    <PopoverTrigger render={<Button variant="ghost" className="max-md:h-9" aria-label="Chats" />}><History /><span className="max-sm:hidden">Chats</span></PopoverTrigger>
+    <PopoverTrigger render={<Button variant="ghost" aria-label="Chats" />}><History /><span className="max-sm:hidden">Chats</span></PopoverTrigger>
     <PopoverContent align="end" className="max-h-[min(30rem,70dvh)] w-85 max-w-[calc(100vw-2rem)] gap-0 p-0">
       <label className="flex h-10 shrink-0 items-center gap-2 border-b px-3 text-muted-foreground"><Search size={16} aria-hidden />
         <input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label="Search chats" placeholder="Search chats"

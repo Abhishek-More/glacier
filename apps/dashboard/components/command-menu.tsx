@@ -8,6 +8,8 @@ import { useEffect, useEffectEvent, useRef, useState, useTransition } from 'reac
 import { setCommentsPaused } from '../app/comments/actions';
 import type { FoundVideo, Results } from '../app/search/route';
 import type { Role } from '../lib/session';
+import { sentence } from '../lib/format';
+import { Message } from './bits';
 import { SECTIONS, type Section } from './nav';
 import { Button } from './ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from './ui/dialog';
@@ -150,7 +152,7 @@ function Menu({ studio, role, close }: { studio: boolean; role?: Role; close: ()
       detail: href === '/comments' && comments?.waiting ? `${comments.waiting} need${comments.waiting === 1 ? 's' : ''} a reply` : undefined,
     })) },
     { value: q ? 'Videos' : 'Recent videos', rows: videos.map(({ id, title, status }) => ({
-      id: `/videos/${id}`, label: title, icon: Clapperboard, detail: status[0].toUpperCase() + status.slice(1),
+      id: `/videos/${id}`, label: title, icon: Clapperboard, detail: sentence(status),
     })) },
   ];
   // The list gets ids, which stay equal between renders, so the highlight stays on its row when others arrive.
@@ -164,7 +166,7 @@ function Menu({ studio, role, close }: { studio: boolean; role?: Role; close: ()
         className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground" />
       <DialogClose render={<Button variant="ghost" size="icon" className="-mr-2 md:hidden" />}><X /><span className="sr-only">Close</span></DialogClose>
     </div>
-    {problem && <p role="alert" className="border-b px-5 py-2.5 text-destructive">{problem}</p>}
+    <Message className="border-b px-5 py-2.5">{problem}</Message>
     <Autocomplete.List aria-label="Commands and videos"
       className="max-h-[min(26.5rem,calc(100dvh-8rem))] scroll-py-2 overflow-y-auto overscroll-contain px-2 pt-1 pb-2 outline-none data-empty:p-0 md:max-h-[min(26.5rem,calc(100dvh-15rem))]">
       {(group: { value: string; items: string[] }) => <Autocomplete.Group key={group.value} items={group.items}>

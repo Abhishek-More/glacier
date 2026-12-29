@@ -28,7 +28,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
     <head><script dangerouslySetInnerHTML={{ __html: THEME }} /></head><body>
     <ThemeSync />
-    <SidebarProvider style={{ '--sidebar-width': 'calc(var(--spacing) * 55)', '--header-height': 'calc(var(--spacing) * 11)' } as React.CSSProperties}>
+    <SidebarProvider style={{ '--sidebar-width': 'calc(var(--spacing) * 55)' } as React.CSSProperties}>
       <Suspense fallback={<SidebarNav />}><Navigation /></Suspense>
       <SidebarInset><Suspense><Demo /></Suspense>{children}</SidebarInset>
     </SidebarProvider>

@@ -3,6 +3,7 @@
 import { ChevronRight, Ellipsis, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
+import { Message } from '../../components/bits';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
@@ -20,10 +21,6 @@ const PROVIDERS = [
   ['instagram', 'Instagram', 'A professional account linked to a Facebook Page'],
   ['youtube', 'YouTube', 'Connect a channel with Google'],
 ] as const;
-
-function Alert({ message, className }: { message: string; className?: string }) {
-  return message ? <p role="alert" className={cn('text-destructive', className)}>{message}</p> : null;
-}
 
 /** Plain links: the sign-in happens on Google's or Meta's own page, then comes back here. `guide` is for customers, who bring their own Meta app. */
 export function Connect({ guide }: { guide: boolean }) {
@@ -61,7 +58,7 @@ function BrandForm({ id, brand, brands, last }: { id: string; brand?: string; br
     {choice === 'new' && <Input name="name" required maxLength={80} aria-label="Brand name" placeholder="Brand name" />}
     {choice !== (brand ?? '') && <Button type="submit" disabled={pending || !choice} aria-busy={pending}>Save brand</Button>}
     <p className="text-muted-foreground">A brand groups accounts for posting, comments and analytics.</p>
-    <Alert message={error} />
+    <Message>{error}</Message>
   </form>;
 }
 
@@ -85,16 +82,16 @@ export function Manage({ id, name, identifier, queued, brand, brands, owner }: {
         </div>
         <form action={remove} className="flex flex-col gap-3 p-4">
           <input type="hidden" name="id" value={id} />
-          <div className="rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive">
+          <Message boxed role="note">
             <p className="font-medium">Disconnecting signs this account out</p>
             <p>Its drafts, scheduled and failed posts are deleted{queued ? ` (${queued} scheduled in the next 30 days)` : ''}. Reconnecting won't restore them.</p>
-          </div>
+          </Message>
           <Label className="items-start leading-normal font-normal">
             <Checkbox name="confirm" required className="mt-0.5" />
             <span>I understand that {name}’s unpublished posts will be deleted.</span>
           </Label>
           <Button type="submit" variant="destructive" disabled={removing} aria-busy={removing}>Disconnect</Button>
-          <Alert message={removeError} />
+          <Message>{removeError}</Message>
         </form>
       </>}
     </PopoverContent>
@@ -106,6 +103,6 @@ export function Forget({ id }: { id: string }) {
   return <form action={run} className="flex flex-col items-end">
     <input type="hidden" name="id" value={id} />
     <Button type="submit" variant="ghost" disabled={pending} data-nav-row>Remove</Button>
-    <Alert message={error} className="w-max max-w-52 pb-2 text-right whitespace-normal" />
+    <Message className="w-max max-w-52 pb-2 text-right whitespace-normal">{error}</Message>
   </form>;
 }

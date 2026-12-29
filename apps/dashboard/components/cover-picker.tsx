@@ -4,6 +4,7 @@ import { Image as ImageIcon, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { MAX_COVER_BYTES, uploadCover } from '../app/publishing/new/upload';
 import { clock } from '../lib/format';
+import { Message } from './bits';
 import { Button } from './ui/button';
 
 /** A stored JPEG. `ms` is the moment in the video it shows, or null for an image of its own. */
@@ -125,7 +126,7 @@ export function CoverPicker({ video, value, onChange, onBusy }: {
           }} />
         </div>
         <p className="text-muted-foreground">YouTube only takes covers from accounts with a verified phone number.</p>
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        <Message>{error}</Message>
       </div>
     </div>}
   </section>;

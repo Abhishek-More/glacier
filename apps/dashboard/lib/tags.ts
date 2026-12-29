@@ -2,7 +2,7 @@ import 'server-only';
 import type postgres from 'postgres';
 import { read } from './data';
 
-export type Tag = { id: string; name: string; /** 1 to 6, for var(--chart-N). */ color: number };
+export type Tag = { id: string; name: string; /** 1 to 6, for chartColor(). */ color: number };
 export type TagUse = Tag & { posts: number };
 
 export const tags = () => read(async tx => [...await tx<Tag[]>`select id, name, color from tags order by lower(name)`]);

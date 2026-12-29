@@ -69,10 +69,10 @@ export function SidebarNav({ path, studio, role, onSearch }: { path?: string; st
         <div className="flex h-(--header-height) items-center justify-between max-md:my-1">
           <SidebarMenuButton className="w-auto text-foreground" render={<Link href="/" />}><Logo className="text-sm [&_svg]:size-4" /></SidebarMenuButton>
           <SidebarMenuButton aria-label="Search" aria-keyshortcuts="Meta+K Control+K" title="Search (⌘K or Ctrl+K)" onClick={onSearch}
-            className="size-7 justify-center p-0 max-md:size-10"><Search /></SidebarMenuButton>
+            className="size-(--control) justify-center p-0"><Search /></SidebarMenuButton>
         </div>
         {role !== 'viewer' && <SidebarMenuButton render={<Link href="/publishing/new" />} aria-keyshortcuts="C"
-          className="h-7.5 border border-input bg-popover font-medium text-foreground">
+          className="border border-input bg-popover font-medium text-foreground">
           <SquarePen />
           <span>Compose</span>
           <span aria-hidden className="ml-auto text-xs font-normal text-muted-foreground max-md:hidden">C</span>

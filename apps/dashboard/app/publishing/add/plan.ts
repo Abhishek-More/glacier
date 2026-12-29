@@ -7,8 +7,7 @@ import { nextTimes } from '../../../lib/slots';
 import { MAX_CHANNELS, type Brand as BaseBrand, type Destination } from '../new/types';
 import { brandKey, fileKey, parseTime, type Line } from './files';
 
-/** `color` is 1 to 6, for var(--chart-N). */
-export type Brand = BaseBrand & { color: number };
+export type Brand = BaseBrand & { color: string };
 
 /** One video on its way out. */
 export type Row = {

@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, CircleDashed, Clapperboard, Ellipsis, LoaderCircle, RotateCw, Trash2, Upload } from 'lucide-react';
 import { memo, useState } from 'react';
+import { BrandMark, Message } from '../../../components/bits';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { TagName, TagPicker } from '../../../components/tag-picker';
 import { Button } from '@/components/ui/button';
@@ -26,11 +27,6 @@ export const when = (at: number, zone: string) => {
   const part = (options: Intl.DateTimeFormatOptions) => new Date(at).toLocaleString('en-US', { timeZone: zone, ...options });
   return `${part({ weekday: 'short', month: 'short', day: 'numeric' })}, ${part({ hour: 'numeric', minute: '2-digit' })}`;
 };
-
-export function Mark({ brand, className }: { brand: Brand; className?: string }) {
-  return <span aria-hidden style={{ background: `var(--chart-${brand.color})` }}
-    className={cn('grid size-5 shrink-0 place-items-center rounded-sm text-xs font-semibold text-white', className)}>{brand.name[0]?.toUpperCase()}</span>;
-}
 
 /** The real select lies invisibly over whatever shows the choice. */
 function BrandSelect({ value, brands, className, onChange, children }: {
@@ -75,7 +71,7 @@ export function TimeForm({ at, zone, submit, onPick, children }: {
     </div>
     <p className="text-muted-foreground">{zoneLabel(zone)}</p>
     {children}
-    {error && <p role="alert" className="text-destructive">{error}</p>}
+    <Message>{error}</Message>
     <Button type="submit">{submit}</Button>
   </form>;
 }
@@ -90,7 +86,7 @@ function When({ row, at, zone, now, onChange, className }: {
     onChange({ at, notes: { ...row.notes, time: undefined } });
   }
   return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger className={cn('-mx-1.5 rounded-md px-1.5 py-1 text-left font-medium outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', className)}>
+    <PopoverTrigger className={cn('-mx-1.5 rounded-md px-1.5 py-1 text-left font-medium hover:bg-accent focus-ring', className)}>
       {at ? when(at, zone) : 'Pick a time'}
       {row.at !== null && <span className="block text-xs font-normal text-muted-foreground">Set by hand</span>}
     </PopoverTrigger>
@@ -108,7 +104,7 @@ function Caption({ text, writing, onChange }: { text: string; writing: boolean; 
   if (editing) return <Textarea autoFocus aria-label="Caption" value={text} onChange={e => onChange(e.target.value)} onBlur={() => setEditing(false)}
     onKeyDown={e => { if (e.key === 'Escape') setEditing(false); }} className="my-1 max-h-60" />;
   return <button type="button" onClick={() => setEditing(true)} aria-label={text ? `Edit caption: ${text}` : undefined}
-    className={cn('block max-w-full truncate rounded-sm text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50', text ? 'text-muted-foreground hover:text-foreground' : 'font-medium text-primary')}>
+    className={cn('block max-w-full truncate rounded-sm text-left focus-ring', text ? 'text-muted-foreground hover:text-foreground' : 'font-medium text-primary')}>
     {text || 'Add a caption'}
   </button>;
 }
@@ -120,7 +116,7 @@ function Problem({ row, problem, onRetry }: { row: Row; problem: string | null; 
   if (!text) return null;
   return <p className={cn('wrap-anywhere', bad ? 'text-destructive' : 'text-warning')}>
     {text}
-    {row.uploadError && <button type="button" onClick={onRetry} className="ml-1.5 inline-flex items-center gap-1 rounded-sm font-medium underline underline-offset-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"><RotateCw size={12} aria-hidden />Retry</button>}
+    {row.uploadError && <button type="button" onClick={onRetry} className="ml-1.5 inline-flex items-center gap-1 rounded-sm font-medium underline underline-offset-2 focus-ring"><RotateCw size={12} aria-hidden />Retry</button>}
   </p>;
 }
 
@@ -153,14 +149,14 @@ export const VideoRow = memo(function VideoRow({ checked, onCheck, onOpen, ...pr
         <Thumb row={row} progress={progress} className="h-[60px] w-[42px] rounded-lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <input aria-label="Title" placeholder="Add a title" value={row.title} onChange={e => change({ title: e.target.value })}
-            className="-ml-1.5 h-5 w-full truncate rounded-sm bg-transparent px-1.5 font-medium outline-none placeholder:text-muted-foreground hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50" />
+            className="-ml-1.5 h-5 w-full truncate rounded-sm bg-transparent px-1.5 font-medium placeholder:text-muted-foreground hover:bg-accent focus-ring" />
           <Caption text={captionOf(row, brand)} writing={writing} onChange={caption => change({ caption })} />
         </div>
       </div>
       <div inert={locked} className={cn('min-w-0 pr-6', locked && 'opacity-60')}>
         <BrandSelect value={row.brandId} brands={brands} onChange={id => change(toBrand(row, id))}
           className={brand ? 'w-fit max-w-full' : 'h-(--control) justify-between border border-warning/60 px-2.5 font-medium text-warning'}>
-          {brand ? <><Mark brand={brand} /><span className="truncate font-medium">{brand.name}</span></>
+          {brand ? <><BrandMark brand={brand} /><span className="truncate font-medium">{brand.name}</span></>
             : <>Choose a brand<ChevronDown size={14} aria-hidden /></>}
         </BrandSelect>
       </div>
@@ -201,7 +197,7 @@ export const VideoRow = memo(function VideoRow({ checked, onCheck, onOpen, ...pr
         <div className="relative w-fit empty:hidden">{issue}</div>
       </div>
       {brand ? <ChevronRight size={16} className="text-muted-foreground" aria-hidden />
-        : <BrandSelect value={null} brands={brands} onChange={id => change(toBrand(row, id))} className="h-10 shrink-0 gap-1.5 border border-warning/60 px-3 font-medium text-warning">Brand<ChevronDown size={15} aria-hidden /></BrandSelect>}
+        : <BrandSelect value={null} brands={brands} onChange={id => change(toBrand(row, id))} className="h-(--control) shrink-0 gap-1.5 border border-warning/60 px-3 font-medium text-warning">Brand<ChevronDown size={15} aria-hidden /></BrandSelect>}
     </div>
   </li>;
 });
@@ -222,18 +218,18 @@ export function VideoEditor({ row, at, problem, progress, brands, destinations, 
         <Field><FieldLabel htmlFor="video-caption">Caption</FieldLabel>
           <Textarea id="video-caption" readOnly={writing} placeholder="Write a caption…" className="max-h-48" value={captionOf(row, brand)} onChange={e => change({ caption: e.target.value })} /></Field>
         <Field><FieldLabel>Brand</FieldLabel>
-          <BrandSelect value={row.brandId} brands={brands} onChange={id => change(toBrand(row, id))} className="h-10 border border-input px-3">
-            {brand ? <Mark brand={brand} /> : <CircleDashed size={16} className="text-warning" aria-hidden />}
+          <BrandSelect value={row.brandId} brands={brands} onChange={id => change(toBrand(row, id))} className="h-(--control) border border-input px-2.5">
+            {brand ? <BrandMark brand={brand} /> : <CircleDashed size={16} className="text-warning" aria-hidden />}
             <span className="flex-1 truncate">{brand?.name ?? 'Choose a brand'}</span><ChevronDown size={15} className="text-muted-foreground" aria-hidden />
           </BrandSelect></Field>
         {channels.length > 0 && <div role="group" aria-label="Channels" className="flex flex-col">
           <p className="font-medium">Goes to</p>
-          {channels.map(d => <label key={d.id} className="flex min-h-10 items-center gap-2.5">
+          {channels.map(d => <label key={d.id} className="flex min-h-(--row) items-center gap-2.5">
             <PlatformIcon identifier={d.identifier} size={16} /><span className="min-w-0 flex-1 truncate">{account(d)}</span>
             <Checkbox disabled={locked} checked={!row.off.includes(d.id)} onCheckedChange={() => change({ off: toggled(row.off, d.id) })} />
           </label>)}
         </div>}
-        {brand && <Field><FieldLabel>Date and time</FieldLabel><When row={row} at={at} zone={zone} now={now} onChange={change} className="mx-0 min-h-10 border border-input px-3 py-2" /></Field>}
+        {brand && <Field><FieldLabel>Date and time</FieldLabel><When row={row} at={at} zone={zone} now={now} onChange={change} className="mx-0 min-h-(--control) border border-input px-2.5" /></Field>}
         <Field><FieldLabel>Tags</FieldLabel><TagPicker tags={tags} value={row.tags} onChange={tags => change({ tags })} /></Field>
       </fieldset>
       <DialogFooter className="flex-row justify-between">

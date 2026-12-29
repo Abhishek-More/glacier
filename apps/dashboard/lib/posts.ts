@@ -142,9 +142,9 @@ export const excerpt = (content: string) => content.replace(/^\s*I earn commissi
 
 export const POST_STATE = {
   DRAFT: ['Draft', 'neutral'],
-  QUEUE: ['Scheduled', 'accent'],
-  PUBLISHING: ['Publishing', 'accent'],
-  PUBLISHED: ['Published', 'success'],
+  QUEUE: ['Scheduled', 'neutral'],
+  PUBLISHING: ['Publishing', 'neutral'],
+  PUBLISHED: ['Published', 'neutral'],
   ERROR: ['Failed', 'danger'],
 } as const;
 export const postStatus = (post: Post): readonly [string, Tone] => post.needsApproval ? ['Needs approval', 'warning'] : POST_STATE[post.state];

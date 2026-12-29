@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { MAX_CHANNELS, MAX_FIRST_COMMENT, occurrences, REPEATS, type PublishInput } from '../app/publishing/new/types';
 import { currentLinks } from './channel-mapping';
 import { write } from './data';
-import { platform, zoneLabel } from './format';
+import { count, platform, zoneLabel } from './format';
 import { platformOptions, PostOptions } from './post-options';
 import { currentChannels } from './posts';
 import { expireDue, syncVideo } from './queue';
@@ -59,8 +59,6 @@ class Refuse extends Error {
 
 // Each repeat is a request of its own, the same one every time it is sent. Postgres reads 32 hex digits as a uuid.
 const requestOf = (id: string, i: number) => i ? createHash('sha256').update(`${id}:${i}`).digest('hex').slice(0, 32) : id;
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 /**
  * Adds one post per channel to the queue, for each time it repeats, all or none. Sending the same request again adds nothing. With `approval`, whatever was

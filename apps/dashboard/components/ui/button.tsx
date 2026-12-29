@@ -7,7 +7,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-transparent bg-primary text-primary-foreground hover:bg-primary/80",
+        default: "border-transparent bg-primary-fill text-primary-foreground hover:bg-primary-fill/80",
         outline:
           "border-input bg-card text-foreground hover:bg-muted aria-expanded:bg-muted",
         secondary:
@@ -21,11 +21,9 @@ const buttonVariants = cva(
       size: {
         default:
           "h-(--control) gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
-        xs: "h-6 gap-1 px-2 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1 px-2.5 has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5",
         lg: "h-(--control-lg) gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
         icon: "size-(--control)",
-        "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
+        // Inside something small, such as a chip. The same on every screen.
         "icon-sm": "size-7",
         "icon-lg": "size-(--control-lg) [&_svg:not([class*='size-'])]:size-4",
       },

@@ -1,5 +1,5 @@
 import { bestTimes, ENOUGH, median, ratedPosts, WINDOW, type BestTime, type Rated } from '../../lib/best-times';
-import { clockTime, platform, zoneLabel } from '../../lib/format';
+import { clockTime, count, platform, zoneLabel } from '../../lib/format';
 import { outsidePosts } from '../../lib/native-analytics';
 import { excerpt, posts, postsBetween, settle } from '../../lib/posts';
 import { postTags } from '../../lib/tags';
@@ -18,7 +18,6 @@ export type Insights = { takeaways: Takeaway[]; times: { zone: string; needs: nu
 
 const typical = (posts: Rated[]) => median(posts.map(p => p.ratio))!;
 const percent = (ratio: number) => `${Math.round(100 * (ratio - 1))}%`;
-const count = (n: number, noun: string) => `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`;
 
 /** How much better the first group typically does, or null when either is too small or the gap is slight. */
 function lead(group: Rated[], others: Rated[]) {

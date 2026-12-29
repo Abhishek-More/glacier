@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Dot } from '../../components/bits';
 import { Checkbox } from '../../components/ui/checkbox';
 import { Label } from '../../components/ui/label';
 import { RadioGroup, RadioGroupPill } from '../../components/ui/radio-group';
@@ -121,7 +122,7 @@ export function Overview({ report }: { report: PageReport }) {
       <div className="mt-3.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-muted-foreground">
         <ul aria-label="Chart legend" className="grid min-w-0 grid-cols-2 gap-x-5 gap-y-2 max-@2xl:w-full @2xl:flex @2xl:flex-wrap">
           {chart.stacks.map(s => <li key={s.id} className="flex min-w-0 items-center gap-1.5 tabular-nums">
-            <span aria-hidden className="size-2 shrink-0 rounded-xs" style={{ background: s.color }} />
+            <Dot color={s.color} className="rounded-xs" />
             <span className="truncate" title={s.name}>{s.name}</span>
             <span className="font-medium text-foreground" title={value(s)?.toLocaleString('en-US')}>{fmt(metric, value(s))}</span>
           </li>)}

@@ -2,7 +2,7 @@ import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { cache, Suspense } from 'react';
 import { Access } from '../../components/access';
-import { Empty, Status, Unavailable, type Tone } from '../../components/bits';
+import { Message, Empty, Status, Unavailable, type Tone } from '../../components/bits';
 import { Avatar, Refresh } from '../../components/client';
 import { FilterMenu } from '../../components/filter-menu';
 import { PlatformIcon } from '../../components/platform-icon';
@@ -129,7 +129,7 @@ async function Channels({ searchParams }: Search) {
   return <>
     {!open && <div className="border-b px-4 py-3 md:px-5"><Access /></div>}
     <Refresh />
-    {note && <p role={saved ? 'status' : 'alert'} className={cn('border-b px-4 py-3 md:px-5', saved ? 'text-muted-foreground' : 'text-destructive')}>{note}</p>}
+    <Message ok={saved} className="border-b px-4 py-3 md:px-5">{note}</Message>
     <Accounts {...page} />
     {!!brands.length && <section aria-labelledby="brands">
       <div className="flex flex-col gap-x-2 border-b px-4 py-6 md:flex-row md:items-baseline md:px-5">

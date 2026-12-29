@@ -1,14 +1,15 @@
 'use client';
 
-import { Download, Search, X } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import { Dot } from '../../components/bits';
 import { FilterFrame } from '../../components/filter-menu';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu';
-import { Input } from '../../components/ui/input';
+import { SearchInput } from '../../components/ui/input';
 import { platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { Dates } from './dates';
@@ -36,8 +37,6 @@ function useFilters(options: Options) {
     toggleChannel: (id: string) => go({ channel: flip(channels.map(c => c.id), id) }),
   };
 }
-
-const Dot = ({ color }: { color: string }) => <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />;
 
 /** What the page is narrowed to, each with a way to undo it. */
 export function ActiveFilters({ options }: { options: Options }) {
@@ -93,14 +92,11 @@ function Choices({ options, today, filters }: { options: Options; today: string;
     {options.brands.length > 1 && <section aria-labelledby="filter-brand">
       <h3 id="filter-brand" className={heading}>Brand</h3>
       <ul>{listed.map(b => row(b.id, brands.includes(b), () => toggleBrand(b.id), <><Dot color={b.color} /><span className="truncate">{b.name}</span></>))}</ul>
-      {listed.length < options.brands.length && <Button variant="link" size="sm" onClick={() => setEvery(true)} className="ml-6.5 px-0">Show {options.brands.length - listed.length} more</Button>}
+      {listed.length < options.brands.length && <Button variant="link" onClick={() => setEvery(true)} className="ml-6.5 px-0">Show {options.brands.length - listed.length} more</Button>}
     </section>}
     {options.channels.length > 1 && <section aria-labelledby="filter-channel">
       <h3 id="filter-channel" className={heading}>Channel</h3>
-      <div className="relative">
-        <Search size={16} aria-hidden className="absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" aria-label="Find a channel" placeholder="Find a channel" value={search} onChange={e => setSearch(e.target.value)} className="h-(--row) pl-8.5" />
-      </div>
+      <SearchInput aria-label="Find a channel" placeholder="Find a channel" value={search} onChange={e => setSearch(e.target.value)} className="h-(--row)" />
       <ul className="mt-1.5 max-h-[calc(var(--row)*4.5)] overflow-y-auto">
         {found.map(c => row(c.id, channels.includes(c), () => toggleChannel(c.id), <>
           <PlatformIcon identifier={c.identifier} size={16} /><span className="truncate">{c.name}</span>

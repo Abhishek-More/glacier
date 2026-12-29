@@ -1,6 +1,7 @@
 import * as React from "react"
 import { Input as InputPrimitive } from "@base-ui/react/input"
 import { cn } from "cn"
+import { Search } from "lucide-react"
 
 function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   return (
@@ -16,4 +17,14 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   )
 }
 
-export { Input }
+/** A search field with its icon. `className` is for the box around both, which also sets the height. */
+function SearchInput({ className, ...props }: Omit<React.ComponentProps<"input">, "type">) {
+  return (
+    <span className={cn("relative block h-(--control) min-w-0", className)}>
+      <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input type="search" className="h-full pl-8.5" {...props} />
+    </span>
+  )
+}
+
+export { Input, SearchInput }

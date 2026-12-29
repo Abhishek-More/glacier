@@ -2,7 +2,7 @@ import { CircleAlert, FileCheck, Link2Off, MessageSquare, RadioTower, type Lucid
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { waitingComments } from '../lib/comments';
-import { ago, platform, today } from '../lib/format';
+import { count, ago, platform, today } from '../lib/format';
 import { channels, posts, settle } from '../lib/posts';
 import { isDemo } from '../lib/session';
 import { can } from '../lib/studio';
@@ -11,7 +11,6 @@ import { zone } from '../lib/zone';
 import { Ask } from './chat';
 
 const WEEK = 7 * 86_400_000;
-const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 /** `ask` starts a chat about it, `href` opens the page that fixes it. */
 type Item = { icon: LucideIcon; color?: string; title: string; detail: string; action: string } & ({ ask: string } | { href: string });
@@ -49,12 +48,12 @@ export async function Attention() {
   }
   const drafts = editor ? (feed ?? []).filter(p => p.state === 'DRAFT' && p.needsApproval) : [];
   if (drafts.length) items.push({
-    icon: FileCheck, title: `${plural(drafts.length, 'draft')} need${drafts.length === 1 ? 's' : ''} approval`,
+    icon: FileCheck, title: `${count(drafts.length, 'draft')} need${drafts.length === 1 ? 's' : ''} approval`,
     detail: 'They don’t go out until you approve them', action: 'Review', href: '/publishing?view=approval',
   });
   if (editor && comments?.count) items.push({
     icon: MessageSquare,
-    title: `${plural(comments.count, 'comment')} need${comments.count === 1 ? 's' : ''} a reply`,
+    title: `${count(comments.count, 'comment')} need${comments.count === 1 ? 's' : ''} a reply`,
     detail: `Oldest is from ${ago(comments.oldest!)}`, action: 'Go through them', ask: 'Go through the comments that need a reply with me',
   });
   if (broken.length) {
@@ -63,7 +62,7 @@ export async function Attention() {
       icon: Link2Off, color: 'text-warning',
       title: broken.length > 1 ? `${broken.length} accounts are disconnected`
         : `${first.name} is ${first.disabled ? 'turned off for' : 'disconnected from'} ${platform(first.identifier).name}`,
-      detail: blocked ? `${plural(blocked, 'scheduled post')} can’t go out` : 'New posts can’t go out',
+      detail: blocked ? `${count(blocked, 'scheduled post')} can’t go out` : 'New posts can’t go out',
       action: owner && broken.length === 1 && !first.disabled ? 'Reconnect' : 'Open channels', href: '/channels',
     });
   }

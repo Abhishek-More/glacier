@@ -83,8 +83,8 @@ async function Allow({ searchParams }: Pick<PageProps<'/auth/authorize'>, 'searc
         : app ? 'Claude asks you before each change. Keep it that way: it also reads comments from strangers.'
         : 'Set it to ask you before each change. It also reads comments from strangers.'}</p>
       <div className="grid grid-cols-2 gap-2.5">
-        <a href={backToApp(request, origin, { error: 'access_denied' })} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'max-md:h-11')}>Cancel</a>
-        <Button type="submit" size="lg" className="max-md:h-11">Allow</Button>
+        <a href={backToApp(request, origin, { error: 'access_denied' })} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }))}>Cancel</a>
+        <Button type="submit" size="lg">Allow</Button>
       </div>
     </form>
     <p className="max-w-110 text-center wrap-anywhere text-muted-foreground">You’ll go back to {back}{app === 'claude-code' && '. Only allow this if you just started it in Claude Code'}</p>

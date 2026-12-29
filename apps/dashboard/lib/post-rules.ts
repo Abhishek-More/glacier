@@ -1,4 +1,4 @@
-import { platform } from './format';
+import { count, platform } from './format';
 import { captionLimit } from './hashtags';
 import type { Post } from './posts';
 
@@ -51,5 +51,5 @@ export function textProblem(identifier: string, account: string, title: string, 
   if (key === 'youtube' && !title) return `Add a YouTube title for ${account}.`;
   if (key !== 'instagram' && title.length > 100) return 'Keep titles to 100 characters.';
   const over = caption.length - textLimit(identifier);
-  return over > 0 ? `Shorten the caption by ${over.toLocaleString('en-US')} character${over === 1 ? '' : 's'} for ${account} on ${name}.` : null;
+  return over > 0 ? `Shorten the caption by ${count(over, 'character')} for ${account} on ${name}.` : null;
 }

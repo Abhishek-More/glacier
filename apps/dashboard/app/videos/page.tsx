@@ -2,7 +2,7 @@ import { ArrowUpDown } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { cache, Suspense } from 'react';
-import { Empty, VideoStatus } from '../../components/bits';
+import { Empty, Still, VideoStatus } from '../../components/bits';
 import { HoverLink, Refresh } from '../../components/client';
 import { FilterMenu, LinkMenu } from '../../components/filter-menu';
 import { Fresh, Shell, ShellLoading } from '../../components/shell';
@@ -157,10 +157,10 @@ async function Library({ searchParams }: Search) {
       <div className="grid grid-cols-2 gap-x-4 gap-y-5 @xl/main:grid-cols-3 @4xl/main:grid-cols-4 @min-[75rem]/main:grid-cols-6">
         {list.map(v => (
           <HoverLink key={v.id} href={`/videos/${v.id}`} data-nav-row
-            className="group flex min-w-0 flex-col gap-2 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+            className="group flex min-w-0 flex-col gap-2 rounded-lg focus-ring">
             <div className="relative aspect-[9/16] overflow-hidden rounded-lg bg-muted transition-opacity group-hover:opacity-90">
               {v.thumbnail_url ? <img src={v.thumbnail_url} alt="" loading="lazy" className="size-full object-cover" />
-                : v.preview_url ? <video src={`${v.preview_url}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
+                : v.preview_url ? <Still src={v.preview_url} />
                 : <span className="flex size-full items-center justify-center p-4 text-center text-muted-foreground">
                     No preview
                   </span>}

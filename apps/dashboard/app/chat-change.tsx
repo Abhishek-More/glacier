@@ -1,16 +1,15 @@
 'use client';
 
-import { ArrowRight, Check, CircleAlert, Film, LoaderCircle } from 'lucide-react';
+import { ArrowRight, Check, CircleAlert, LoaderCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { Message, StillBox } from '../components/bits';
 import { PlatformIcon } from '../components/platform-icon';
 import { Button } from '../components/ui/button';
 import { MAX_REPLY, type ChangeView, type Decision } from '../lib/chat';
 import { platform } from '../lib/format';
 import { cn } from '../lib/utils';
 import { decide } from './chat-actions';
-
-const BUTTON = 'max-md:h-10 max-md:px-4';
 
 const Platforms = ({ list }: { list: string[] }) => <span className="flex shrink-0 items-center gap-2">{list.map((p, i) => <span key={i}>
   <PlatformIcon identifier={p} size={16} /><span className="sr-only">{platform(p).name}</span></span>)}</span>;
@@ -23,9 +22,7 @@ function Item({ item, only }: { item: NonNullable<ChangeView['items']>[number]; 
   </p>;
   return <div className={cn('text-sm', only ? 'space-y-3' : 'py-3')}>
     <div className="flex items-center gap-3">
-      {item.preview !== undefined && <span className="grid h-11 w-15.5 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
-        {item.preview ? <video src={`${item.preview}#t=0.5`} aria-hidden muted playsInline preload="metadata" className="size-full object-cover" /> : <Film size={16} aria-hidden />}
-      </span>}
+      {item.preview !== undefined && <StillBox src={item.preview} className="h-11 w-15.5" />}
       <div className="min-w-0 flex-1">
         <p className="font-medium">{item.title}</p>
         <div className="flex flex-wrap items-center gap-x-2.5 text-muted-foreground">{item.detail}{item.platforms && <Platforms list={item.platforms} />}</div>
@@ -94,7 +91,7 @@ export function ChangeCard({ id, view, decision, onDecided }: { id: string; view
   if (state === 'done' || (state === 'failed' && decision.results)) {
     return <div ref={card} tabIndex={-1} role="status" className="rise outline-none">
       <Receipt decision={decision} busy={busy} onUndo={() => choose('undo')} onAgain={state === 'failed' ? () => choose('confirm') : undefined} />
-      {problem && <p role="alert" className="mt-2 text-sm text-destructive">{problem}</p>}
+      <Message className="mt-2 text-sm">{problem}</Message>
     </div>;
   }
   const { items = [], rows, comment, text, note } = view;
@@ -125,11 +122,11 @@ export function ChangeCard({ id, view, decision, onDecided }: { id: string; view
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
     </div>
     <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
-      <Button className={BUTTON} variant={view.danger ? 'destructive' : 'default'} disabled={busy || draft?.trim() === ''} aria-busy={busy} onClick={() => choose('confirm')}>
+      <Button variant={view.danger ? 'destructive' : 'default'} disabled={busy || draft?.trim() === ''} aria-busy={busy} onClick={() => choose('confirm')}>
         {(pending === 'confirm' || state === 'working') && <LoaderCircle className="animate-spin" aria-hidden />}{view.confirm}</Button>
-      {reply !== undefined && draft === null && <Button className={BUTTON} variant="outline" disabled={busy} onClick={() => setDraft(reply)}>Edit</Button>}
-      <Button className={BUTTON} variant="ghost" disabled={busy} onClick={() => draft === null ? choose('dismiss') : setDraft(null)}>{draft === null ? view.dismiss : 'Cancel'}</Button>
-      {problem && <p role="alert" className="w-full text-sm text-destructive">{problem}</p>}
+      {reply !== undefined && draft === null && <Button variant="outline" disabled={busy} onClick={() => setDraft(reply)}>Edit</Button>}
+      <Button variant="ghost" disabled={busy} onClick={() => draft === null ? choose('dismiss') : setDraft(null)}>{draft === null ? view.dismiss : 'Cancel'}</Button>
+      <Message className="w-full text-sm">{problem}</Message>
     </div>
   </div>;
 }

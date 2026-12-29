@@ -3,7 +3,7 @@ import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Fragment, Suspense } from 'react';
-import { ChannelCell, Empty, Status, VideoStatus } from '../../../components/bits';
+import { ChannelCell, Empty, Message, Status, VideoStatus } from '../../../components/bits';
 import { LocalTime, Refresh } from '../../../components/client';
 import { Fresh, Shell, ShellLoading } from '../../../components/shell';
 import { Button } from '@/components/ui/button';
@@ -35,7 +35,7 @@ const describe = (v: Visual) => [
   v.face && `${v.face} face`,
   v.path && `${words(v.path)} path`,
 ].filter(Boolean).join(' · ');
-const LABEL_TONE = { bad: 'danger', good: 'success', neutral: 'neutral' } as const;
+const LABEL_TONE = { bad: 'danger', good: 'neutral', neutral: 'neutral' } as const;
 
 async function Detail({ params }: { params: Promise<{ id: string }> }) {
   await studioPage();
@@ -57,7 +57,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   return <>
     <Refresh />
     <div className="flex min-h-11 flex-wrap items-center gap-2 border-b px-4 py-1.5 md:px-5 @max-xs/main:[&_svg]:hidden">
-      <Link href="/videos" className="mr-auto flex h-(--control) items-center gap-2 rounded-md font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+      <Link href="/videos" className="mr-auto flex h-(--control) items-center gap-2 rounded-md font-medium text-muted-foreground hover:text-foreground focus-ring">
         <ArrowLeft size={16} aria-hidden />All videos
       </Link>
       {access === 'open' && (
@@ -76,7 +76,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
       <div className="grid grid-cols-1 items-start gap-3 [overflow-wrap:anywhere] @3xl/main:grid-cols-[min(36%,43svh)_minmax(0,1fr)] @3xl/main:grid-rows-[auto_1fr] @3xl/main:gap-x-8 @3xl/main:gap-y-5 @5xl/main:gap-x-12">
         <div className="space-y-1.5 @3xl/main:space-y-2">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground @3xl/main:gap-x-3">
-            {published.length ? <Status tone="success">Published</Status> : <VideoStatus video={v} />}
+            {published.length ? <Status>Published</Status> : <VideoStatus video={v} />}
             <span className="font-medium text-foreground">{v.niche}</span>
             <span aria-hidden className="h-3 border-l" />
             <LocalTime value={v.created_at} />
@@ -133,7 +133,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
                       <ChannelCell name={post.integration.name} picture={post.integration.picture} identifier={post.integration.providerIdentifier} />
                       <Status tone={tone}>{label}</Status>
                     </div>
-                    {post.error && <p className="mt-3 text-destructive">{post.error}</p>}
+                    <Message className="mt-3">{post.error}</Message>
                     <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-muted-foreground">
                       {live && ([
                         ['view', counter?.views],

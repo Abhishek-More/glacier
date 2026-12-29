@@ -2,6 +2,7 @@
 
 import { Eye, Mail } from 'lucide-react';
 import { useActionState } from 'react';
+import { Message } from '../../components/bits';
 import { Logo } from '../../components/nav';
 import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../../components/ui/dialog';
@@ -21,7 +22,7 @@ export function Alerts({ settings, email, studio }: { settings: AlertSettings | 
   return <form action={run}>
     <h2 className="text-base font-semibold">Email me when</h2>
     <p className="mt-1 wrap-anywhere text-muted-foreground">{to ? `Sent to ${to}. ` : 'Set ADMIN_EMAIL to choose where these go. '}{status}</p>
-    {settings?.error && <p className="mt-1 wrap-anywhere text-destructive">The last check ran into a problem: {settings.error}</p>}
+    {settings?.error && <Message className="mt-1">The last check ran into a problem: {settings.error}</Message>}
     <ul className="mt-3 divide-y rounded-lg border bg-card">
       {ALERTS.map(a => <li key={a.key}>
         <label className="flex cursor-pointer items-center justify-between gap-5 px-3.5 py-3">
@@ -34,7 +35,7 @@ export function Alerts({ settings, email, studio }: { settings: AlertSettings | 
       <Button type="submit" disabled={pending} aria-busy={pending}>Save changes</Button>
       <Button type="submit" name="intent" value="test" variant="outline" disabled={pending}><Mail />Send test email</Button>
       <Example to={to} />
-      {result && <p role={result.ok ? 'status' : 'alert'} className={result.ok ? 'text-muted-foreground' : 'text-destructive'}>{result.text}</p>}
+      <Message ok={result?.ok}>{result?.text}</Message>
     </div>
   </form>;
 }
@@ -52,7 +53,7 @@ function Example({ to }: { to: string }) {
             <p className="font-medium">How to time a deadpoint and stick the next hold</p>
             <p className="mt-0.5 text-muted-foreground">Crux Lab on Instagram, Mon, Dec 21, 11:00 AM. Instagram timed out while processing the video.</p>
           </div>
-          <span aria-hidden className="rounded-md bg-primary px-2.5 py-1.5 font-medium text-primary-foreground">Review and retry</span>
+          <span aria-hidden className="rounded-md bg-primary-fill px-2.5 py-1.5 font-medium text-primary-foreground">Review and retry</span>
         </div>
       </div>
     </DialogContent>

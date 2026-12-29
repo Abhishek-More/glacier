@@ -3,6 +3,12 @@ const numbers = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 
 export const compact = (n: number | null | undefined) => (n == null || Number.isNaN(n) ? '–' : numbers.format(n));
 
+/** '1 video', '1,200 videos'. */
+export const count = (n: number, noun: string) => `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`;
+export const sentence = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+/** The color a brand or tag is shown in. `n` is 1 to 6. */
+export const chartColor = (n: number) => `var(--chart-${n})`;
+
 export function clock(seconds: number) {
   const s = Math.max(0, Math.round(seconds));
   const h = Math.floor(s / 3600);

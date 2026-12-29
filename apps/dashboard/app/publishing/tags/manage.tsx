@@ -3,7 +3,9 @@
 import { LoaderCircle, Pencil, Tag as TagIcon, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { startTransition, useActionState, useOptimistic, useState } from 'react';
+import { Message } from '../../../components/bits';
 import { TagName } from '../../../components/tag-picker';
+import { chartColor, count } from '../../../lib/format';
 import type { Tag, TagUse } from '../../../lib/tags';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -13,7 +15,6 @@ import { changeTag, deleteTag } from './actions';
 // The chart colors, in order.
 const COLORS = ['Indigo', 'Pink', 'Teal', 'Orange', 'Blue', 'Purple'];
 const DROPPED = 'The connection dropped before the change was confirmed. Refresh and check this tag.';
-const posts = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'post' : 'posts'}`;
 
 /** A tag being changed or deleted. One that couldn't be saved comes back with what was typed. */
 type Edit = { id: string; remove: boolean; failed?: { name: string; color: number; message: string } };
@@ -52,7 +53,7 @@ export function ManageTags({ tags: saved }: { tags: TagUse[] }) {
         return <li key={tag.id} className="py-2">
           {edit ? <Change tag={tag} edit={edit} focus={edits.length === 1} onSave={save} onDone={() => close(tag.id)} /> : <div className="flex items-center gap-1">
             <TagName tag={tag} className="flex-1 font-medium" />
-            <span className="mr-1 shrink-0 text-xs text-muted-foreground">{posts(tag.posts)}</span>
+            <span className="mr-1 shrink-0 text-xs text-muted-foreground">{count(tag.posts, 'post')}</span>
             <Button variant="ghost" size="icon-lg" aria-label={`Edit ${tag.name}`} onClick={() => setEdits([{ id: tag.id, remove: false }])}><Pencil /></Button>
             <Button variant="ghost" size="icon-lg" aria-label={`Delete ${tag.name}`} onClick={() => setEdits([{ id: tag.id, remove: true }])}><Trash2 /></Button>
           </div>}
@@ -90,18 +91,18 @@ function Change({ tag, edit: { remove, failed }, focus, onSave, onDone }: {
     onSave(next);
   }
   return <form action={run} onSubmit={save} className="flex flex-col gap-3 py-1">
-    {remove ? <p className="wrap-anywhere">Delete “{tag.name}”? {tag.posts ? `It comes off ${posts(tag.posts)}. The posts stay.` : 'No posts have it.'}</p> : <>
+    {remove ? <p className="wrap-anywhere">Delete “{tag.name}”? {tag.posts ? `It comes off ${count(tag.posts, 'post')}. The posts stay.` : 'No posts have it.'}</p> : <>
       <Input aria-label="Tag name" required maxLength={40} value={name} onChange={e => setName(e.target.value)} autoFocus={focus} autoComplete="off" />
       <fieldset className="flex flex-wrap gap-1">
         <legend className="sr-only">Color</legend>
         {COLORS.map((label, i) => <label key={label} title={label} className="grid size-9 cursor-pointer place-items-center">
           <input type="radio" name="color" checked={color === i + 1} onChange={() => setColor(i + 1)} aria-label={label} className="peer sr-only" />
           <span className="size-6 rounded-full ring-offset-2 ring-offset-popover peer-checked:ring-2 peer-checked:ring-foreground peer-focus-visible:outline-3 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ring/50"
-            style={{ background: `var(--chart-${i + 1})` }} />
+            style={{ background: chartColor(i + 1) }} />
         </label>)}
       </fieldset>
     </>}
-    {error && <p role="alert" className="text-destructive">{error}</p>}
+    <Message>{error}</Message>
     <div className="flex justify-end gap-2">
       <Button variant="outline" disabled={pending} onClick={onDone}>{remove ? 'Keep it' : 'Cancel'}</Button>
       <Button type="submit" variant={remove ? 'destructive' : 'default'} disabled={pending} aria-busy={pending}>

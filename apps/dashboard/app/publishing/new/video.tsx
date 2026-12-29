@@ -1,10 +1,11 @@
 import {
-  Check, ChevronLeft, ChevronRight, Clapperboard, Heart, MessageCircle, Play, Search, Send, Share2, ThumbsUp, Upload,
+  Check, ChevronLeft, ChevronRight, Clapperboard, Heart, MessageCircle, Play, Send, Share2, ThumbsUp, Upload,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { Message, StillBox } from '../../../components/bits';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
@@ -45,9 +46,7 @@ export function Library({ brands, renders, source, onPick, uploading, onUploadin
 
   return <>
     {!!renders.length && <div className="flex gap-3">
-      <label className="relative min-w-0 flex-1"><Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" className="pl-8" placeholder="Search videos" aria-label="Search videos" value={term} onChange={e => { setTerm(e.target.value); setPage(0); }} />
-      </label>
+      <SearchInput className="flex-1" placeholder="Search videos" aria-label="Search videos" value={term} onChange={e => { setTerm(e.target.value); setPage(0); }} />
       <NativeSelect aria-label="Filter videos by brand" className="max-w-[42%] sm:w-[170px]" value={brand} onChange={e => { setBrand(e.target.value); setPage(0); }}>
         <NativeSelectOption value="">All brands</NativeSelectOption>
         {brands.filter(b => renders.some(r => r.brandId === b.id)).map(b => <NativeSelectOption key={b.id} value={b.id}>{b.name}</NativeSelectOption>)}
@@ -59,15 +58,13 @@ export function Library({ brands, renders, source, onPick, uploading, onUploadin
         const active = source?.kind === 'video' && r.id === source.id;
         const status = r.postedTo.length ? `${r.status} · ${r.postedTo.length} channels` : '';
         return <button key={r.id} aria-pressed={active} disabled={uploading} onClick={() => { setError(''); onPick({ kind: 'video', id: r.id }); }}
-          className={cn('flex min-h-20 w-full cursor-pointer items-center gap-3 border-b px-2 text-left outline-none last:border-transparent hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-60 sm:gap-4 sm:px-4', active && 'bg-muted hover:bg-muted')}>
-          <span className="grid h-[54px] w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground sm:w-[86px]">
-            <video aria-hidden src={`${r.preview}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
-          </span>
+          className={cn('flex min-h-20 w-full cursor-pointer items-center gap-3 border-b px-2 text-left last:border-transparent hover:bg-muted/50 focus-ring focus-visible:ring-inset disabled:opacity-60 sm:gap-4 sm:px-4', active && 'bg-muted hover:bg-muted')}>
+          <StillBox src={r.preview} className="h-[54px] w-14 sm:w-[86px]" />
           <span className="min-w-0 flex-1"><span className="block truncate font-medium" title={r.title}>{r.title}</span>
             <span className="mt-0.5 block truncate text-muted-foreground">{brands.find(b => b.id === r.brandId)?.name}{status && ` · ${status}`}</span>
           </span>
           <span className="text-muted-foreground tabular-nums sm:mr-4">{r.duration != null && clock(r.duration)}</span>
-          <span className={cn('grid size-4 shrink-0 place-items-center rounded-full', active ? 'bg-primary text-primary-foreground' : 'border border-input')}>{active && <Check size={12} />}</span>
+          <span className={cn('grid size-4 shrink-0 place-items-center rounded-full', active ? 'bg-primary-fill text-primary-foreground' : 'border border-input')}>{active && <Check size={12} />}</span>
         </button>;
       })}
       {filtered.length > 4 && <div className="mt-2 flex items-center justify-end gap-2 text-muted-foreground">
@@ -86,7 +83,7 @@ export function Library({ brands, renders, source, onPick, uploading, onUploadin
       </div>
       <Button variant="outline" disabled={uploading} onClick={() => picker.current?.click()}>Browse files</Button>
       <input ref={picker} type="file" accept="video/mp4,.mp4" hidden onChange={e => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
-      {error && <p role="alert" className="w-full text-destructive">{error}</p>}
+      <Message className="w-full">{error}</Message>
     </div>
   </>;
 }
@@ -142,6 +139,6 @@ export function Media({ source, render, preview }: { source: Source | null; rend
           <Clapperboard size={20} />Choose a video to preview it here.
         </div>}
     {metadata && <p className="text-muted-foreground">{metadata}{source?.kind === 'upload' && source.bytes !== null && ` · ${(source.bytes / 1048576).toFixed(1)} MB`}</p>}
-    {error && <p role="alert" className="max-w-full text-center wrap-anywhere text-destructive">{error}</p>}
+    <Message className="max-w-full text-center">{error}</Message>
   </aside>;
 }

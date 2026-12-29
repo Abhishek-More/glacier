@@ -13,7 +13,7 @@ import { Views } from '../../components/views';
 import { accounts, commentControl } from '../../lib/comments';
 import { costs } from '../../lib/costs';
 import { alertSettings, health, isStudio, owner } from '../../lib/data';
-import { ago, platform, today, zoneLabel } from '../../lib/format';
+import { count, ago, platform, today, zoneLabel } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
 import { managesPeople, people, team } from '../../lib/people';
 import { channels, posts, settle, timer } from '../../lib/posts';
@@ -36,9 +36,8 @@ type Result<T extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnTy
 const HOUR = 3_600_000;
 const GRID = 'flex items-center gap-3 px-4 md:px-5 @4xl/main:grid @4xl/main:grid-cols-[minmax(0,1.6fr)_minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1.05fr)]';
 
-const working = (now: string, last?: Check['last']): Check => ({ now, last, status: 'Working', tone: 'success' });
+const working = (now: string, last?: Check['last']): Check => ({ now, last, status: 'Working', tone: 'neutral' });
 const unknown = (now: string): Check => ({ now, status: 'Unknown', tone: 'neutral' });
-const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const attention = (issues: Issue[]) => `${issues.length} need${issues.length === 1 ? 's' : ''} attention`;
 const names = new Intl.ListFormat('en-GB');
 const latest = (dates: (Date | null | undefined)[]) => Math.max(0, ...dates.map(d => d ? +d : 0)) || null;
@@ -175,8 +174,8 @@ async function Health() {
 function publishing(clock: Result<typeof timer>, feed: Result<typeof posts>): Check {
   if (!clock || !feed) return unknown(NO_DATABASE);
   const queued = feed.filter(p => p.state === 'QUEUE').length;
-  if (clock.stopped) return { now: `The timer isn’t running, so ${queued ? `${plural(queued, 'scheduled post')} won’t` : 'scheduled posts won’t'} go out`, last: clock.last, status: 'Stopped', tone: 'danger' };
-  return working(`${plural(queued, 'post')} scheduled in the next 30 days`, clock.last);
+  if (clock.stopped) return { now: `The timer isn’t running, so ${queued ? `${count(queued, 'scheduled post')} won’t` : 'scheduled posts won’t'} go out`, last: clock.last, status: 'Stopped', tone: 'danger' };
+  return working(`${count(queued, 'post')} scheduled in the next 30 days`, clock.last);
 }
 
 function social(connected: Result<typeof channels>, open: boolean): Check {
@@ -184,10 +183,10 @@ function social(connected: Result<typeof channels>, open: boolean): Check {
   const issues = connected.filter(c => c.disabled || c.reconnect).map((c): Issue => ({
     id: c.id, name: c.name, platform: c.identifier, reason: c.disabled ? 'Turned off' : 'The sign-in ended, so nothing can be posted',
     // Signing in again also turns a channel back on.
-    action: open && <a href={`/channels/connect/${c.identifier}`} aria-label={`Reconnect ${c.name}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>Reconnect</a>,
+    action: open && <a href={`/channels/connect/${c.identifier}`} aria-label={`Reconnect ${c.name}`} className={cn(buttonVariants({ variant: 'outline' }))}>Reconnect</a>,
   }));
-  if (issues.length) return { now: `Posts to ${issues.length} of ${plural(connected.length, 'account')} will not go out`, status: attention(issues), tone: 'warning', issues };
-  return working(`${plural(connected.length, 'account')} connected`);
+  if (issues.length) return { now: `Posts to ${issues.length} of ${count(connected.length, 'account')} will not go out`, status: attention(issues), tone: 'warning', issues };
+  return working(`${count(connected.length, 'account')} connected`);
 }
 
 function comments(all: Result<typeof accounts>, control: Result<typeof commentControl>): Check {
@@ -197,10 +196,10 @@ function comments(all: Result<typeof accounts>, control: Result<typeof commentCo
   if (!on.length) return { now: 'Replies are turned off for every account', status: 'Off', tone: 'neutral' };
   if (control.paused) return { now: 'No comments are checked or answered', last, status: 'Paused', tone: 'neutral' };
   const issues = on.filter(a => a.error).map((a): Issue => ({ id: a.channel_id, name: a.brand, platform: a.platform, reason: a.error! }));
-  if (issues.length) return { now: `Problems on ${issues.length} of ${plural(on.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
+  if (issues.length) return { now: `Problems on ${issues.length} of ${count(on.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
   // The worker checks every 15 minutes.
   if (Date.now() - (last ?? 0) > HOUR) return { now: 'New comments are not being checked', last, status: 'Behind', tone: 'warning' };
-  return working(`Checking ${plural(on.length, 'account')} for new comments`, last);
+  return working(`Checking ${count(on.length, 'account')} for new comments`, last);
 }
 
 function analytics(synced: Result<typeof nativeSyncs>, connected: Result<typeof channels>): Check {
@@ -212,7 +211,7 @@ function analytics(synced: Result<typeof nativeSyncs>, connected: Result<typeof 
     id: a.id, platform: a.platform, name: connected?.find(c => c.id === a.id)?.name ?? platform(a.platform).name,
     reason: `Views last updated ${ago(a.synced)}`,
   }));
-  if (issues.length) return { now: `Views are out of date for ${issues.length} of ${plural(synced.accounts.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
+  if (issues.length) return { now: `Views are out of date for ${issues.length} of ${count(synced.accounts.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
   return working(`Views from ${names.format(new Set(synced.accounts.map(a => platform(a.platform).name)))}`, last);
 }
 
@@ -226,7 +225,7 @@ function billing(bills: Result<typeof costs>): Check {
     reason: `${r.failed ? 'Sync failed' : 'No new reading'}${r.synced ? `, last updated ${ago(r.synced)}` : ''}`,
   }));
   if (bills.receiptsFailed) issues.push({ id: 'receipts', name: 'Receipts', reason: 'Sync failed. Earlier receipts are kept.' });
-  if (issues.length) return { now: `${plural(issues.length, 'source')} not updating`, last, status: attention(issues), tone: 'warning', issues };
+  if (issues.length) return { now: `${count(issues.length, 'source')} not updating`, last, status: attention(issues), tone: 'warning', issues };
   if (!reporting.length) return { now: 'No costs collected this month yet', status: 'No data', tone: 'neutral' };
   return working(`Costs from ${names.format(reporting.map(r => r.label))}`, last);
 }

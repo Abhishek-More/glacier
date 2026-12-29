@@ -8,17 +8,20 @@
 :root {
   color-scheme: light;
   --radius: 0.5rem;
-  /* Heights of buttons, inputs and pills. */
+  /* Heights of buttons, inputs and pills, and of lines in menus and lists. Touch screens get bigger ones below. */
   --control: 1.75rem;
   --control-lg: 2rem;
+  --row: 2rem;
+  --header-height: 2.75rem;
   --background: #ffffff;
   --foreground: #1a1a1a;
   --card: #fafafa;
   --card-foreground: #1a1a1a;
   --popover: #ffffff;
   --popover-foreground: #1a1a1a;
+  /* For text, icons and outlines. */
   --primary: #2455e6;
-  /* Filled controls. Dark mode needs a lighter blue for text than for buttons with white labels. */
+  /* For anything filled with blue under white. Dark mode needs a lighter blue for text than for these. */
   --primary-fill: #2455e6;
   --primary-foreground: #ffffff;
   --secondary: #f0f0f0;
@@ -27,6 +30,9 @@
   --muted-foreground: #696969;
   --accent: #e9e9e9;
   --accent-foreground: #1a1a1a;
+  /* Our own messages in a conversation. */
+  --tint: #2455e61a;
+  --tint-foreground: #224078;
   --destructive: #bc3838;
   --success: #087651;
   --warning: #9a5700;
@@ -49,11 +55,19 @@
   --chart-6: #a552ad;
 }
 
+/* Phones and tablets. The only place that makes controls bigger for fingers. */
+@media screen and ((width < 48rem) or (pointer: coarse)) {
+  :root {
+    --control: 2.5rem;
+    --control-lg: 2.75rem;
+    --row: 2.5rem;
+    --header-height: 3.25rem;
+  }
+}
+
 /* Phones. `screen` keeps paper on the desktop sizes. */
 @media screen and (width < 48rem) {
   :root {
-    --control: 2rem;
-    --control-lg: 2.25rem;
     --text-sm: 0.875rem;
     --text-sm--line-height: 1.25rem;
     --text-base: 1rem;
@@ -76,6 +90,8 @@
   --muted-foreground: #8f939b;
   --accent: #26282c;
   --accent-foreground: #f7f8f8;
+  --tint: #8aa6ff26;
+  --tint-foreground: #8aa6ff;
   --destructive: #ff8c85;
   --success: #4cc79a;
   --warning: #edb155;
@@ -120,7 +136,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
-  --background-color-primary: var(--primary-fill);
+  --color-primary-fill: var(--primary-fill);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -128,6 +144,8 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-tint: var(--tint);
+  --color-tint-foreground: var(--tint-foreground);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
@@ -146,6 +164,11 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 2px);
+}
+
+/* The outline of whatever the keyboard is on. Add `focus-visible:ring-inset` where an outer one would be cut off. */
+@utility focus-ring {
+  @apply outline-none focus-visible:ring-3 focus-visible:ring-ring/50;
 }
 
 :root:has([data-demo]) { --demo-banner: 2.25rem; scroll-padding-top: var(--demo-banner); }

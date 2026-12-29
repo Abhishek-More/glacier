@@ -1,9 +1,9 @@
-import { CalendarDays, ChevronDown, CircleAlert } from 'lucide-react';
+import { CalendarDays, ChevronDown } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Access } from '../../components/access';
-import { Empty } from '../../components/bits';
+import { Dot, Empty, Status } from '../../components/bits';
 import { LinkMenu } from '../../components/filter-menu';
 import { Shell, ShellLoading } from '../../components/shell';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -79,7 +79,7 @@ async function Costs({ searchParams }: { searchParams: Search }) {
           <span className="hidden h-9 items-center text-xs text-muted-foreground @4xl/main:flex">Provider</span>
         </div>
         {columns.map(c => <Link key={c.key} href={href(c.key)} aria-current={c.key === period.key ? 'page' : undefined}
-          className={cn(COLUMN, 'group rounded-md outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50', c.key === period.key && 'font-medium text-foreground')}>
+          className={cn(COLUMN, 'group rounded-md hover:text-foreground focus-ring', c.key === period.key && 'font-medium text-foreground')}>
           <Bar usd={c.spend} max={max} segments={c.rows.map(r => ({ provider: r.provider, usd: r.usd }))}
             className={c.key === period.key ? undefined : 'opacity-65 transition-opacity group-hover:opacity-85'} />
           <span className="flex h-9 items-center text-xs">{monthName(c.key)}</span>
@@ -106,9 +106,9 @@ async function Costs({ searchParams }: { searchParams: Search }) {
               <div className="min-w-0 @4xl/main:flex @4xl/main:items-center @4xl/main:gap-2.5">
                 <p className="flex items-center gap-2.5 font-medium @4xl/main:shrink-0">
                   <span className="truncate">{row.label}</span>
-                  <span aria-hidden className="size-2 shrink-0 rounded-xs" style={{ background: COLORS[row.provider] }} />
+                  <Dot color={COLORS[row.provider]} className="rounded-xs" />
                 </p>
-                <div className="text-xs text-muted-foreground @4xl/main:text-sm">{warning ? <Problem>{warning}</Problem> : KINDS[row.kind]}</div>
+                <div className="text-xs text-muted-foreground @4xl/main:text-sm">{warning ? <Status tone="warning" wrap>{warning}</Status> : KINDS[row.kind]}</div>
               </div>
             </div>
             <Values {...shared} values={columns.map(c => money(find(c, row.provider)?.usd))} forecast={money(expected(row))}
@@ -143,8 +143,8 @@ async function Costs({ searchParams }: { searchParams: Search }) {
 
       <div className="flex flex-wrap justify-between gap-x-6 gap-y-2 px-4 py-4 md:px-5">
         {free.length > 0 && <p className="text-muted-foreground">Free tier: {free.map(r => r.label).join(', ')}</p>}
-        {missing.length > 0 && <Problem>No bill found for {missing.map(r => r.failed ? `${r.label} (sync failed)` : r.label).join(', ')}</Problem>}
-        {receiptsFailed && <Problem>Receipt sync failed. Earlier receipts are kept.</Problem>}
+        {missing.length > 0 && <Status tone="warning" wrap>No bill found for {missing.map(r => r.failed ? `${r.label} (sync failed)` : r.label).join(', ')}</Status>}
+        {receiptsFailed && <Status tone="warning" wrap>Receipt sync failed. Earlier receipts are kept.</Status>}
       </div>
     </div>
   </Shell>;
@@ -161,11 +161,6 @@ function problem(row: Row, live: boolean) {
   if (row.stale) return `Last synced ${ago(row.synced!)}`;
   if (live && row.percent != null && row.percent >= 80) return `${row.percent}% of credits used`;
 }
-
-/** Like `Status`, but it wraps: these can be longer than a phone or a narrow name column is wide. */
-const Problem = ({ children }: { children: React.ReactNode }) => <p className="flex items-center gap-1.5 font-medium text-warning">
-  <CircleAlert aria-hidden className="size-3.5 shrink-0" /><span>{children}</span>
-</p>;
 
 function Bar({ usd, max, segments, className }: { usd: number | null; max: number; segments: { provider: string; usd: number | null }[]; className?: string }) {
   const parts = Object.keys(COLORS).flatMap(provider => segments.filter(s => s.provider === provider && s.usd)).reverse();

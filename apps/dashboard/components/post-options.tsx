@@ -1,10 +1,12 @@
 'use client';
 
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
-import { platform } from '../lib/format';
+import { count, platform } from '../lib/format';
 import type { PostOptions } from '../lib/post-options';
 import { cn } from '../lib/utils';
+import { Message } from './bits';
+import { ChipField } from './chip-field';
 import { PlatformIcon } from './platform-icon';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible';
 import { Label } from './ui/label';
@@ -25,7 +27,7 @@ export function optionSummary(key: string, { visibility, madeWithAi, options: { 
     madeWithAi && 'made with AI',
   ].filter(Boolean).join(', ');
   if (key === 'youtube') return [
-    VISIBILITY[visibility], keywords.length > 0 && `${keywords.length} tag${keywords.length === 1 ? '' : 's'}`,
+    VISIBILITY[visibility], keywords.length > 0 && count(keywords.length, 'tag'),
     notify === false && 'subscribers not notified', kids && 'made for kids', madeWithAi && 'made with AI',
   ].filter(Boolean).join(', ');
   return 'Public';
@@ -44,7 +46,7 @@ export function OptionRow({ icon, name, summary, muted, children }: {
   </>;
   if (!children) return <div className={ROW}>{line}</div>;
   return <Collapsible>
-    <CollapsibleTrigger className={cn(ROW, 'group outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset data-panel-open:bg-muted/50')}>
+    <CollapsibleTrigger className={cn(ROW, 'group hover:bg-muted/50 focus-ring focus-visible:ring-inset data-panel-open:bg-muted/50')}>
       {line}<ChevronDown size={16} aria-hidden className="shrink-0 text-muted-foreground group-data-panel-open:rotate-180" />
     </CollapsibleTrigger>
     <CollapsibleContent className="@container bg-muted/50 px-3.5 pt-1 pb-4">{children}</CollapsibleContent>
@@ -121,29 +123,19 @@ function Chips({ label, hint, placeholder, prefix = '', value, split, clean, pro
   return <div className="flex min-w-0 flex-col gap-1.5">
     <Label className="flex-col items-stretch gap-1.5">{label}
       <span className="flex flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-1.5 py-1 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
-        {value.map(item => <span key={item} className="flex h-6 max-w-full items-center rounded-md border border-input pl-2 text-sm font-medium max-md:h-7">
-          <span className="truncate">{prefix}{item}</span>
-          <button type="button" disabled={disabled} aria-label={`Remove ${prefix}${item}`} onClick={() => { setError(''); onChange(value.filter(v => v !== item)); }}
-            className="grid h-full w-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground"><X size={13} /></button>
-        </span>)}
-        <input aria-label={label} aria-invalid={!!error} placeholder={placeholder} value={draft} disabled={disabled} autoCapitalize="none" autoComplete="off" enterKeyHint="done"
-          className="h-6 min-w-28 flex-1 bg-transparent px-1.5 font-normal text-foreground outline-none placeholder:text-muted-foreground max-md:h-7 max-md:text-base"
-          onChange={e => {
+        <ChipField label={label} placeholder={placeholder} chips={value.map(item => `${prefix}${item}`)} draft={draft} disabled={disabled} invalid={!!error}
+          onDraft={text => {
             setError('');
-            if (split.test(e.target.value)) add(e.target.value);
-            else setDraft(e.target.value);
+            if (split.test(text)) add(text);
+            else setDraft(text);
           }}
-          onBlur={() => add(draft)}
-          onKeyDown={e => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              add(draft);
-            }
-            if (e.key === 'Backspace' && !draft && value.length) onChange(value.slice(0, -1));
+          onAdd={() => add(draft)}
+          onRemove={index => {
+            setError('');
+            onChange(value.filter((_, i) => i !== index));
           }} />
       </span>
     </Label>
-    <p role={error ? 'alert' : undefined} className={error ? 'text-destructive' : 'text-muted-foreground'}>{error || hint}</p>
+    {error ? <Message>{error}</Message> : <p className="text-muted-foreground">{hint}</p>}
   </div>;
 }

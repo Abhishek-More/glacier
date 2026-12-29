@@ -3,13 +3,14 @@
 import { CalendarDays, Check, ChevronDown, CircleDashed, FileSpreadsheet, FolderOpen, LayoutGrid, LoaderCircle, Plus, Upload, X } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BrandMark, Message } from '../../../components/bits';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { clockTime, zoneLabel } from '../../../lib/format';
+import { chartColor, count, clockTime, zoneLabel } from '../../../lib/format';
 import type { PostingTimes } from '../../../lib/posting-times';
 import type { PublishRequest } from '../../../lib/publish';
 import { wall } from '../../../lib/slots';
@@ -21,7 +22,7 @@ import { publishAll, writeCaption, type Published } from './actions';
 import { BulkBar } from './bulk';
 import { dropped, picked, readSheet, sortOut, template, type Found, type LeftOut, type Line } from './files';
 import { fileId, follow, merge, newRow, problemOf, schedule, toRequest, type Brand, type List, type Plan, type Row, type Sent } from './plan';
-import { Mark, toBrand, VideoEditor, VideoRow } from './row';
+import { toBrand, VideoEditor, VideoRow } from './row';
 import { drawStills, useUploads, type Change } from './uploads';
 
 type Props = {
@@ -40,12 +41,11 @@ const BATCH = 10;
 const NONE = 'none';
 const LOST = 'We couldn’t confirm this one. Send it again to check. It won’t post twice.';
 
-const count = (n: number, noun = 'video') => `${n} ${noun}${n === 1 ? '' : 's'}`;
 /** 'Mon, Jan 4' for a calendar day. */
 const dayName = (day: string) => new Date(day).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
 
 export function AddVideos({ brands: base, destinations, tags, times, zone, canPublish, canWrite, opened, day, brandId }: Props) {
-  const brands = useMemo<Brand[]>(() => base.map((b, i) => ({ ...b, color: i % 6 + 1 })), [base]);
+  const brands = useMemo<Brand[]>(() => base.map((b, i) => ({ ...b, color: chartColor(i % 6 + 1) })), [base]);
   const [now, setNow] = useState(opened);
   const today = wall(now, zone).slice(0, 10);
   const [{ rows, waiting }, setList] = useState<List>({ rows: [], waiting: [] });
@@ -188,15 +188,15 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
 
   const done = !rows.length && sent.length > 0;
   const by = (type: PublishRequest['type']) => sent.filter(s => s.type === type).length;
-  const receipt = !canPublish ? `${count(sent.length)} sent for approval`
-    : [by('schedule') && `${count(by('schedule'))} scheduled`, by('draft') && `${count(by('draft'), 'draft')} saved`].filter(Boolean).join(', ');
+  const receipt = !canPublish ? `${count(sent.length, 'video')} sent for approval`
+    : [by('schedule') && `${count(by('schedule'), 'video')} scheduled`, by('draft') && `${count(by('draft'), 'draft')} saved`].filter(Boolean).join(', ');
 
   const inputs = <>
     <input ref={files} type="file" multiple hidden accept="video/mp4,.mp4,text/csv,.csv" onChange={e => { void add(picked(e.target.files!)); e.target.value = ''; }} />
     <input ref={folder} type="file" multiple hidden {...{ webkitdirectory: '' }} onChange={e => { void add(picked(e.target.files!)); e.target.value = ''; }} />
   </>;
   const notices = <Notices leftOut={leftOut} problem={problem} onClose={() => { setLeftOut([]); setProblem(''); }}>
-    {broken.length > 1 && <Notice><p className="flex-1">{count(broken.length)} couldn’t be uploaded.</p><Button variant="outline" onClick={() => retry(broken.map(row => row.id))}>Retry all</Button></Notice>}
+    {broken.length > 1 && <Notice><p className="flex-1">{count(broken.length, 'video')} couldn’t be uploaded.</p><Button variant="outline" onClick={() => retry(broken.map(row => row.id))}>Retry all</Button></Notice>}
     {unsent && sent.length > 0 && <Notice><p role="status" className="flex-1">{receipt}. {rows.length === 1 ? 'This one is' : 'These are'} still here.</p></Notice>}
   </Notices>;
   const absent = waiting.length > 0 && <section aria-label="Waiting for a file">
@@ -204,7 +204,7 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
       <FileSpreadsheet size={16} className="shrink-0 text-muted-foreground" aria-hidden />
       <h2 className="font-medium whitespace-nowrap">Waiting for a file</h2>
       <span className="truncate text-muted-foreground max-sm:hidden">In your sheet, but the video isn’t here yet</span>
-      <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setList(list => ({ ...list, waiting: [] }))}>Dismiss</Button>
+      <Button variant="ghost" className="ml-auto" onClick={() => setList(list => ({ ...list, waiting: [] }))}>Dismiss</Button>
     </div>
     <ul>{waiting.map(line => <li key={line.id} className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-0.5 border-b px-4 py-2 lg:px-5">
       <span className="font-medium wrap-anywhere">{line.file}</span>
@@ -213,7 +213,7 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
   </section>;
 
   const sendLabel = sending ? `Sending ${sending.done} of ${sending.ids.size}…` : !ready.length ? canPublish ? 'Schedule' : 'Send for approval'
-    : canPublish ? `Schedule ${count(ready.length)}` : `Send ${ready.length} for approval`;
+    : canPublish ? `Schedule ${count(ready.length, 'video')}` : `Send ${ready.length} for approval`;
   const main = <>{sending ? <LoaderCircle className="animate-spin" /> : <CalendarDays className="max-lg:hidden" />}{sendLabel}</>;
   const from = { plan, today, onChange: setPlan };
 
@@ -232,13 +232,13 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
     }}>
     {inputs}
     <header className="z-20 flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 lg:sticky lg:top-0 lg:h-(--header-height) lg:px-5">
-      <Link href="/publishing" aria-label="Close" className="-mx-2 grid size-10 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 lg:-mx-1.5 lg:size-7"
-        onClick={e => { if (unsent && !window.confirm(`${count(rows.length)} ${rows.length === 1 ? 'hasn’t' : 'haven’t'} been sent. Leave anyway?`)) e.preventDefault(); }}><X size={16} /></Link>
+      <Button variant="ghost" size="icon" nativeButton={false} aria-label="Close" className="-mx-2 lg:-mx-1.5" render={<Link href="/publishing"
+        onClick={e => { if (unsent && !window.confirm(`${count(rows.length, 'video')} ${rows.length === 1 ? 'hasn’t' : 'haven’t'} been sent. Leave anyway?`)) e.preventDefault(); }} />}><X className="size-4" /></Button>
       <h1 className="font-medium whitespace-nowrap">Add videos</h1>
       {unsent && <span role="status" className="whitespace-nowrap text-muted-foreground tabular-nums max-sm:hidden">{uploaded === rows.length ? `${uploaded} uploaded` : `${uploaded} of ${rows.length} uploaded`}</span>}
       {unsent && <div className="ml-auto flex items-center gap-2">
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="ghost" className="max-lg:h-10" />}><Plus />Add more</DropdownMenuTrigger>
+          <DropdownMenuTrigger render={<Button variant="ghost" />}><Plus />Add more</DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuItem onClick={() => files.current?.click()}>Choose files</DropdownMenuItem>
             <DropdownMenuItem onClick={() => folder.current?.click()}>Choose a folder</DropdownMenuItem>
@@ -254,8 +254,8 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
       <h2 role="status" className="mt-2 text-xl font-semibold tracking-tight">{receipt}</h2>
       <p className="text-muted-foreground">{canPublish ? 'You can still change each one in Publishing.' : 'An editor or the owner has to approve them before they go out.'}</p>
       <div className="mt-3 flex flex-wrap justify-center gap-2.5">
-        <Button size="lg" className="max-lg:h-10" nativeButton={false} render={<Link href={`/publishing?day=${wall(Math.min(...sent.map(s => s.at)), zone).slice(0, 10)}`} />}>View calendar</Button>
-        <Button size="lg" variant="outline" className="max-lg:h-10" onClick={() => files.current?.click()}>Add more videos</Button>
+        <Button size="lg" nativeButton={false} render={<Link href={`/publishing?day=${wall(Math.min(...sent.map(s => s.at)), zone).slice(0, 10)}`} />}>View calendar</Button>
+        <Button size="lg" variant="outline" onClick={() => files.current?.click()}>Add more videos</Button>
       </div>
       <div className="mt-8 w-full text-left">{notices}{absent}</div>
     </div>
@@ -266,8 +266,8 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
         <h2 className="text-xl font-semibold tracking-tight">Drop your videos or folders here</h2>
         <p className="text-balance text-muted-foreground">As many as you like. MP4, up to {MAX_UPLOAD_BYTES / 1024 / 1024} MB each.</p>
         <div className="flex flex-wrap justify-center gap-2.5 pt-3">
-          <Button size="lg" className="max-lg:h-10" onClick={() => files.current?.click()}>Choose files</Button>
-          <Button size="lg" variant="outline" className="max-lg:h-10" onClick={() => folder.current?.click()}>Choose a folder</Button>
+          <Button size="lg" onClick={() => files.current?.click()}>Choose files</Button>
+          <Button size="lg" variant="outline" onClick={() => folder.current?.click()}>Choose a folder</Button>
         </div>
       </div>
       {notices}
@@ -286,7 +286,7 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
         <RailItem active={shown === 'all'} n={rows.length} onClick={() => setView('all')}><LayoutGrid size={16} aria-hidden />All videos</RailItem>
         {lost > 0 && <RailItem active={shown === NONE} n={lost} className="text-warning" onClick={() => setView(NONE)}><CircleDashed size={16} aria-hidden />Needs a brand</RailItem>}
         <span className="h-2.5 shrink-0" />
-        {groups.map(g => g.brand && <RailItem key={g.id} active={shown === g.id} n={g.rows.length} onClick={() => setView(g.id)}><Mark brand={g.brand} /><span className="truncate">{g.brand.name}</span></RailItem>)}
+        {groups.map(g => g.brand && <RailItem key={g.id} active={shown === g.id} n={g.rows.length} onClick={() => setView(g.id)}><BrandMark brand={g.brand} /><span className="truncate">{g.brand.name}</span></RailItem>)}
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -301,7 +301,7 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
             <p className="truncate text-muted-foreground">Starting {dayName(plan.from)} · {zoneLabel(zone)}</p>
           </div>
           <Popover>
-            <PopoverTrigger className="-mr-2 h-10 rounded-md px-2 font-medium text-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50">Change</PopoverTrigger>
+            <PopoverTrigger render={<Button variant="link" className="-mr-2 px-2" />}>Change</PopoverTrigger>
             <PopoverContent align="end" aria-label="When to post" className="items-start"><Timing {...from} /></PopoverContent>
           </Popover>
         </div>
@@ -314,9 +314,9 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
                 <Checkbox aria-label={`Select all in ${g.brand?.name ?? 'Needs a brand'}`} checked={g.rows.every(row => selected.has(row.id))}
                   onCheckedChange={on => setSelected(all => new Set(on ? [...all, ...g.rows.map(row => row.id)] : [...all].filter(id => !g.rows.some(row => row.id === id))))} />
               </span>
-              {g.brand ? <Mark brand={g.brand} /> : <CircleDashed size={16} className="shrink-0 text-warning" aria-hidden />}
+              {g.brand ? <BrandMark brand={g.brand} /> : <CircleDashed size={16} className="shrink-0 text-warning" aria-hidden />}
               <h2 className="ml-2 truncate font-medium">{g.brand?.name ?? 'Needs a brand'}</h2>
-              <span className="ml-2.5 whitespace-nowrap text-muted-foreground max-lg:hidden">{g.brand ? count(g.rows.length) : `${count(g.rows.length)} ${g.rows.length === 1 ? 'wasn’t' : 'weren’t'} in a brand’s folder`}</span>
+              <span className="ml-2.5 whitespace-nowrap text-muted-foreground max-lg:hidden">{g.brand ? count(g.rows.length, 'video') : `${count(g.rows.length, 'video')} ${g.rows.length === 1 ? 'wasn’t' : 'weren’t'} in a brand’s folder`}</span>
               <span className="ml-auto text-xs text-muted-foreground tabular-nums lg:hidden">{g.rows.length}</span>
             </div>
             <ul>{g.rows.map(row => <VideoRow key={row.id} row={row} at={at.get(row.id)} problem={problems.get(row.id) ?? null} progress={progress[row.id]}
@@ -339,7 +339,7 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
       {chosen.length > 0 && !sending && <BulkBar rows={chosen} total={visible.length} first={at.get(chosen[0].id) ?? now + 86_400_000} brands={brands} tags={tags} zone={zone} writing={writing.size > 0}
         onAll={() => setSelected(new Set(visible.map(row => row.id)))} onTime={changeTimes} onBrand={id => changeChosen(row => toBrand(row, id))} onWrite={canWrite ? some => void write(some) : undefined}
         onTags={(added, removed) => changeChosen(row => ({ tags: [...new Set([...row.tags, ...added])].filter(id => !removed.includes(id)) }))}
-        onRemove={() => { if (chosen.length === 1 || window.confirm(`Remove ${count(chosen.length)}?`)) remove(chosen.map(row => row.id)); }} onClear={() => setSelected(new Set())} />}
+        onRemove={() => { if (chosen.length === 1 || window.confirm(`Remove ${count(chosen.length, 'video')}?`)) remove(chosen.map(row => row.id)); }} onClear={() => setSelected(new Set())} />}
       {open && <VideoEditor row={open} at={at.get(open.id)} problem={problems.get(open.id) ?? null} progress={progress[open.id]} brands={brands} destinations={destinations} tags={tags} zone={zone} now={now}
         writing={writing.has(open.id)} locked={!!open.pending || !!sending?.ids.has(open.id)} onChange={change} onRemove={removeOne} onRetry={retry} onClose={() => setOpening(null)} />}
     </div>}
@@ -348,7 +348,7 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
 
 function RailItem({ active, n, className, onClick, children }: { active: boolean; n: number; className?: string; onClick: () => void; children: React.ReactNode }) {
   return <button type="button" aria-pressed={active} onClick={onClick}
-    className={cn('flex h-7.5 shrink-0 items-center gap-2 rounded-md px-2 text-left font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50', active && 'bg-muted', className ?? (!active && 'text-muted-foreground hover:text-foreground'))}>
+    className={cn('flex h-7.5 shrink-0 items-center gap-2 rounded-md px-2 text-left font-medium hover:bg-muted focus-ring', active && 'bg-muted', className ?? (!active && 'text-muted-foreground hover:text-foreground'))}>
     {children}<span className={cn('ml-auto text-xs font-normal tabular-nums', !className && 'text-muted-foreground')}>{n}</span>
   </button>;
 }
@@ -377,10 +377,10 @@ const Notice = ({ children }: { children: React.ReactNode }) => <div className="
 function Notices({ leftOut, problem, onClose, children }: { leftOut: LeftOut[]; problem: string; onClose: () => void; children?: React.ReactNode }) {
   return <>
     {children}
-    {problem && <div role="alert" className="flex items-start gap-3 rounded-lg bg-destructive/10 py-2 pr-2 pl-4 text-destructive">
-      <p className="flex-1 py-1 wrap-anywhere">{problem}</p>
+    {problem && <Message boxed className="flex items-start gap-3 py-2 pr-2">
+      <p className="flex-1 py-1">{problem}</p>
       <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={onClose}><X /></Button>
-    </div>}
+    </Message>}
     {leftOut.length > 0 && <div role="status" className="flex items-start gap-3 rounded-lg bg-warning/10 py-2 pr-2 pl-4">
       <div className="min-w-0 flex-1 py-1">
         <p className="font-medium">{count(leftOut.length, 'file')} {leftOut.length === 1 ? 'was' : 'were'} left out</p>

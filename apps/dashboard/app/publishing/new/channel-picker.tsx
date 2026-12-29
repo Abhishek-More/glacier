@@ -1,11 +1,11 @@
-import { ChevronDown, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { Status } from '../../../components/bits';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { platform } from '../../../lib/format';
@@ -31,7 +31,7 @@ export function ChannelPicker({ channels, posted, selected, onChange }: Props) {
       <h2 className="font-medium">Publish to</h2>
       <span aria-live="polite" className="text-muted-foreground">{ids.size} of {channels.length} selected</span>
     </div>
-    <div ref={box} className={cn('relative flex min-h-10 items-center gap-2 rounded-lg border border-input px-1.5 max-md:min-h-12', open && 'border-ring ring-3 ring-ring/50')}>
+    <div ref={box} className={cn('relative flex min-h-[calc(var(--control)+0.75rem)] items-center gap-2 rounded-lg border border-input px-1.5', open && 'border-ring ring-3 ring-ring/50')}>
       {!ids.size && <span className="pl-1 text-muted-foreground">Choose channels</span>}
       {selected.slice(0, 2).map((d, i) => {
         const name = `${platform(d.identifier).name} ${account(d)}`;
@@ -69,9 +69,7 @@ function Options({ channels, posted, ids, onChange }: Omit<Props, 'selected'> & 
   const start = Math.min(page, Math.max(0, Math.ceil(matches.length / size) - 1)) * size;
   return <>
     <div className="flex gap-2 p-1.5">
-      <label className="relative min-w-0 flex-1"><Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" aria-label="Search channels or handles" placeholder="Search channels or handles" value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} className="pl-8" />
-      </label>
+      <SearchInput aria-label="Search channels or handles" placeholder="Search channels or handles" value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} className="flex-1" />
       <NativeSelect aria-label="Filter channels" value={filter} onChange={e => { setFilter(e.target.value); setPage(0); }} className="max-w-[45%]">
         <NativeSelectOption value="">All platforms</NativeSelectOption>
         {[...new Set(channels.map(d => platform(d.identifier).key))].map(key => <NativeSelectOption key={key} value={key}>{platform(key).name}</NativeSelectOption>)}
@@ -79,10 +77,10 @@ function Options({ channels, posted, ids, onChange }: Omit<Props, 'selected'> & 
       </NativeSelect>
     </div>
     <div className="flex min-h-[42px] flex-wrap items-center justify-between gap-2 px-2 sm:px-3">
-      <Button variant="link" size="sm" className="px-0" disabled={!available.length || overflow} onClick={() => onChange([...ids, ...available.map(d => d.id)])}>
+      <Button variant="link" className="px-0" disabled={!available.length || overflow} onClick={() => onChange([...ids, ...available.map(d => d.id)])}>
         {term || filter ? 'Select results' : 'Select all'} ({matches.length})
       </Button>
-      <Button variant="link" size="sm" className="px-0" disabled={!ids.size} onClick={() => onChange([])}>Clear selection</Button>
+      <Button variant="link" className="px-0" disabled={!ids.size} onClick={() => onChange([])}>Clear selection</Button>
     </div>
     {(overflow || ids.size === MAX_CHANNELS) && <p role="status" className="px-3 pb-2 text-muted-foreground">Select up to {MAX_CHANNELS} channels per post. Filter to narrow the list.</p>}
     {!matches.length && <p className="p-6 text-center text-muted-foreground">No matching channels</p>}
@@ -95,15 +93,15 @@ function Options({ channels, posted, ids, onChange }: Omit<Props, 'selected'> & 
         <PlatformIcon identifier={d.identifier} size={16} />
         <span className="sr-only shrink-0 font-medium sm:not-sr-only sm:w-28">{provider}</span>
         <span className="min-w-0 flex-1 truncate" title={`${d.name} · ${account(d)}`}>{account(d)}</span>
-        {sent ? <Status tone="success">Already posted</Status> : d.disabled ? <Status tone="neutral">Disabled</Status> : d.reconnect && <Status tone="warning">Reconnect</Status>}
+        {sent ? <Status>Already posted</Status> : d.disabled ? <Status>Disabled</Status> : d.reconnect && <Status tone="warning">Reconnect</Status>}
         <Checkbox disabled={disabled} checked={checked}
           onCheckedChange={() => onChange(checked ? [...ids].filter(id => id !== d.id) : [...ids, d.id])} />
       </label>;
     })}
     {matches.length > size && <div className="flex items-center gap-2 border-t px-3 pt-2">
       <span className="mr-auto text-muted-foreground" aria-live="polite">{start + 1}–{Math.min(start + size, matches.length)} of {matches.length}</span>
-      <Button variant="outline" size="icon-sm" aria-label="Previous channels" disabled={!start} onClick={() => setPage(start / size - 1)}><ChevronLeft /></Button>
-      <Button variant="outline" size="icon-sm" aria-label="Next channels" disabled={start + size >= matches.length} onClick={() => setPage(start / size + 1)}><ChevronRight /></Button>
+      <Button variant="outline" size="icon" aria-label="Previous channels" disabled={!start} onClick={() => setPage(start / size - 1)}><ChevronLeft /></Button>
+      <Button variant="outline" size="icon" aria-label="Next channels" disabled={start + size >= matches.length} onClick={() => setPage(start / size + 1)}><ChevronRight /></Button>
     </div>}
   </>;
 }

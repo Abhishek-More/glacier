@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useSyncExternalStore, useTransition } from 'react';
+import { Message } from '../../components/bits';
 import { Button } from '../../components/ui/button';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '../../components/ui/native-select';
 import { zoneLabel } from '../../lib/format';
@@ -33,8 +34,8 @@ export function TimeZone({ zone, zones }: { zone: string; zones: string[] }) {
     </div>
     {mine && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 @xl/main:justify-end">
       <span className="text-muted-foreground">This device is on {zoneLabel(mine)}.</span>
-      <Button size="sm" variant="outline" disabled={pending} onClick={() => save(mine)}>Use {zoneLabel(mine)}</Button>
+      <Button variant="outline" disabled={pending} onClick={() => save(mine)}>Use {zoneLabel(mine)}</Button>
     </div>}
-    {result && <p role={result.ok ? 'status' : 'alert'} className={result.ok ? 'text-muted-foreground @xl/main:text-right' : 'text-destructive @xl/main:text-right'}>{result.text}</p>}
+    <Message ok={result?.ok} className="@xl/main:text-right">{result?.text}</Message>
   </div>;
 }

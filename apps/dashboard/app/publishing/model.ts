@@ -23,8 +23,8 @@ export type PostItem = PostBrief & PostDetails;
 /** What a card says about all of a video's posts at once: whatever most needs a person, then whatever is still to come. */
 export type VideoState = 'failed' | 'approval' | 'publishing' | 'scheduled' | 'draft' | 'live';
 export const VIDEO_STATE: Record<VideoState, readonly [string, Tone]> = {
-  failed: ['Failed', 'danger'], approval: ['Needs approval', 'warning'], publishing: ['Publishing', 'accent'],
-  scheduled: ['Scheduled', 'accent'], draft: ['Draft', 'neutral'], live: ['Published', 'success'],
+  failed: ['Failed', 'danger'], approval: ['Needs approval', 'warning'], publishing: ['Publishing', 'neutral'],
+  scheduled: ['Scheduled', 'neutral'], draft: ['Draft', 'neutral'], live: ['Published', 'neutral'],
 };
 
 /** A video on one day, with its post on each channel. */
@@ -71,5 +71,3 @@ export const weekLabel = (first: string) => {
   const last = shift(first, 6);
   return `${dayLabel(first, short)} – ${dayLabel(last, first.slice(0, 7) === last.slice(0, 7) ? { day: 'numeric' } : short)}`;
 };
-
-export const count = (n: number, noun: string) => `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`;

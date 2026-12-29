@@ -1,5 +1,6 @@
 import { Clock, LayoutGrid, LoaderCircle, Tag as TagIcon, Trash2, WandSparkles, X } from 'lucide-react';
 import { useState } from 'react';
+import { BrandMark } from '../../../components/bits';
 import { TagPicker } from '../../../components/tag-picker';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -7,7 +8,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { Tag } from '../../../lib/tags';
 import type { Brand, Row } from './plan';
-import { Mark, TimeForm } from './row';
+import { TimeForm } from './row';
 
 const item = <Button variant="ghost" />;
 
@@ -50,7 +51,7 @@ export function BulkBar({ rows, total, first, brands, tags, zone, writing, onAll
     <DropdownMenu>
       <DropdownMenuTrigger render={item}><LayoutGrid aria-hidden />Change brand</DropdownMenuTrigger>
       <DropdownMenuContent side="top" sideOffset={12} className="max-h-80 w-56">
-        {brands.map(b => <DropdownMenuItem key={b.id} onClick={() => onBrand(b.id)}><Mark brand={b} /><span className="truncate">{b.name}</span></DropdownMenuItem>)}
+        {brands.map(b => <DropdownMenuItem key={b.id} onClick={() => onBrand(b.id)}><BrandMark brand={b} /><span className="truncate">{b.name}</span></DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
     {onWrite && <Popover open={asking} onOpenChange={open => (open && !own ? write(empty) : setAsking(open))}>

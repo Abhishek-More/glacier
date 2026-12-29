@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, LoaderCircle, Log
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
-import { TimerStopped } from '../../../components/bits';
+import { Message, TimerStopped } from '../../../components/bits';
 import { CoverPicker, type Cover } from '../../../components/cover-picker';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { OPTION_BOX, OptionRow, optionSummary, PlatformOptions, type Extras } from '../../../components/post-options';
@@ -19,7 +19,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
-import { ago, platform, zoneLabel } from '../../../lib/format';
+import { count as plural, ago, platform, zoneLabel } from '../../../lib/format';
 import { captionLimit as limit, postCopy, tagList } from '../../../lib/hashtags';
 import { instant, wall } from '../../../lib/slots';
 import type { Tag as PostTag } from '../../../lib/tags';
@@ -193,15 +193,13 @@ function Form({
   // The weekday alone is clear for the coming days.
   const soon = at > Date.now() + LEAD_MS && `${inZone(at, at - Date.now() < 6 * 86_400_000 ? { weekday: 'short' } : DAY)} ${inZone(at, TIME)}`;
   const n = posts.length;
-  const plural = n === 1 ? '' : 's';
-  const total = `${n * (repeating?.times ?? 1)}`;
-  const many = total === '1' ? '' : 's';
+  const total = n * (repeating?.times ?? 1);
   const action = {
-    schedule: `Schedule ${total} post${many}`, now: `Publish to ${n} channel${plural}`, draft: canPublish ? `Save ${total} draft${many}` : `Send ${total} post${many} for approval`,
+    schedule: `Schedule ${plural(total, 'post')}`, now: `Publish to ${plural(n, 'channel')}`, draft: canPublish ? `Save ${plural(total, 'draft')}` : `Send ${plural(total, 'post')} for approval`,
   }[mode];
   const done = result?.ok;
   const receipt = {
-    schedule: `${total} post${many} scheduled`, now: `Publishing ${n} post${plural}`, draft: canPublish ? `${total} draft${many} saved` : `${total} post${many} sent for approval`,
+    schedule: `${plural(total, 'post')} scheduled`, now: `Publishing ${plural(n, 'post')}`, draft: canPublish ? `${plural(total, 'draft')} saved` : `${plural(total, 'post')} sent for approval`,
   }[mode];
   const locked = sending || !!result;
 
@@ -301,7 +299,7 @@ function Form({
       <ol aria-label="New post" className="flex items-center gap-2 sm:gap-4">
         {['Video', 'Compose', 'Review'].map((text, i) => <li key={text} aria-current={!done && step === i ? 'step' : undefined} className="flex items-center gap-2">
           {i > 0 && <span className="mr-2 hidden h-px w-12 bg-border lg:block" />}
-          <span className={cn('grid size-5 place-items-center rounded-full bg-muted text-xs font-medium text-muted-foreground', !done && step === i && 'bg-primary text-primary-foreground')}>{step > i || done ? <Check size={12} /> : i + 1}</span>
+          <span className={cn('grid size-5 place-items-center rounded-full bg-muted text-xs font-medium text-muted-foreground', !done && step === i && 'bg-primary-fill text-primary-foreground')}>{step > i || done ? <Check size={12} /> : i + 1}</span>
           <span className={cn('font-medium', step === i ? 'text-foreground' : 'sr-only text-muted-foreground md:not-sr-only')}>{text}</span>
         </li>)}
       </ol>
@@ -387,7 +385,7 @@ function Form({
               <legend className="sr-only">When to post</legend>
               {canPublish && <RadioGroup variant="pills" disabled={locked} aria-label="When to post"
                 value={mode} onValueChange={next => { setMode(next as Mode); setTimingError(''); }}>
-                {MODES.map(([id, text, Icon]) => <RadioGroupPill key={id} value={id} className="max-md:min-h-10">
+                {MODES.map(([id, text, Icon]) => <RadioGroupPill key={id} value={id}>
                   <Icon className="hidden sm:block" />{text}
                 </RadioGroupPill>)}
               </RadioGroup>}
@@ -414,7 +412,7 @@ function Form({
               </>}
             </fieldset>
             <div className="flex items-center justify-between gap-2 border-t pt-5">
-              <h2 className="text-base font-semibold">{n} post{plural} {brand && `for ${brand.name}`}</h2>
+              <h2 className="text-base font-semibold">{plural(n, 'post')} {brand && `for ${brand.name}`}</h2>
               {!locked && <Button variant="link" className="shrink-0" onClick={() => go(1)}><Pencil />Edit posts</Button>}
             </div>
           </>}
@@ -446,14 +444,14 @@ function Form({
             <Button size="lg" nativeButton={false} render={<Link href={scheduled ? `/publishing?day=${wall(scheduled.getTime(), zone).slice(0, 10)}` : '/publishing'} />}>View calendar <ArrowRight /></Button>
             <Button size="lg" variant="outline" onClick={restart}>Create another post</Button>
           </div>}
-          {result && !done && <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-destructive">
-            <p className="whitespace-pre-line wrap-anywhere">{result.message}</p>
+          {result && !done && <Message boxed className="py-4">
+            <p className="whitespace-pre-line">{result.message}</p>
             <p className="mt-2 text-foreground">Retry keeps this request intact. Check <Link className="underline" href="/publishing">Publishing</Link> before creating another post.</p>
-          </div>}
+          </Message>}
         </div>
         {!done && <footer className="sticky bottom-0 z-20 border-t bg-background py-4">
           {issue && <p role="status" className="mb-3 text-muted-foreground">{issue}</p>}
-          {timingError && <p role="alert" className="mb-3 text-destructive">{timingError}</p>}
+          <Message className="mb-3">{timingError}</Message>
           <div className="flex flex-wrap items-center justify-between gap-3">
             {step === 0 ? <Button variant="ghost" size="lg" nativeButton={false} render={<Link href="/publishing" />}>Cancel</Button>
               : result ? <Button variant="link" size="lg" disabled={sending} onClick={restart}>Create another post</Button>
@@ -517,7 +515,7 @@ function Editor({ fields, active, platforms, customized, onChange, reset, rewrit
           </span>
         </InputGroupAddon>
       </InputGroup>
-      {problem && <p role="alert" className="text-destructive">{problem}</p>}
+      <Message>{problem}</Message>
     </Field>
     {customized && <Button variant="link" className="self-start px-0" onClick={reset}>{active ? 'Use shared copy' : 'Reset to defaults'}</Button>}
   </>;

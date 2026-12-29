@@ -1,12 +1,11 @@
 'use client';
 
 import { useActionState } from 'react';
+import { Message } from '../../../components/bits';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { Label } from '../../../components/ui/label';
 import { removeMeta, saveMeta } from '../actions';
-
-const Problem = ({ children }: { children: string }) => children ? <p role="alert" className="text-destructive">{children}</p> : null;
 
 export function Keys() {
   const [{ id, problem }, run, pending] = useActionState(saveMeta, { id: '', problem: '' });
@@ -23,7 +22,7 @@ export function Keys() {
       The secret is encrypted before it’s stored.
     </p>
     <Button type="submit" size="lg" disabled={pending} aria-busy={pending} className="self-start">{pending ? 'Checking with Meta…' : 'Save'}</Button>
-    <Problem>{problem}</Problem>
+    <Message>{problem}</Message>
   </form>;
 }
 
@@ -32,6 +31,6 @@ export function RemoveApp() {
   return <form action={run} className="flex flex-col items-start gap-2">
     <p>Removing the app deletes its secret from Glacier and signs out your Facebook and Instagram accounts. Scheduled posts to them won’t go out until you connect again.</p>
     <Button type="submit" variant="destructive" disabled={pending} aria-busy={pending}>Remove app</Button>
-    <Problem>{problem}</Problem>
+    <Message>{problem}</Message>
   </form>;
 }

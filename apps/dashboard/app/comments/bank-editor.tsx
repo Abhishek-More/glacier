@@ -3,14 +3,13 @@
 import { ArrowUpRight, Check, Pencil, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
-import { Status } from '../../components/bits';
+import { Message, Status } from '../../components/bits';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
 import type { Bank, Reply } from '../../lib/comments';
 import { approveBank, revokeBank, saveBank, type Result } from './actions';
-import { Note } from './controls';
 
 type Topic = { name: string; description: string; keyword: string; variations: string[] };
 function groupTopics(replies: Reply[]) {
@@ -64,7 +63,7 @@ export function BankEditor({ brand, brandId, video, bank, editor }: {
       : video ? <input type="hidden" name="video" value={video.id} /> : <input type="hidden" name="brand" value={brandId} />}
     <div className="space-y-2 border-b py-6">
       <div className="flex items-center gap-3 text-muted-foreground">{brand}
-        <Status tone={bank?.approved_at ? 'success' : 'warning'}>{bank?.approved_at ? 'Approved' : bank ? 'Draft' : 'New set'}</Status>
+        <Status tone={bank?.approved_at ? 'neutral' : 'warning'}>{bank?.approved_at ? 'Approved' : bank ? 'Draft' : 'New set'}</Status>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-semibold tracking-tight">{video?.title ?? 'Brand default'}</h2>
@@ -118,7 +117,7 @@ export function BankEditor({ brand, brandId, video, bank, editor }: {
         </div> : bank.approved_at ? <Button type="submit" name="action" value="revoke" variant="destructive">Revoke approval</Button>
           : <Button type="submit" name="action" value="approve" disabled={!count && !first.trim()}><Check />Approve set</Button>}
       </div>
-      <Note result={result} />
+      <Message ok={result?.ok}>{result?.text}</Message>
     </fieldset>
   </form>;
 }

@@ -20,7 +20,7 @@ export const NUM = 'text-right tabular-nums @4xl:min-w-32';
 /** Rows touch the page's edges, their text doesn't. */
 export const ROW = 'relative [&>:first-child]:pl-(--edge) [&>:last-child]:pr-(--edge)';
 /** What a row's main link or button looks like. */
-export const MAIN = 'truncate rounded-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
+export const MAIN = 'truncate rounded-sm font-medium focus-ring';
 
 export const int = (n: number | null) => (n == null ? '–' : Math.round(n).toLocaleString('en-US'));
 export const pct = (n: number | null) => (n == null ? '–' : `${Math.abs(n) < 0.05 ? '0.0' : n.toFixed(1)}%`);
@@ -33,7 +33,7 @@ export function useSort<K extends string>(initial: K) {
   });
   const button = (k: K, label: ReactNode) => (
     <button type="button" onClick={() => set([k, k === key ? -dir : 1])}
-      className={cn('inline-flex cursor-pointer items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5',
+      className={cn('inline-flex cursor-pointer items-center gap-1 rounded-sm hover:text-foreground focus-ring [&_svg]:size-3.5',
         k === key && 'text-foreground')}>
       {label}{k !== key ? <ChevronsUpDown aria-hidden className="opacity-60" /> : dir > 0 ? <ArrowDown aria-hidden /> : <ArrowUp aria-hidden />}
     </button>

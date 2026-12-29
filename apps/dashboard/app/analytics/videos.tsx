@@ -4,7 +4,7 @@ import { Clapperboard, ExternalLink, Repeat2 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useContext, useEffect, useState } from 'react';
-import { Empty } from '../../components/bits';
+import { Dot, Empty, Still } from '../../components/bits';
 import { Loading } from '../../components/loading';
 import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog';
@@ -12,7 +12,7 @@ import { NativeSelect, NativeSelectOption } from '../../components/ui/native-sel
 import { RadioGroup, RadioGroupPill } from '../../components/ui/radio-group';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { useWorkspaceZone } from '../../components/zone';
-import { clock, compact, platform, zoneLabel } from '../../lib/format';
+import { chartColor, clock, compact, platform, zoneLabel } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { sortVideos, type PageReport, type PostDetail, type PostNumber, type VideoOrder, type VideoRow } from './model';
 import { address, span } from './range';
@@ -145,7 +145,7 @@ export function Videos({ report, videoCount, compose }: { report: PageReport; vi
         <More more={more} noun="videos" />
       </div>
       {loading && <p role="status" className="border-t px-(--edge) py-3 text-center text-muted-foreground">Loading videos…</p>}
-      {failed && <p role="alert" className="border-t px-(--edge) py-2 text-center">These videos couldn’t be loaded. <Button variant="link" size="sm" onClick={retry}>Try again</Button></p>}
+      {failed && <p role="alert" className="border-t px-(--edge) py-2 text-center">These videos couldn’t be loaded. <Button variant="link" onClick={retry}>Try again</Button></p>}
       <Note>
         <p>
           Views and engagement are all-time, added up across platforms.
@@ -186,7 +186,7 @@ function Details({ video, report, compose }: { video: VideoRow; report: PageRepo
         </DialogDescription>
         {!!post?.tags.length && <ul aria-label="Tags" className="mt-2 flex flex-wrap gap-1.5">
           {report.options.tags.filter(t => post.tags.includes(t.id)).map(t => <li key={t.id} className="flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 text-xs">
-            <span aria-hidden className="size-2 rounded-full" style={{ background: `var(--chart-${t.color})` }} />{t.name}
+            <Dot color={chartColor(t.color)} />{t.name}
           </li>)}
         </ul>}
       </div>
@@ -231,11 +231,10 @@ function Thumb({ video: { video: file, image }, className }: { video: VideoRow; 
   const printing = useContext(Printing);
   const [broken, setBroken] = useState(false);
   if (printing) return null;
-  const fit = 'size-full object-cover';
   return <span className={cn('flex h-12 w-9.5 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground', className)}>
-    {file ? <video src={`${file}#t=0.5`} preload="metadata" muted playsInline aria-hidden className={fit} />
+    {file ? <Still src={file} />
       // Instagram's picture links stop working after a while.
-      : image && !broken ? <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className={fit} />
+      : image && !broken ? <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="size-full object-cover" />
       : <Clapperboard size={16} aria-hidden />}
   </span>;
 }

@@ -1,15 +1,14 @@
-import { Film } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { Status, Still, type Tone } from '../components/bits';
+import { Status, StillBox, type Tone } from '../components/bits';
 import { PlatformIcon } from '../components/platform-icon';
 import { useWorkspaceZone } from '../components/zone';
 import type { Block } from '../lib/chat';
-import { platform } from '../lib/format';
+import { sentence, platform } from '../lib/format';
 
 const TONES: Record<string, Tone> = { failed: 'danger', quarantined: 'danger', unknown: 'warning', review: 'warning' };
 const STATUS: Record<string, string> = { review: 'Needs a reply', ready: 'Queued', unknown: 'Unconfirmed', shadow: 'Preview', replied: 'Replied' };
-const label = (status: string) => STATUS[status] ?? status[0].toUpperCase() + status.slice(1);
+const label = (status: string) => STATUS[status] ?? sentence(status);
 const State = ({ of }: { of: string }) => <Status tone={TONES[of.toLowerCase()] ?? 'neutral'}>{label(of)}</Status>;
 /** Wider than the text around it, so a row's highlight has room beside its words. */
 const LIST = 'rise -mx-2 divide-y border-y text-sm';
@@ -19,9 +18,7 @@ function Row({ href, lead, preview, title, detail, children }: {
 }) {
   return <li><Link href={href} className="flex min-h-15 items-center gap-3 px-2 py-2 hover:bg-muted/50">
     {lead && <span className="hidden w-16 shrink-0 text-muted-foreground tabular-nums @xl/main:block">{lead}</span>}
-    <span className="grid h-11 w-15.5 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
-      {preview ? <Still src={preview} /> : <Film size={16} aria-hidden />}
-    </span>
+    <StillBox src={preview} className="h-11 w-15.5" />
     <span className="min-w-0 flex-1">
       <span className="line-clamp-2 font-medium">{title}</span>
       <span className="flex flex-wrap items-center gap-x-2 text-muted-foreground">{detail}</span>

@@ -4,6 +4,7 @@ import { Archive, ArrowLeft, ArrowRight, Check, Clock, Pause, Play, Search, Undo
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createContext, useActionState, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { Message } from '../../components/bits';
 import { LocalTime, Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
@@ -18,15 +19,11 @@ import { cn } from '../../lib/utils';
 import { ago, platform } from '../../lib/format';
 import { moderate, saveSettings, setCommentsPaused, type Result } from './actions';
 
-export function Note({ result }: { result: Result }) {
-  return result && <p role="status" className={result.ok ? 'text-muted-foreground' : 'text-destructive'}>{result.text}</p>;
-}
-
 export function PauseComments({ paused }: { paused: boolean }) {
   const [result, run, pending] = useActionState(setCommentsPaused, null);
   return <form action={run} className="flex flex-wrap items-center justify-end gap-2">
     <input type="hidden" name="paused" value={String(!paused)} />
-    {result && !result.ok && <span role="alert" className="text-destructive">{result.text}</span>}
+    <Message>{!result?.ok && result?.text}</Message>
     <Button type="submit" variant={paused ? 'default' : 'outline'} disabled={pending} aria-busy={pending}>
       {paused ? <Play /> : <Pause />}{paused ? 'Resume comments' : 'Pause comments'}
     </Button>
@@ -65,7 +62,7 @@ export function SearchComments({ q, keep, clear }: { q?: string; keep: Record<st
   return <form action="/comments" role="search" onKeyDown={e => { if (e.key === 'Escape') close(); }} className="relative w-60 max-md:w-[calc(100vw-10.5rem)] max-md:[&~a]:hidden">
     <Button type="submit" variant="ghost" size="icon" aria-label="Search" className="absolute inset-y-0 left-0 my-auto"><Search /></Button>
     <Input key={q} type="search" name="q" defaultValue={q} autoFocus={open} maxLength={100} enterKeyHint="search" aria-label="Search comments or posts" placeholder="Search comments or posts"
-      className="px-8 max-md:h-10 [&::-webkit-search-cancel-button]:appearance-none" />
+      className="px-[calc(var(--control)+0.25rem)] [&::-webkit-search-cancel-button]:appearance-none" />
     <Button variant="ghost" size="icon" aria-label={q ? 'Clear search' : 'Close search'} className="absolute inset-y-0 right-0 my-auto" onClick={close}><X /></Button>
     {Object.entries(keep).map(([name, value]) => value && <input key={name} type="hidden" name={name} value={value} />)}
   </form>;
@@ -205,7 +202,7 @@ export function CommentActions({ selected, open, editor, saved, back, label, adv
   if (!selected) return <div className="absolute inset-x-0 bottom-4">{toast}</div>;
   const { id, state } = selected;
   const busy = pending || answered(id);
-  const move = (name: string, text: string) => <Button type="submit" name="move" value={name} variant="outline" className="@max-3xl/main:h-11" disabled={busy}>{text}</Button>;
+  const move = (name: string, text: string) => <Button type="submit" name="move" value={name} variant="outline" disabled={busy}>{text}</Button>;
   return <>
     <section data-detail-open={open || undefined} className={cn('flex min-w-0 flex-col wrap-anywhere', !open && '@max-3xl/main:hidden')}>
       {/* The action only runs for a press before the page is ready. As an action, the move would wait for the next comment to load. */}
@@ -217,7 +214,7 @@ export function CommentActions({ selected, open, editor, saved, back, label, adv
         <input type="hidden" name="seen" value={state} />
         <div className="flex h-14 shrink-0 items-center gap-1 border-b px-3 @3xl/main:h-11 @3xl/main:px-6">
           <Link href={back} className="mr-auto flex min-w-0 items-center gap-2 py-2.5 font-medium @3xl/main:hidden"><ArrowLeft size={16} className="shrink-0" /><span className="truncate">{label}</span></Link>
-          {editor && (state === 'review' || state === 'quarantined') && <Button type="submit" name="move" value="ignore" variant="ghost" className="@max-3xl/main:h-10 @3xl/main:-ml-2.5" disabled={busy}><Archive />{selected.answered ? 'Discard draft' : 'Ignore'}</Button>}
+          {editor && (state === 'review' || state === 'quarantined') && <Button type="submit" name="move" value="ignore" variant="ghost" className="@3xl/main:-ml-2.5" disabled={busy}><Archive />{selected.answered ? 'Discard draft' : 'Ignore'}</Button>}
           {pager}
         </div>
         <div key={id} className="flex-1 overflow-y-auto overscroll-y-none">{children}</div>
@@ -268,13 +265,13 @@ function Composer({ selected: { id, draft, answered, account, brand, platform, c
       <div className="flex items-center gap-2 pt-2 pr-2.5 pb-2.5 pl-3.5">
         <span className={cn('mr-auto shrink-0 tabular-nums', text.length > 500 ? 'text-destructive' : 'text-muted-foreground')}>{typed === null && draft && 'Draft · '}{text.length} / 500</span>
         {!!saved.length && <NativeSelect aria-label="Insert a saved reply" value=""
-          className="w-34 min-w-0 shrink @max-3xl/main:[&_select]:h-10 [&_select]:border-transparent [&_select]:font-medium [&_select]:text-muted-foreground [&_select]:hover:bg-muted dark:[&_select]:bg-transparent" disabled={!!blocked || pending} onChange={e => insert(saved[Number(e.target.value)].text)}>
+          className="w-34 min-w-0 shrink [&_select]:border-transparent [&_select]:font-medium [&_select]:text-muted-foreground [&_select]:hover:bg-muted dark:[&_select]:bg-transparent" disabled={!!blocked || pending} onChange={e => insert(saved[Number(e.target.value)].text)}>
           <NativeSelectOption value="" disabled>Saved replies</NativeSelectOption>
           {[...Map.groupBy(saved.map((reply, i) => ({ ...reply, i })), r => r.topic)].map(([topic, replies]) => <NativeSelectOptGroup key={topic} label={topic}>
             {replies.map(r => <NativeSelectOption key={r.i} value={r.i}>{r.text.length > 80 ? `${r.text.slice(0, 80)}…` : r.text}</NativeSelectOption>)}
           </NativeSelectOptGroup>)}
         </NativeSelect>}
-        <Button form="moderate" type="submit" name="move" value="reply" className="@max-3xl/main:h-10" disabled={!!blocked || !text.trim() || text.length > 500 || pending}>Queue &amp; next</Button>
+        <Button form="moderate" type="submit" name="move" value="reply" disabled={!!blocked || !text.trim() || text.length > 500 || pending}>Queue &amp; next</Button>
       </div>
     </div>
   </div>;
@@ -319,7 +316,7 @@ export function AccountSettings({ account, name, defaults, modes, editor, childr
         <Switch name="replies" disabled={!editor} checked={replies} onCheckedChange={setReplies} /></Label>
       <Label className={setting}><span className="min-w-0 flex-1 text-sm">Daily limit
         <span className="mt-0.5 block font-normal text-muted-foreground">{account.sent} used in the last 24 hours</span></span>
-        <Input type="number" name="limit" className="w-24 max-md:h-10" required min={1} max={500} step={1} value={limit} onChange={e => setLimit(e.target.value)} /></Label>
+        <Input type="number" name="limit" className="w-24" required min={1} max={500} step={1} value={limit} onChange={e => setLimit(e.target.value)} /></Label>
       <div className={setting}>
         <div><h3 className="font-medium">Brand defaults</h3>
           {account.defaults_approved ? <p className="mt-0.5 flex items-center gap-1.5 text-muted-foreground"><Check size={14} />Approved for all {account.brand} accounts</p>
@@ -343,8 +340,8 @@ export function AccountSettings({ account, name, defaults, modes, editor, childr
         <Button type="submit" aria-busy={pending}>{pending ? 'Saving…' : goingLive ? 'Enable live replies' : 'Save changes'}</Button>
       </div>}
     </fieldset>
-    <Note result={result} />
-    {account.error && <p className="text-destructive">{account.error}</p>}
+    <Message ok={result?.ok}>{result?.text}</Message>
+    <Message>{account.error}</Message>
     <p className="mt-2 text-xs text-muted-foreground" suppressHydrationWarning>
       {account.platform === 'youtube' && (account.last_poll_at ? `Checked ${ago(account.last_poll_at)}. ` : 'Not checked yet. ')}
       {account.enabled_at && account.mode !== 'off' && <>On since <LocalTime value={account.enabled_at} /></>}

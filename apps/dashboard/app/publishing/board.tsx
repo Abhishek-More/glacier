@@ -3,17 +3,17 @@
 import { ChevronLeft, ChevronRight, CircleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { startTransition, useEffect, useRef, useState } from 'react';
-import { Empty, Status } from '../../components/bits';
+import { BrandMark, Dot, Empty, Status } from '../../components/bits';
 import { FilterMenu } from '../../components/filter-menu';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Thumbnail } from '../../components/thumbnail';
 import { Views } from '../../components/views';
 import { useWorkspaceZone } from '../../components/zone';
 import { Button } from '@/components/ui/button';
-import { compact, zoneLabel } from '../../lib/format';
+import { chartColor, compact, count, zoneLabel } from '../../lib/format';
 import type { Tag } from '../../lib/tags';
 import { cn } from '../../lib/utils';
-import { count, dayLabel, shift, VIDEO_STATE, weekLabel, type BrandItem, type VideoItem, type View } from './model';
+import { dayLabel, shift, VIDEO_STATE, weekLabel, type BrandItem, type VideoItem, type View } from './model';
 import { Panel } from './panel';
 
 export type BoardProps = {
@@ -31,11 +31,6 @@ export const useTime = () => {
   const timeZone = useWorkspaceZone();
   return (at: number | string) => new Date(at).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
 };
-
-export function BrandMark({ brand, className }: { brand: BrandItem; className?: string }) {
-  return <span aria-hidden className={cn('grid size-4.5 shrink-0 place-items-center rounded-sm text-xs font-semibold text-white', className)}
-    style={{ background: brand.color }}>{brand.name[0]?.toUpperCase()}</span>;
-}
 
 export function Platforms({ keys, size = 14 }: { keys: string[]; size?: number }) {
   return <span className="flex shrink-0 items-center gap-1">{[...new Set(keys)].map(key => <PlatformIcon key={key} identifier={key} size={size} />)}</span>;
@@ -86,7 +81,7 @@ export function Board(props: BoardProps) {
     {/* The dates get their own row on phones. */}
     <div className={cn('flex items-center gap-3', !list && 'max-md:w-full')}>
       <h2 className="text-base font-semibold whitespace-nowrap">{title}</h2>
-      {!list && <span className="flex items-center max-md:flex-1">{([[-1, 'Previous', ChevronLeft], [1, 'Next', ChevronRight]] as const).map(([n, label, Icon]) => <Button key={label} variant="ghost" size="icon" className="max-md:size-9" aria-label={`${label} ${view}`}
+      {!list && <span className="flex items-center max-md:flex-1">{([[-1, 'Previous', ChevronLeft], [1, 'Next', ChevronRight]] as const).map(([n, label, Icon]) => <Button key={label} variant="ghost" size="icon" aria-label={`${label} ${view}`}
         nativeButton={false} render={<Link href={href({ day: shift(first, n * days.length) })} prefetch scroll={false} />}><Icon /></Button>)}
         {!days.includes(today) && <Button variant="outline" className="ml-1.5 max-md:ml-auto" nativeButton={false} render={<Link href={href({ day: undefined })} scroll={false} />}>Today</Button>}
       </span>}
@@ -100,7 +95,7 @@ export function Board(props: BoardProps) {
     <div role="group" aria-label="Filter and view" className="ml-auto flex items-center gap-2">
       {tags.length > 0 && <FilterMenu clear={href({ tag: undefined })} groups={[{ label: 'Tag', value: tag ?? '', options: [
         { value: '', label: 'All tags', href: href({ tag: undefined }) },
-        ...tags.map(t => ({ value: t.id, label: t.name, href: href({ tag: t.id }), icon: <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: `var(--chart-${t.color})` }} /> })),
+        ...tags.map(t => ({ value: t.id, label: t.name, href: href({ tag: t.id }), icon: <Dot color={chartColor(t.color)} /> })),
       ] }]} />}
       {!list && <Views label="View" value={view} items={[{ key: 'day', label: 'Day', href: href({ view: 'day' }) }, { key: 'week', label: 'Week', href: href({ view: undefined }) }]} />}
     </div>
@@ -116,7 +111,7 @@ export function Board(props: BoardProps) {
         {videosThen.length > 0 && <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{videosThen.length}</span>}
       </h3>
       <button type="button" aria-label={words} aria-pressed={d === chosen} onClick={() => setChosen(d)}
-        className={cn('relative flex h-16 w-full flex-col items-center justify-center rounded-lg border border-transparent text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:hidden', d === chosen && 'border-input bg-muted text-foreground')}>
+        className={cn('relative flex h-16 w-full flex-col items-center justify-center rounded-lg border border-transparent text-xs text-muted-foreground focus-ring md:hidden', d === chosen && 'border-input bg-muted text-foreground')}>
         {dayLabel(d, { weekday: 'short' })}<span className={cn('text-base font-semibold', d === today ? 'text-primary' : 'text-foreground')}>{Number(d.slice(-2))}</span>{videosThen.length}
         {failed && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-destructive" />}
       </button>
@@ -166,7 +161,7 @@ function BrandCard({ brand, videos, words, wide, selected, onOpen, className }: 
   // The focus ring is inset because the days above stick on top of the cards.
   return <button type="button" data-nav-row aria-haspopup="dialog" aria-expanded={selected} onClick={onOpen}
     aria-label={`${brand.name}, ${words}, ${count(videos.length, 'video')}${failed ? `, ${failed} failed` : ''}`}
-    className={cn('flex min-w-0 scroll-mt-11 cursor-pointer flex-col gap-2 rounded-lg border border-input p-2 text-left outline-none ring-inset focus-visible:ring-3 focus-visible:ring-ring/50 max-md:p-3',
+    className={cn('flex min-w-0 scroll-mt-11 cursor-pointer flex-col gap-2 rounded-lg border border-input p-2 text-left ring-inset focus-ring max-md:p-3',
       selected ? 'bg-muted' : 'bg-card hover:bg-muted/60', className)}>
     <span className="flex w-full min-w-0 items-center gap-1.5">
       <BrandMark brand={brand} className="size-6 rounded-md text-sm md:hidden" />
@@ -191,7 +186,7 @@ export function VideoRow({ video, brand, dated, onOpen }: { video: VideoItem; br
   const [label, tone] = VIDEO_STATE[video.state];
   const failed = video.posts.filter(p => p.state === 'ERROR');
   const out = failed.length > 0 ? video.posts.filter(p => p.state === 'PUBLISHED') : [];
-  return <button type="button" data-nav-row onClick={onOpen} className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-2.5 text-left outline-none ring-inset hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 md:px-5">
+  return <button type="button" data-nav-row onClick={onOpen} className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-2.5 text-left ring-inset hover:bg-muted/60 focus-ring md:px-5">
     <Thumbnail still={video.still} file={video.file} className="h-13.5 w-10" />
     <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
       <span className="line-clamp-2 font-medium wrap-anywhere">{video.title}</span>

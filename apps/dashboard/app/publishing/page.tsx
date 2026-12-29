@@ -10,7 +10,7 @@ import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { Button } from '@/components/ui/button';
 import { channelLinks, savedChannels, type Brand } from '../../lib/channel-mapping';
 import { postVideos, read, uploadStills } from '../../lib/data';
-import { platform } from '../../lib/format';
+import { chartColor, platform } from '../../lib/format';
 import { videoCounters } from '../../lib/native-analytics';
 import { channels, excerpt, postsBetween, postsById, released, settle, timer, type Post } from '../../lib/posts';
 import { postsIn, waiting } from '../../lib/publishing';
@@ -87,7 +87,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
     };
   }).sort((a, b) => a.at - b.at || a.title.localeCompare(b.title));
 
-  const known: BrandItem[] = [...brands.map((b, i) => ({ id: b.id, name: b.name, color: `var(--chart-${i % 6 + 1})`, disclosure: b.disclosure })),
+  const known: BrandItem[] = [...brands.map((b, i) => ({ id: b.id, name: b.name, color: chartColor(i % 6 + 1), disclosure: b.disclosure })),
     { id: NO_BRAND, name: 'No brand', color: 'var(--muted-foreground)', disclosure: '' }].map(b => ({
     ...b, channels: accounts.filter(c => brandOf(c.id) === b.id).map(c => ({ identifier: platform(c.identifier).key, handle: handles.get(c.id)! })),
   }));

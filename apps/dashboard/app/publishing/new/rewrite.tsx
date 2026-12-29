@@ -37,13 +37,13 @@ export function RewriteMenu({ request, busy, onBusy, onText, onError, onUndo }: 
   }
 
   return <span className="flex items-center gap-1">
-    {onUndo && !busy && <Button variant="ghost" size="sm" onClick={onUndo}><Undo2 />Undo</Button>}
+    {onUndo && !busy && <Button variant="ghost" onClick={onUndo}><Undo2 />Undo</Button>}
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger disabled={busy || !request.text.trim()} render={<Button variant="ghost" size="sm" aria-busy={busy} />}>
+      <PopoverTrigger disabled={busy || !request.text.trim()} render={<Button variant="ghost" aria-busy={busy} />}>
         {busy ? <><LoaderCircle className="animate-spin" />Rewriting…</> : <><Sparkles />Rewrite</>}
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Rewrite with AI" className="gap-1 p-2">
-        {CHOICES.map(([how, text]) => <Button key={how} variant="ghost" className="justify-start text-foreground max-sm:min-h-10" onClick={() => void run(how)}>{text}</Button>)}
+        {CHOICES.map(([how, text]) => <Button key={how} variant="ghost" className="justify-start text-foreground" onClick={() => void run(how)}>{text}</Button>)}
         <form className="mt-1 flex gap-2 border-t pt-3" onSubmit={e => { e.preventDefault(); void run('custom'); }}>
           <Input aria-label="What to change" placeholder="Or say what to change" maxLength={300} required value={ask} onChange={e => setAsk(e.target.value)} />
           <Button type="submit" disabled={!ask.trim()}>Rewrite</Button>

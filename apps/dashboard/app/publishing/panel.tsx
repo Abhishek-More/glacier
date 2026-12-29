@@ -1,10 +1,10 @@
 'use client';
 
-import { ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, Copy, Ellipsis, LoaderCircle, MessageCircle, Plus, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Copy, Ellipsis, LoaderCircle, MessageCircle, Plus, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, type RefObject } from 'react';
-import { Status } from '../../components/bits';
+import { BrandMark, Message, Status } from '../../components/bits';
 import { CoverPicker, type Cover } from '../../components/cover-picker';
 import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
@@ -20,14 +20,14 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { platform, zoneLabel } from '../../lib/format';
+import { count, platform, zoneLabel } from '../../lib/format';
 import { splitTags, tagList } from '../../lib/hashtags';
 import { editProblem, mayChange, textLimit, textProblem, type Operation } from '../../lib/post-rules';
 import { instant, wall } from '../../lib/slots';
 import { cn } from '../../lib/utils';
 import { changePosts, saveVideo, type SaveInput } from './actions';
-import { BrandMark, Platforms, VideoRow, type BoardProps, type Opened } from './board';
-import { count, dayLabel, NO_BRAND, VIDEO_STATE, type BrandItem, type PostBrief, type PostDetails, type PostItem, type VideoItem } from './model';
+import { Platforms, VideoRow, type BoardProps, type Opened } from './board';
+import { dayLabel, NO_BRAND, VIDEO_STATE, type BrandItem, type PostBrief, type PostDetails, type PostItem, type VideoItem } from './model';
 import { Hashtags } from './new/hashtags';
 import { RewriteMenu } from './new/rewrite';
 import { uploadVideo } from './new/upload';
@@ -105,14 +105,11 @@ function Failures({ videos, onAsk }: { videos: VideoItem[]; onAsk: (ask: Ask) =>
   return [...Map.groupBy(failed, p => `${platform(p.channel.identifier).name}|${p.error ?? ''}`)].map(([key, posts]) => {
     const name = key.slice(0, key.indexOf('|'));
     return <div key={key} role="status" className={cn(SECTION, 'flex flex-col gap-3 border-b')}>
-      <Problem>{count(posts.length, 'video')} failed on {name}. {posts[0].error}</Problem>
+      <Status tone="danger" wrap>{count(posts.length, 'video')} failed on {name}. {posts[0].error}</Status>
       <div className="flex flex-wrap gap-2"><FailedActions posts={posts} name={name} onAsk={onAsk} /></div>
     </div>;
   });
 }
-
-const Problem = ({ children }: { children: React.ReactNode }) => <p className="flex gap-2 font-medium text-destructive">
-  <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden /><span className="min-w-0 wrap-anywhere">{children}</span></p>;
 
 function FailedActions({ posts, name, onAsk }: { posts: PostBrief[]; name: string; onAsk: (ask: Ask) => void }) {
   const started = posts.some(p => p.started), n = posts.length;
@@ -147,7 +144,7 @@ function Confirm({ ask, onClose, onDone }: { ask: Ask; onClose: () => void; onDo
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
     <DialogContent showCloseButton={false}>
       <DialogHeader><DialogTitle>{ask.title}</DialogTitle><DialogDescription>{ask.body}</DialogDescription></DialogHeader>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      <Message>{error}</Message>
       <DialogFooter>
         <DialogClose disabled={pending} render={<Button variant="outline" />}>Keep as is</DialogClose>
         <Button variant={ask.destructive ? 'destructive' : 'default'} disabled={pending} aria-busy={pending} onClick={run}>{pending && <LoaderCircle className="animate-spin" />}{ask.button}</Button>
@@ -293,7 +290,7 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
           {open.length ? <>
             <label className="font-medium text-muted-foreground" htmlFor="goes-out">Goes out</label>
-            <Input id="goes-out" type="datetime-local" className="font-medium max-md:h-10" value={draft.at} onChange={e => put({ at: e.target.value })} />
+            <Input id="goes-out" type="datetime-local" className="font-medium" value={draft.at} onChange={e => put({ at: e.target.value })} />
             <span className="text-xs text-muted-foreground">{zoneLabel(zone)}</span>
           </> : <>
             <p className="line-clamp-3 text-base font-semibold wrap-anywhere">{video.title}</p>
@@ -310,7 +307,7 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
       </div>
 
       {failed.map(p => <div key={p.id} role="status" className={cn(SECTION, 'flex flex-col gap-3')}>
-        <Problem>{platform(p.channel.identifier).name} failed. <span className="font-normal">{p.error}</span></Problem>
+        <Status tone="danger" wrap>{platform(p.channel.identifier).name} failed. <span className="font-normal">{p.error}</span></Status>
         {editor && <div className="flex flex-wrap gap-2"><FailedActions posts={[p]} name={platform(p.channel.identifier).name} onAsk={onAsk} /></div>}
       </div>)}
 
@@ -321,12 +318,12 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
         {titled.length > 0 && <div className="flex flex-col gap-1.5">
           <span className="flex justify-between gap-2"><label htmlFor="video-title" className="font-medium">Title</label>
             <span className="text-xs text-muted-foreground tabular-nums">{!split && open.length > titled.length && `${titled.map(p => platform(p.channel.identifier).name).join(' and ')}, `}{shown.title.trim().length} / 100</span></span>
-          <Input id="video-title" className="max-md:h-11" value={shown.title} onChange={e => write({ title: e.target.value }, split ? tab : undefined)} />
+          <Input id="video-title" value={shown.title} onChange={e => write({ title: e.target.value }, split ? tab : undefined)} />
         </div>}
         <div className="flex flex-col gap-1.5">
           <span className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="video-caption" className="font-medium">Caption</label>
             <span className="flex items-center gap-1">
-              {!split && open.length > 1 && <Button variant="link" size="sm" onClick={() => setSplit(true)}>Edit per channel</Button>}
+              {!split && open.length > 1 && <Button variant="link" onClick={() => setSplit(true)}>Edit per channel</Button>}
               {canRewrite && <RewriteMenu busy={busy} onBusy={setBusy} onError={setError} onText={body => write({ body }, split ? tab : undefined)}
                 request={{ platform: targets.length === 1 ? platform(targets[0].channel.identifier).name : null, text: shown.body, disclosure: brand.disclosure, limit: Math.max(1, Math.min(5000, limit - length + shown.body.trim().length)) }} />}
             </span></span>
@@ -363,7 +360,7 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
     </div>
 
     {(mine.length > 0 || writer) && <footer className="shrink-0 border-t bg-popover px-4 py-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5">
-      {(problem || error) && <p role="alert" className="mb-2.5 text-destructive">{problem || error}</p>}
+      <Message className="mb-2.5">{problem || error}</Message>
       <div className="flex flex-wrap items-center gap-2">
         {writer && <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" aria-label="More" disabled={saving} />}><Ellipsis /></DropdownMenuTrigger>
