@@ -29,17 +29,23 @@ export const WAITING: Decision = { state: 'waiting', results: null, reply: null,
 
 export type Shown = Block | { type: 'change'; id: string; view: ChangeView };
 export type Part = { type: 'text'; text: string } | Shown;
-export type Reply = { role: 'assistant'; steps: string[]; parts: Part[]; error?: string; stopped?: boolean };
+/** `next` is what the person might say next, in their words. */
+export type Reply = { role: 'assistant'; steps: string[]; parts: Part[]; next?: string[]; error?: string; stopped?: boolean };
 /** A video the operator uploaded, already stored. `id` is its manual_uploads row. */
 export type Upload = { id: string; name: string; url: string };
-export type Message = { role: 'user'; text: string; videos?: Upload[] } | Reply;
+/** Something a message names exactly. Its text has the same name after an @. */
+export type Mention = { kind: 'brand' | 'channel' | 'video'; id: string; name: string };
+/** A row of the menu that opens after an @. */
+export type Mentionable = Mention & { detail: string; platform?: string; preview?: string | null };
+export type Message = { role: 'user'; text: string; videos?: Upload[]; mentions?: Mention[] } | Reply;
 
 /** One line of the reply stream. `step` is what it's doing now, `did` the same thing once it's done. */
-export type Event = { text: string } | { block: Shown } | { changes: Decisions } | { step: string; did: string } | { title: string } | { error: string } | { done: true };
+export type Event = { text: string } | { block: Shown } | { changes: Decisions } | { step: string; did: string } | { title: string } | { next: string[] } | { error: string } | { done: true };
 
 export const MAX_MESSAGE = 4000;
 export const MAX_REPLY = 500;
 export const MAX_VIDEOS = 5;
+export const MAX_MENTIONS = 10;
 
 /** Adds streamed text or a block to a reply, joining text that runs on. */
 export function append(parts: Part[], next: Part): Part[] {

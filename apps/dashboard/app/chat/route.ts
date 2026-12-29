@@ -3,7 +3,7 @@ import postgres from 'postgres';
 import { z } from 'zod';
 import { answer, nameChat } from '../../lib/assistant';
 import { DECISION_COLUMNS } from '../../lib/assistant-changes';
-import { MAX_MESSAGE, MAX_VIDEOS, type Decision, type Event, type Message } from '../../lib/chat';
+import { MAX_MENTIONS, MAX_MESSAGE, MAX_VIDEOS, type Decision, type Event, type Message } from '../../lib/chat';
 import { read, write, writer } from '../../lib/data';
 import { isDemo } from '../../lib/session';
 import { can, requireWrite } from '../../lib/studio';
@@ -17,6 +17,7 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 const Send = z.object({
   id: z.uuid(), text: z.string().trim().max(MAX_MESSAGE), keep: z.number().int().min(0),
   videos: z.array(z.object({ id: z.uuid(), name: z.string().min(1).max(255) })).max(MAX_VIDEOS),
+  mentions: z.array(z.object({ kind: z.enum(['brand', 'channel', 'video']), id: z.string().min(1).max(100), name: z.string().min(1).max(500) })).max(MAX_MENTIONS).default([]),
 }).refine(message => message.text || message.videos.length);
 const Stop = z.object({ id: z.uuid(), reply: z.object({
   role: z.literal('assistant'), steps: z.array(z.string()), parts: z.array(z.looseObject({ type: z.enum(['text', 'posts', 'videos', 'comments', 'change']) })),
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
   try { await requireWrite('viewer'); } catch (error) { return fail(403, (error as Error).message); }
   const parsed = Send.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, `Write a message of up to ${MAX_MESSAGE} characters.`);
-  const { id, text, keep, videos } = parsed.data;
+  const { id, text, keep, videos, mentions } = parsed.data;
   if (videos.length && !await can('contributor')) return fail(403, 'Your role doesn’t allow attaching videos. Ask the owner of this workspace.');
   const save = await writer();
   const run = crypto.randomUUID();
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
   const stored = new Map(videos.length ? (await read(tx => tx<{ id: string; path: string }[]>`select id, path from manual_uploads where id = any(${videos.map(v => v.id)}::uuid[])`))
     .map(u => [u.id, u.path]) : []);
   if (videos.some(v => !stored.has(v.id))) return fail(400, 'An attached video is no longer available. Attach it again.');
-  const message: Message = { role: 'user', text, ...(videos.length && { videos: videos.map(v => ({ ...v, url: stored.get(v.id)! })) }) };
+  const message: Message = { role: 'user', text, ...(videos.length && { videos: videos.map(v => ({ ...v, url: stored.get(v.id)! })) }), ...(mentions.length && { mentions }) };
   const topic = text || videos[0].name;
   // `keep` drops the messages an edit or a retry replaces.
   const chat = await save(async tx => (await tx<{ messages: Message[] }[]>`

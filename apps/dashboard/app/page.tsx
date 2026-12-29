@@ -1,10 +1,6 @@
 import { io } from 'next/cache';
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
-import { Loading } from '../components/loading';
-import { Separator } from '../components/ui/separator';
-import { SidebarTrigger } from '../components/ui/sidebar';
-import { ZoneProvider } from '../components/zone';
 import { postItems, Refs } from '../lib/assistant-tools';
 import type { Message } from '../lib/chat';
 import { connections } from '../lib/mcp-access';
@@ -16,36 +12,29 @@ import { zone } from '../lib/zone';
 import { loadReport } from './analytics/report';
 import { parseRange } from './analytics/range';
 import { Attention } from './attention';
-import { Chat } from './chat';
+import { About, Chat, Sample } from './chat';
 import { ConnectApps } from './connect';
 
 // Confirming a card can change many posts, one at a time.
 export const maxDuration = 300;
 
+/** The chat is static, so it's ready the moment the page opens. What has to be read arrives in the gaps. */
 export default function Page() {
-  return <Suspense fallback={<Opening />}><Overview /></Suspense>;
+  return <Chat about={<Suspense><Visitor /></Suspense>} connect={<Suspense><Connect /></Suspense>}><Suspense><Attention /></Suspense></Chat>;
 }
 
-/** The chat's header, in place before anything is read. */
-const Opening = () => <>
-  <header className="flex h-(--header-height) shrink-0 items-center gap-1 px-4 lg:gap-2 lg:px-6">
-    <SidebarTrigger className="-ml-1" />
-    <Separator orientation="vertical" className="mx-2 h-4 data-vertical:self-auto" />
-    <h1 className="text-base font-medium">Overview</h1>
-  </header>
-  <Loading />
-</>;
-
-async function Overview() {
+async function Visitor() {
   await io();
-  const connect = <Suspense><Connect /></Suspense>;
-  return <ZoneProvider value={await zone()}>
-    {await isDemo() ? <Chat sample={await sample()} connect={connect} />
-      : <Chat sample={null} connect={connect}><Suspense><Attention /></Suspense></Chat>}
-  </ZoneProvider>;
+  const demo = await isDemo();
+  return <><About demo={demo} zone={await zone()} />{demo && <Suspense><Example /></Suspense>}</>;
+}
+
+async function Example() {
+  return <Sample messages={await sample()} />;
 }
 
 async function Connect() {
+  await io();
   const demo = await isDemo();
   // Without Google sign-in nobody could press Allow.
   if (!demo && !studioNeedsLogin()) return null;

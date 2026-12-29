@@ -1,5 +1,5 @@
 import { Film, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Progress } from '../components/ui/progress';
 import { MAX_VIDEOS, type Upload } from '../lib/chat';
@@ -10,16 +10,15 @@ type Attachment = { key: string; name: string; src: string; progress: number; fi
 
 const release = (list: Attachment[]) => list.forEach(a => { if (a.file) URL.revokeObjectURL(a.src); });
 
-export function useUploads() {
-  const [list, setList] = useState<Attachment[]>([]);
+const stored = (uploads: Upload[]): Attachment[] => uploads.map(u => ({ key: u.id, name: u.name, src: u.url, progress: 1, upload: u }));
+
+/** Starts with videos that are already stored. An upload keeps going while another page is open. */
+export function useUploads(first: Upload[]) {
+  const [list, setList] = useState(() => stored(first));
   const [problem, setProblem] = useState('');
   const running = useRef(new Map<string, AbortController>());
   // One file at a time: the server stages uploads in a small shared space.
   const line = useRef<Promise<void>>(Promise.resolve());
-  useEffect(() => {
-    const open = running.current;
-    return () => open.forEach(controller => controller.abort());
-  }, []);
 
   const start = useCallback((key: string, file: File) => {
     const patch = (change: Partial<Attachment>) => setList(now => now.map(a => a.key === key ? { ...a, ...change } : a));
@@ -61,14 +60,14 @@ export function useUploads() {
     return list.flatMap(a => a.upload ?? []);
   };
   /** Puts already stored videos back, to edit or resend them. */
-  const restore = (uploads: Upload[]) => setList(now => [...uploads.map(u => ({ key: u.id, name: u.name, src: u.url, progress: 1, upload: u })), ...now]);
+  const restore = (uploads: Upload[]) => setList(now => [...stored(uploads), ...now]);
   return { list, problem, ready: list.every(a => a.upload), add, remove, take, restore, retry: (item: Attachment) => { if (item.file) start(item.key, item.file); } };
 }
 export type Uploads = ReturnType<typeof useUploads>;
 
 export function Attachments({ uploads: { list, problem, remove, retry } }: { uploads: Uploads }) {
   if (!list.length && !problem) return null;
-  return <div className="fade col-span-3 row-start-1 mb-2 min-w-0 space-y-2">
+  return <div className="fade mb-2 space-y-2">
     {!!list.length && <ul aria-label="Attached videos" className="flex gap-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none] @xl/main:flex-wrap">{list.map(a => <li key={a.key}
       className="flex w-56 shrink-0 items-center gap-3 rounded-2xl border p-2 text-sm leading-5">
       <span className="relative grid h-12 w-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground">

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useSyncExternalStore } from 'react';
 import { signOut } from '../app/auth/actions';
+import { openChat } from '../app/chat-session';
 import type { Role } from '../lib/session';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import {
@@ -139,7 +140,7 @@ function NavUser({ role }: { role?: Role }) {
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => signOut()}><LogOut />Sign out</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => { openChat(null); signOut(); }}><LogOut />Sign out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

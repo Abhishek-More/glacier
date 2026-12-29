@@ -19,7 +19,8 @@ export const metadata = {
 };
 
 // Runs before the first paint, so a dark page never flashes white. components/theme.tsx keeps it up to date.
-const THEME = `try{var t=localStorage.getItem('theme')}catch{}
+// Also marks a page that is about to reopen a chat, so the start screen doesn't show first; see app/chat-session.ts.
+const THEME = `try{var t=localStorage.getItem('theme');if(/[?&]chat=/.test(location.search)||JSON.parse(sessionStorage.getItem('glacier-chat')||'{}').id)document.documentElement.dataset.chat=''}catch{}
 document.documentElement.classList.toggle('dark',t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches))`;
 
 export default function Layout({ children }: { children: React.ReactNode }) {
