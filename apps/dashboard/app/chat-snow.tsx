@@ -6,8 +6,8 @@ const HEAD = ['kkkkkk', 'kkkkkkkk', 'kkwwkkwwkk', 'kwwwwwwwwk', 'kwxwwwwxwk', 'k
 const BODY = ['kwwwwwwwwk', 'kwwwwwwwwk', 'kwwwwwwwwk', 'kwwwwwwwwk', 'kwwwwwwk', 'kkwwwwkk'];
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const TALL = 14.4; // blocks, with a little air
-/** Pixels: the tallest it gets, and the shortest that still looks like one. */
-const MAX = 210, MIN = 100;
+/** Pixels: the tallest it gets, the tallest on phones, and the shortest that still looks like one. */
+const MAX = 210, MAX_PHONE = 130, MIN = 100;
 const COLUMN = 720; // the message box, and what's under it
 const CELL = 3.2; // pixels per cell of the depth grid that hides the far side
 
@@ -176,8 +176,8 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
       // As tall as fits beside the middle column, or under what's in it when that leaves more.
       if (!left) {
         const top = page.getBoundingClientRect().top, room = surface(middle || width) - ((above.current?.getBoundingClientRect().bottom ?? top) - top) - 16;
-        const margin = width < 640 ? 8 : 24, beside = (width - COLUMN) / 2 - margin - 12;
-        tall += (Math.min(MAX, Math.max(beside, room)) - tall) * (tall ? Math.min(1, dt * 6) : 1);
+        const phone = width < 640, margin = phone ? 8 : 24, beside = (width - COLUMN) / 2 - margin - 12;
+        tall += (Math.min(phone ? MAX_PHONE : MAX, Math.max(beside, room)) - tall) * (tall ? Math.min(1, dt * 6) : 1);
         middle = width - margin - tall * 0.52;
       }
       if (tall > MIN) stand(t, dt, light, speck);
