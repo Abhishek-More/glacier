@@ -116,8 +116,7 @@ export type PostVideo = { post: string; id: string; title: string; preview_url: 
 export const postVideos = (ids: string[]) => read(async tx => new Map(
   (await tx<PostVideo[]>`
     select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url, v.thumbnail_url
-    from videos v join tips t on t.id = v.tip_id, unnest(v.post_ids) p
-    where p = any(${ids}::text[])`).map(row => [row.post, row]),
+    from videos v join tips t on t.id = v.tip_id cross join unnest(v.post_ids) p join unnest(${ids}::text[]) wanted on wanted = p`).map(row => [row.post, row]),
 ));
 
 export const alertSettings = () => read(tx => tx<AlertSettings[]>`select * from alert_settings`.then(rows => rows[0] ?? null));

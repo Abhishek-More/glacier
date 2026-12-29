@@ -53,9 +53,3 @@ export function textProblem(identifier: string, account: string, title: string, 
   const over = caption.length - textLimit(identifier);
   return over > 0 ? `Shorten the caption by ${over.toLocaleString('en-US')} character${over === 1 ? '' : 's'} for ${account} on ${name}.` : null;
 }
-
-/** What Publishing is narrowed to, by id. */
-export type Filters = { tag?: string; brand?: string; channel?: string };
-/** `brand` is the one the post's channel belongs to. */
-export const matches = (post: { tags: { id: string }[]; channel: { id: string } }, f: Filters, brand: string | undefined) =>
-  (!f.tag || post.tags.some(t => t.id === f.tag)) && (!f.channel || post.channel.id === f.channel) && (!f.brand || brand === f.brand);
