@@ -71,6 +71,8 @@ async function generate(sql, until) {
   const videos = await sql`select v.id, t.niche_id, coalesce(v.narration, v.script) as narration
     from videos v join tips t on t.id = v.tip_id
     where coalesce(v.narration, v.script) is not null and v.status <> 'failed'
+      -- A bank is only used by posts that name their video, so one whose posts don't has no use for it.
+      and (v.post_ids = '{}' or exists (select 1 from posts p where p.video_id = v.id))
       and exists (select 1 from channels c join comment_settings s on c.id = s.channel_id
         where c.niche_id = t.niche_id and s.mode <> 'off' and (v.created_at >= s.enabled_at
           or v.status = 'drafted' or v.scheduled_at > now()))

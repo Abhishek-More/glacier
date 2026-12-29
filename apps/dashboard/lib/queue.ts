@@ -14,8 +14,25 @@ async function sweepUploads(sql: postgres.Sql) {
     where u.created_at < now() - interval '7 days' and not exists (select 1 from posts p cross join lateral (values (p.media_url), (p.cover_url)) used(path)
       where used.path = u.path and (p.state <> 'published' or p.publish_at > now() - interval '30 days')) limit 20) returning path`;
   // ponytail: a file that can't be deleted now is left behind for good. List the bucket against the table if that ever adds up.
-  await Promise.all(old.map(({ path }) => remove(path).catch(error => console.error('Could not delete an old upload:', error.message))));
+  await removeAll(old);
 }
+
+/**
+ * Deletes a library video's file 30 days after its last post went out. The video itself stays, with its script and thumbnail,
+ * so one without a thumbnail is kept. The public demo plays some of them, so those are kept too.
+ */
+async function sweepLibrary(sql: postgres.Sql) {
+  await removeAll(await sql<{ path: string }[]>`
+    with old as (select v.id, v.preview_url from videos v
+      where v.preview_url is not null and v.thumbnail_url is not null and not exists (select from demo.clips c where c.preview_url = v.preview_url)
+        and exists (select from posts p where p.media_url = v.preview_url)
+        and not exists (select from posts p where p.media_url = v.preview_url and (p.state <> 'published' or p.publish_at > now() - interval '30 days'))
+      limit 20 for update of v skip locked)
+    update videos v set preview_url = null, updated_at = now() from old where v.id = old.id returning old.preview_url as path`);
+}
+
+const removeAll = (files: { path: string }[]) =>
+  Promise.all(files.map(({ path }) => remove(path).catch(error => console.error('Could not delete an old upload:', error.message))));
 
 // The timer asks every minute. Remembering the next due time answers most of those without waking the database, which would
 // otherwise never sleep. Writes from elsewhere show within 15 minutes. Each real check also records that the timer is alive.
@@ -29,6 +46,7 @@ async function due() {
   await sql`delete from upload_staging where updated_at < now() - interval '1 hour'`;
   // Never in the way of publishing.
   await sweepUploads(sql).catch(console.error);
+  await sweepLibrary(sql).catch(console.error);
   return (await nextDue(sql))?.getTime() ?? null;
 }
 
@@ -53,5 +71,6 @@ export const syncVideo = (tx: postgres.TransactionSql, videoId: string, stage: s
     status = case when v.status not in ('rendered', 'drafted', 'scheduled') then v.status
       when p.queued then 'scheduled' when p.draft then 'drafted' when p.ids = '{}' then 'rendered' else v.status end
   from (select coalesce(array_agg(id order by created_at, id), '{}') as ids, coalesce(bool_or(state in ('queued', 'publishing')), false) as queued,
-      coalesce(bool_or(state = 'draft'), false) as draft from posts where video_id = ${videoId}) p
+      coalesce(bool_or(state = 'draft'), false) as draft from posts
+      where video_id = ${videoId} or id = any((select post_ids from videos where id = ${videoId})::text[])) p
   where v.id = ${videoId}`;

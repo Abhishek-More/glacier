@@ -93,6 +93,12 @@ export const posts = (day: string) => {
   return postsBetween(from, to);
 };
 
+/** These posts, however old. The demo's are all recent. */
+export async function postsById(ids: string[]) {
+  if (await isDemo()) return (await posts(today())).filter(p => ids.includes(p.id));
+  return read(async tx => (await tx<Row[]>`${postRows(tx)} where p.id = any(${ids}::text[]) order by p.publish_at, p.id`).map(toPost));
+}
+
 export const released = (post: Post) => post.state === 'PUBLISHED';
 export const recentReleases = async () => (await settle(posts(today())))?.filter(released) ?? [];
 

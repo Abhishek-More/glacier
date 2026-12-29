@@ -1,6 +1,6 @@
 import { median } from '../../lib/best-times';
 import { channelLinks, savedChannels } from '../../lib/channel-mapping';
-import { isStudio, postVideos, read } from '../../lib/data';
+import { isStudio, postVideos, read, type PostVideo } from '../../lib/data';
 import { ago, platform } from '../../lib/format';
 import {
   accountHistory, outsidePosts, postTimes, retentionCurves, unreportedPosts, videoCounters, type AccountDay, type OutsidePost, type VideoCounter,
@@ -35,10 +35,10 @@ const numbers = (c?: VideoCounter) => ({
   follows: c?.follows ?? null, watch: c?.watch ?? null, average: c?.average ?? null, percent: c?.percent ?? null, skip: c?.skip ?? null,
   engagement: c ? engagement(c) : null, checked: c ? ago(c.checked_at) : null,
 });
-const glacierRow = (post: Post, counter?: VideoCounter, video?: { id: string; title: string }): PostRow => ({
+const glacierRow = (post: Post, counter?: VideoCounter, video?: PostVideo): PostRow => ({
   ...numbers(counter), id: post.id, channelId: post.integration.id, at: counter?.published_at.getTime() ?? Date.parse(post.publishDate),
   title: video?.title || post.title || excerpt(post.content).slice(0, 160) || 'Untitled post',
-  url: https(post.releaseURL), library: video ? `/videos/${video.id}` : null, video: https(post.media), image: null, outside: false, tags: [], curve: null,
+  url: https(post.releaseURL), library: video ? `/videos/${video.id}` : null, video: https(video ? video.preview_url : post.media), image: https(video?.thumbnail_url ?? null), outside: false, tags: [], curve: null,
 });
 const outsideRow = (post: OutsidePost, counter?: VideoCounter): PostRow => ({
   ...numbers(counter), id: post.id, channelId: post.account, at: post.at.getTime(), title: post.title.slice(0, 160) || 'Untitled post',

@@ -44,7 +44,7 @@ function videoProblem(row: VideoRow | undefined, brandId: string | null) {
   if (!row) return 'This video no longer exists.';
   if (row.pipeline_niche_id) return 'Automation already posted this video.';
   if (!['rendered', 'drafted', 'scheduled', 'published'].includes(row.status)) return `This video is ${row.status}, not rendered.`;
-  if (!row.preview_url) return 'This video was never uploaded. Upload its file instead.';
+  if (!row.preview_url) return 'Glacier doesn’t have this video’s file. Upload it instead.';
   if (brandId && row.niche_id !== brandId) return 'This video belongs to another brand.';
   return null;
 }

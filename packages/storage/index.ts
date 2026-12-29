@@ -34,8 +34,8 @@ export async function store(file: { size: number; body: Body | Blob }, kind: 'mp
 /** Deletes a file store() returned. Fine if it is already gone. */
 export async function remove(url: string) {
   const key = url.slice(url.lastIndexOf('/') + 1);
-  // Only names store() makes, so nothing else in the bucket or folder can be deleted.
-  if (!publicUrl || !url.startsWith(publicUrl.replace(/\/+$/, '')) || !/^[0-9a-f]{32}\.(mp4|jpg)$/.test(key)) throw new Error('Not a stored file');
+  // Only names store() makes, or the ten letters and digits Postiz used before it, so nothing else in the bucket or folder can be deleted.
+  if (!publicUrl || !url.startsWith(publicUrl.replace(/\/+$/, '')) || !/^([0-9a-f]{32}|[0-9A-Za-z]{10})\.(mp4|jpg)$/.test(key)) throw new Error('Not a stored file');
   await (r2 ? request(r2, 'DELETE', key) : rm(`${directory}/${key}`, { force: true }));
 }
 

@@ -15,7 +15,10 @@ export type Video = {
   status: 'rendered' | 'drafted' | 'scheduled' | 'published';
   created_at: Date;
   duration_seconds: number | null;
+  /** Null before the upload, and again once the file was deleted. */
   preview_url: string | null;
+  /** A still that outlives the file. */
+  thumbnail_url: string | null;
   post_ids: string[];
 };
 export type Visual = {
@@ -26,7 +29,7 @@ export type Visual = {
   label?: { text: string; tone: 'bad' | 'good' | 'neutral' };
 };
 export type Beat = { narration: string; shotHint?: string };
-export type Script = { title: string; hook: string; caption: string; beats: (Beat & { visual: Visual })[] };
+export type Script = { title: string; hook: string; caption: string; beats: (Beat & { visual?: Visual })[] };
 type Tx = postgres.TransactionSql;
 
 /**
@@ -71,7 +74,7 @@ export const videoDisplayStatus = (tx: Tx) => tx`case
 
 const videos = (tx: Tx, status = tx`v.status`) => tx`
   select v.id, coalesce(v.script->>'title', v.narration->>'title') as title, t.mistake as tip, n.name as niche, ${status} as status,
-    v.created_at, v.duration_seconds, v.preview_url, v.post_ids
+    v.created_at, v.duration_seconds, v.preview_url, v.thumbnail_url, v.post_ids
   from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id`;
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -101,17 +104,19 @@ export async function video(id: string) {
   return read(async tx => {
     const [[row], [extra]] = await Promise.all([
       tx<Video[]>`${videos(tx, videoDisplayStatus(tx))} where v.id = ${id}`,
-      tx<{ script: Script | null }[]>`select script from videos where id = ${id}`,
+      // Files the public demo plays are never deleted.
+      tx<{ script: Script | null; kept: boolean }[]>`select script, exists(select from demo.clips c where c.preview_url = v.preview_url) as kept
+        from videos v where id = ${id}`,
     ]);
-    return row ? { ...row, script: extra.script } : null;
+    return row ? { ...row, ...extra } : null;
   });
 }
 
-export type PostVideo = { post: string; id: string; title: string; preview_url: string | null };
+export type PostVideo = { post: string; id: string; title: string; preview_url: string | null; thumbnail_url: string | null };
 // Post id -> the generated video it came from.
 export const postVideos = (ids: string[]) => read(async tx => new Map(
   (await tx<PostVideo[]>`
-    select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url
+    select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url, v.thumbnail_url
     from videos v join tips t on t.id = v.tip_id, unnest(v.post_ids) p
     where p in ${tx(ids)}`).map(row => [row.post, row]),
 ));

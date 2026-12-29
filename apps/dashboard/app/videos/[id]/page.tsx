@@ -1,6 +1,7 @@
 import { ArrowLeft, Clock3, ExternalLink, FileText, Film, Images, LayoutGrid, MessageSquareText, Send, Video, X } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { Fragment } from 'react';
 import { ChannelCell, Empty, Status, VideoStatus } from '../../../components/bits';
 import { LocalTime, Refresh } from '../../../components/client';
 import { Shell } from '../../../components/shell';
@@ -10,8 +11,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { video as getVideo, read, studioPage, type Script, type Visual } from '../../../lib/data';
 import { can, studioAccess } from '../../../lib/studio';
 import { publishableRenders } from '../../publishing/new/types';
-import { clock, compact, today } from '../../../lib/format';
-import { POST_STATE, posts, released, settle } from '../../../lib/posts';
+import { clock, compact, platform } from '../../../lib/format';
+import { POST_STATE, postsById, released, settle } from '../../../lib/posts';
 import { videoCounters } from '../../../lib/native-analytics';
 
 export default function Page({ params }: PageProps<'/videos/[id]'>) {
@@ -33,15 +34,16 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const v = await getVideo(id);
   if (!v) notFound();
   const [scheduled, [{ eligible }], access, contributor] = await Promise.all([
-    v.post_ids.length ? settle(posts(today())) : null,
+    v.post_ids.length ? settle(postsById(v.post_ids)) : null,
     read(tx => tx<{ eligible: boolean }[]>`select exists(select 1 from ${publishableRenders(tx)} and v.id = ${id}) as eligible`),
     studioAccess(), can('contributor'),
   ]);
   const publishable = eligible && access !== 'disabled' && contributor;
-  const linked = scheduled?.filter(p => v.post_ids.includes(p.id)) ?? [];
+  const linked = scheduled ?? [];
   const published = linked.filter(released);
   const counters = await videoCounters(published, linked.filter(p => !released(p)).map(p => p.id));
   const title = v.title ?? v.tip;
+  const watch = published.filter(p => p.releaseURL);
 
   return (
     <div className="mx-auto w-full max-w-6xl">
@@ -77,15 +79,26 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           {title !== v.tip && <p className="text-[13px] leading-4.5 text-muted-foreground @3xl/main:text-sm @3xl/main:leading-relaxed">{v.tip}</p>}
         </div>
 
-        <div className="mx-auto w-full overflow-hidden rounded-xl shadow-lg ring-1 ring-black/5 @max-3xl/main:has-[video]:max-w-[clamp(160px,24.5svh,285px)] @3xl/main:sticky @3xl/main:top-6 @3xl/main:col-start-1 @3xl/main:row-span-2 @3xl/main:row-start-1 @3xl/main:rounded-2xl">
+        <div className="mx-auto w-full overflow-hidden rounded-xl shadow-lg ring-1 ring-black/5 @max-3xl/main:has-[video,img]:max-w-[clamp(160px,24.5svh,285px)] @3xl/main:sticky @3xl/main:top-6 @3xl/main:col-start-1 @3xl/main:row-span-2 @3xl/main:row-start-1 @3xl/main:rounded-2xl">
           {v.preview_url
             ? <video src={v.preview_url} aria-label={title} controls playsInline preload="metadata" className="aspect-[9/16] w-full bg-black object-contain" />
+            : v.thumbnail_url ? <img src={v.thumbnail_url} alt={`Thumbnail of ${title}`} className="aspect-[9/16] w-full bg-black object-contain" />
             : <div className="flex flex-col items-center justify-center gap-4 bg-linear-to-br from-slate-800 to-slate-950 px-6 py-10 text-center text-slate-300 @3xl/main:aspect-[9/16]">
                 <Film size={28} strokeWidth={1.5} aria-hidden />
                 <p>No preview</p>
               </div>}
         </div>
 
+        <div className="min-w-0 space-y-4 @3xl/main:space-y-5">
+        {v.thumbnail_url && !v.kept && <p role="note" className="rounded-xl border px-3.5 py-3 text-[13px] leading-relaxed text-muted-foreground @3xl/main:px-5">
+          {v.preview_url
+            ? 'Glacier deletes this video 30 days after it’s posted, to save storage. The thumbnail, script and details stay, but you won’t be able to play it here.'
+            : <>
+              <strong className="font-semibold text-foreground">This video was deleted.</strong> Glacier deletes videos 30 days after they’re posted, to save storage, so you can’t play it here.
+              {watch.length > 0 && <> You can still watch it on {watch.map((post, i) => <Fragment key={post.id}>{i > 0 && ' or '}
+                <a href={post.releaseURL!} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">{platform(post.integration.providerIdentifier).name}</a></Fragment>)}.</>}
+            </>}
+        </p>}
         <Tabs defaultValue={v.script ? 'overview' : 'posts'} className="min-w-0 gap-3 @3xl/main:gap-5">
           <TabsList variant="line" aria-label="Video details" className="w-full justify-start gap-4 border-b px-0 group-data-horizontal/tabs:h-11 *:flex-none *:px-0 *:after:bg-primary *:data-active:text-primary @max-xs/main:[&_svg]:hidden @lg/main:gap-7">
             {v.script && <TabsTrigger value="overview"><LayoutGrid size={16} aria-hidden />Overview</TabsTrigger>}
@@ -100,7 +113,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           <TabsContent value="posts" className="space-y-3">
             {!v.post_ids.length ? <Empty>No posts.</Empty>
               : !scheduled ? <Empty>Posts can't be loaded right now.</Empty>
-              : !linked.length ? <Empty>These posts are more than 30 days away.</Empty>
+              : !linked.length ? <Empty>These posts were deleted.</Empty>
               : linked.map(post => {
                 const counter = counters.get(post.id);
                 const live = released(post) || !!counter;
@@ -129,6 +142,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
               })}
           </TabsContent>
         </Tabs>
+        </div>
       </div>
     </div>
   );
@@ -179,10 +193,10 @@ function ScriptOverview({ script }: { script: Script }) {
                       <div className="space-y-2">
                         <p className="text-[15px] leading-6">{beat.narration}</p>
                         {beat.shotHint && <p className="text-[13px] text-muted-foreground"><span className="font-medium">Shot hint:</span> {beat.shotHint}</p>}
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        {beat.visual && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                           <Video size={14} aria-hidden />{describe(beat.visual)}
                           {beat.visual.label && <Status tone={LABEL_TONE[beat.visual.label.tone]}>{beat.visual.label.text}</Status>}
-                        </div>
+                        </div>}
                       </div>
                     </li>
                   ))}

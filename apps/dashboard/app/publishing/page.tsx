@@ -89,7 +89,8 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
       tags: tagged.get(p.id) ?? [],
       channel: { id: p.integration.id, name: p.integration.name, picture: p.integration.picture, identifier: p.integration.providerIdentifier },
       video: video ? { id: video.id, title: video.title } : null,
-      preview: open ? url(video?.preview_url) ?? url(p.media) : null,
+      // A library video's file may be deleted by now; its row says so.
+      preview: open ? url(video ? video.preview_url : p.media) : null,
     };
   };
   const all = new Map(loaded.map(p => [p.id, item(p)]));

@@ -71,5 +71,5 @@ export type Render = {
  * `and ...` to narrow.
  */
 export const publishableRenders = (tx: postgres.TransactionSql) => tx`videos v join tips t on t.id = v.tip_id
-  left join lateral (select array_agg(p.account_id) as "postedTo" from posts p where p.video_id = v.id) d on true
+  left join lateral (select array_agg(p.account_id) as "postedTo" from posts p where p.video_id = v.id or p.id = any(v.post_ids)) d on true
   where v.pipeline_niche_id is null and v.preview_url is not null and v.status in ('rendered', 'drafted', 'scheduled', 'published')`;

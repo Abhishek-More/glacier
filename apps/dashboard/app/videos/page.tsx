@@ -9,6 +9,7 @@ import { library, studioPage, UUID, type Video } from '../../lib/data';
 import { ago, clock, compact } from '../../lib/format';
 import { videoCounters } from '../../lib/native-analytics';
 import { recentReleases } from '../../lib/posts';
+import { isDemo } from '../../lib/session';
 
 export default function Page({ searchParams }: PageProps<'/videos'>) {
   return <Shell title="Video library" section="/videos"><Library searchParams={searchParams} /></Shell>;
@@ -44,7 +45,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
     days: days && Object.hasOwn(DAYS, days) ? days : undefined,
     sort: sort === 'oldest' ? sort : metric,
   };
-  const published = await recentReleases();
+  const [published, demo] = await Promise.all([recentReleases(), isDemo()]);
   const rank = metric && (!query.status || query.status === 'published');
   const { list, counts, brands } = await library({
     q: query.q, status: query.status as Video['status'] | undefined, brand: query.brand, days: Number(query.days) || undefined, oldest: sort === 'oldest',
@@ -134,6 +135,10 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
       </span>
     </div>
 
+    {!demo && <p className="text-[13px] text-muted-foreground">
+      Glacier deletes videos 30 days after they’re posted, to save storage. Their thumbnail, script and details stay here, but you can’t play them.
+    </p>}
+
     {filtered && <p className="text-[13px] text-muted-foreground">
       <span className="font-semibold text-foreground">{shown} {shown === 1 ? 'video' : 'videos'}</span>{scope && ` ${scope}`}
       {' · '}<Link href={href({}, { sort: query.sort })} className="font-medium text-primary">Clear filters</Link>
@@ -144,11 +149,14 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
         {list.map(v => (
           <Link key={v.id} href={`/videos/${v.id}`} className="group flex min-w-0 flex-col gap-2.5">
             <div className="relative aspect-[9/16] overflow-hidden rounded-[13px] bg-[#0E1013]">
-              {v.preview_url
-                ? <video src={`${v.preview_url}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
+              {v.thumbnail_url ? <img src={v.thumbnail_url} alt="" loading="lazy" className="size-full object-cover" />
+                : v.preview_url ? <video src={`${v.preview_url}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
                 : <span className="flex size-full items-center justify-center p-4 text-center text-[13px] text-white/60">
                     No preview
                   </span>}
+              {v.thumbnail_url && !v.preview_url && (
+                <span className="absolute bottom-2 left-2 rounded-md bg-black/70 px-1.5 text-xs font-medium text-white">Video deleted</span>
+              )}
               {v.duration_seconds != null && (
                 <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 font-mono text-xs text-white">{clock(v.duration_seconds)}</span>
               )}
