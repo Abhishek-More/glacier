@@ -5,15 +5,15 @@ import { useEffect, useRef, type RefObject } from 'react';
 const HEAD = ['kkkkkk', 'kkkkkkkk', 'kkwwkkwwkk', 'kwwwwwwwwk', 'kwxwwwwxwk', 'kwwwwwwwwk', 'kwwwwwwwwk'];
 const BODY = ['kwwwwwwwwk', 'kwwwwwwwwk', 'kwwwwwwwwk', 'kwwwwwwwwk', 'kwwwwwwk', 'kkwwwwkk'];
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-const TALL = 14.4, WIDE = 14; // blocks, with a little air: how tall the penguin is, and how wide the igloo
-/** Pixels: the most and the least the penguin's height and the igloo's width can be, and how far both stand from the bottom. */
-const MAX = 210, MAX_WIDE = 250, MIN = 100, GROUND = 20;
+const TALL = 14.4; // blocks, with a little air
+/** Pixels: the tallest it gets, and the shortest that still looks like one. */
+const MAX = 210, MIN = 100;
 const COLUMN = 720; // the message box, and what's under it
 const CELL = 3.2; // pixels per cell of the depth grid that hides the far side
 
 type Cell = [x: number, y: number, z: number, color: string];
-type Speck = { part: number; color: string; x: number; y: number; z: number; nx: number; ny: number; nz: number; shaded: boolean; size: number; chance: number };
-enum Part { Body, Head, Left, Right, FootLeft, FootRight, Igloo }
+type Speck = { part: number; color: string; x: number; y: number; z: number; nx: number; ny: number; nz: number; shaded: boolean; size: number };
+enum Part { Body, Head, Left, Right, FootLeft, FootRight }
 
 /** Fills each row as an oval slice. */
 function solid(rows: string[], top: number) {
@@ -35,11 +35,11 @@ function specks(cells: Cell[], part: Part): Speck[] {
     if (taken.has(`${x + nx},${y + ny},${z + nz}`)) return [];
     // The neck, between the top of the body and the underside of the head, only shows when it looks up.
     const neck = (part === Part.Body && ny === 1 && y > 5) || (part === Part.Head && ny === -1 && painted !== 'o'), color = neck ? 'k' : painted;
-    const n = part === Part.Igloo ? 5 : color === 'k' ? 3 : 4, shaded = neck || (part === Part.Head && color === 'w' && nz === 1 && Math.abs(x) < 2 && y < 1);
+    const n = color === 'k' ? 3 : 4, shaded = neck || (part === Part.Head && color === 'w' && nz === 1 && Math.abs(x) < 2 && y < 1);
     return Array.from({ length: n * n }, (_, i): Speck => {
       const u = ((i % n + 0.5) / n - 0.5) * 0.84, v = ((Math.floor(i / n) + 0.5) / n - 0.5) * 0.84;
       return {
-        part, color, nx, ny, nz, shaded, size: 0.75 + Math.random() * 0.5, chance: Math.random(),
+        part, color, nx, ny, nz, shaded, size: 0.75 + Math.random() * 0.5,
         x: x + (nx ? nx / 2 : u + loose()), y: y + (ny ? ny / 2 : (nx ? u : v) + loose()), z: z + (nz ? nz / 2 : v + loose()),
       };
     });
@@ -57,20 +57,6 @@ function makePenguin() {
   ];
 }
 
-let igloo: Speck[] | undefined;
-/** A dome of snow blocks, with a doorway you can see into. */
-function makeIgloo() {
-  const steps = Array.from({ length: 14 }, (_, i) => i - 6.5), cells: Cell[] = [];
-  for (const x of steps) for (let y = 0.5; y < 7; y++) for (const z of [...steps, 7.5, 8.5]) {
-    const across = Math.abs(x), dome = x * x + y * y * 0.9 + z * z < 41;
-    const porch = z > 0 && z < 8 && across < 3 && y < (across < 2 ? 5 : 4);
-    const door = z > 3 && across < 2 && y < (across < 1 ? 4 : 3);
-    if ((dome || porch) && !door) cells.push([x, y, z, 'w']);
-  }
-  // Leaves out what faces the inside of the doorway, so it stays dark.
-  return specks(cells, Part.Igloo).filter(s => !(s.z > 2.9 && Math.abs(s.x) < 2.1 && s.y < 4.1 && s.z < 7.9));
-}
-
 // Rotations as nine numbers, row by row.
 type Turn = number[];
 const about = {
@@ -85,9 +71,8 @@ const then = (first: Turn, next: Turn): Turn => first.map((_, i) => {
 
 const clamp = (v: number, low = 0, high = 1) => Math.min(high, Math.max(low, v));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const settle = (t: number) => 1 - (1 - t) ** 3;
 
-/** It only falls into place once. Coming back to the page, it is already there. */
+/** It only fades in once. Coming back to the page, it is already there. */
 let arrived = false;
 
 /** A speck in its place on the page. `lit` is how much light it catches. */
@@ -95,7 +80,7 @@ type Placed = { s: Speck; x: number; y: number; lit: number };
 type Pose = { turn: Turn; at: [x: number, y: number, z: number] };
 
 /** Puts specks on the page, `unit` pixels to a block, around `middle` and standing on `ground`. Leaves out the ones something hides. */
-function project(list: Speck[], poses: Partial<Record<Part, Pose>>, camera: Turn, unit: number, middle: number, ground: number): Placed[] {
+function project(list: Speck[], poses: Record<Part, Pose>, camera: Turn, unit: number, middle: number, ground: number): Placed[] {
   const parts = Object.fromEntries(Object.entries(poses).map(([part, { turn, at: [x, y, z] }]) =>
     [part, { m: then(turn, camera), at: [0, 3, 6].map(r => camera[r] * x + camera[r + 1] * y + camera[r + 2] * z) }]));
   // Room for a hop and raised flippers.
@@ -114,9 +99,9 @@ function project(list: Speck[], poses: Partial<Record<Part, Pose>>, camera: Turn
 }
 
 /**
- * Snow behind the empty chat, with an igloo and a penguin made of it in the bottom corners. The penguin looks at the pointer,
+ * Snow behind the empty chat, and a penguin made of it standing in the bottom right corner. It looks at the pointer,
  * up at the message box while someone types, and hops when it's pressed. `leaving` takes it all down with the message box,
- * fading on the way. Both keep clear of whatever is in `above`.
+ * fading on the way. The penguin keeps clear of whatever is in `above`.
  */
 export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement | null>; typing: boolean; leaving: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -128,15 +113,20 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
     if (now.current.leaving) return;
     const view = canvas.current!, page = view.parentElement!, ctx = view.getContext('2d')!, box = page.querySelector('form')!;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const body = penguin ??= makePenguin(), house = igloo ??= makeIgloo();
+    const body = penguin ??= makePenguin();
     const pointer = { x: 0, y: 0, moved: -1e9 };
     const started = performance.now() - (arrived || still ? 6000 : 0);
     let width = 0, height = 0, frame = 0, drawn = 0, left = 0, hopped = -1e9;
-    let look = 0, nod = 0, tall = 0, wide = 0, middle = 0, boxAt = 0;
+    let look = 0, nod = 0, tall = 0, middle = 0, boxAt = 0;
     let flakes: { x: number; y: number; size: number; speed: number; sway: number; alpha: number }[] = [];
     let drift: { x: number; y: number; size: number; alpha: number; phase: number; glint: boolean }[] = [];
-    /** The igloo never moves, so it's only worked out again when its size changes. */
-    let built: { wide: number; specks: Placed[] } = { wide: 0, specks: [] };
+    /** Snow heaped around its feet, `x` in penguin heights from its middle and `y` in pixels below the surface. */
+    const heap = Array.from({ length: 260 }, () => {
+      const x = (Math.random() + Math.random() - 1) * 0.55;
+      return { x, y: (Math.random() ** 1.5) * 16 - 4 * (1 - Math.abs(x) / 0.55), size: 1.2 + Math.random() * 1.3, alpha: 0.45 + Math.random() * 0.5 };
+    });
+    /** Where the snow on the ground begins. */
+    const surface = (x: number) => height - 18 - 6 * Math.sin((width - x) * 0.006 + 1) - 3 * Math.sin((width - x) * 0.017);
 
     function resize() {
       const ratio = Math.min(2, devicePixelRatio);
@@ -147,10 +137,10 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
         x: Math.random() * width, y: Math.random() * height, size: 1.2 + Math.random() * 2, speed: 12 + Math.random() * 22, sway: Math.random() * 7, alpha: 0.15 + Math.random() * 0.35,
       }));
       drift = Array.from({ length: Math.round(width * 1.6) }, (_, i) => {
-        const x = Math.random() * width, top = height - 15 - 7 * Math.sin(x * 0.006 + 1) - 4 * Math.sin(x * 0.017), down = Math.random() ** 1.5;
+        const x = Math.random() * width, top = surface(x), down = Math.random() ** 1.5;
         return { x, y: top + down * (height - top), size: 1.2 + Math.random() * 1.2, alpha: (0.3 + Math.random() * 0.5) * (1 - down * 0.5), phase: Math.random() * 7, glint: i % 14 === 0 };
       });
-      tall = wide = built.wide = 0;
+      tall = 0;
       if (still) draw(performance.now());
     }
 
@@ -159,50 +149,42 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
       drawn = time;
       if (t > 3 && !left) arrived = true;
       const light = !document.documentElement.classList.contains('dark'), snow = light ? '#1f3a9e' : '#ffffff', faint = light ? 0.45 : 1;
+      // The snow and the penguin fade in together.
+      const shown = clamp(t / 0.8);
       let color = '';
       const bar = (x: number, y: number, w: number, h: number, alpha: number, fill = snow) => {
         if (alpha < 0.01) return;
         if (fill !== color) ctx.fillStyle = color = fill;
-        ctx.globalAlpha = Math.min(1, alpha);
+        ctx.globalAlpha = Math.min(1, alpha) * shown;
         ctx.fillRect(x - w / 2, y - h / 2, w, h);
       };
-      const ground = height - GROUND, near = time - pointer.moved < 1500 ? 46 : 0;
-      /** One speck of something standing on the ground, on its way down at first and pushed aside by the pointer. */
-      const speck = ({ s: { chance }, x: homeX, y: homeY }: Placed, size: number, alpha: number, fill?: string) => {
-        let x = homeX, y = homeY;
-        const p = settle(clamp((t - 0.15 - (ground - homeY) / MAX * 0.9 - chance * 0.5) / 1.1));
-        if (p < 1) {
-          x = mix(homeX + Math.sin(chance * 7 + t * 2) * 120 * (1 - p) + (chance - 0.5) * width * 0.4, homeX, p);
-          y = mix(homeY - 260 - chance * 260, homeY, p);
-        }
+      const near = time - pointer.moved < 1500 ? 46 : 0;
+      /** One speck of the penguin. The pointer pushes it aside. */
+      const speck = ({ x, y }: Placed, size: number, alpha: number, fill?: string) => {
         const away = Math.hypot(x - pointer.x, y - pointer.y);
         if (away < near) {
           const push = (1 - away / near) ** 2 * 15 / (away || 1);
           x += (x - pointer.x) * push;
           y += (y - pointer.y) * push;
         }
-        bar(x, y, size, size, alpha * p, fill);
+        bar(x, y, size, size, alpha, fill);
       };
 
       ctx.clearRect(0, 0, width, height);
-      for (const f of flakes) bar((f.x + Math.sin(t * 0.6 + f.sway) * 14 + width) % width, (f.y + t * f.speed) % height, f.size, f.size, f.alpha * clamp(t) * faint);
+      for (const f of flakes) bar((f.x + Math.sin(t * 0.6 + f.sway) * 14 + width) % width, (f.y + t * f.speed) % height, f.size, f.size, f.alpha * faint);
 
-      // Each has its corner: as big as fits beside the middle column, or under what's in it when that leaves more.
+      // As tall as fits beside the middle column, or under what's in it when that leaves more.
       if (!left) {
-        const top = page.getBoundingClientRect().top, room = ground - ((above.current?.getBoundingClientRect().bottom ?? top) - top) - 16;
-        const margin = width < 640 ? 8 : 24, beside = (width - COLUMN) / 2 - margin - 12, ease = tall ? Math.min(1, dt * 6) : 1;
-        tall += (Math.min(MAX, Math.max(beside, room), width * 0.38) - tall) * ease;
-        wide += (Math.min(MAX_WIDE, Math.max(beside, room * 1.6), width * 0.48) - wide) * ease;
+        const top = page.getBoundingClientRect().top, room = surface(middle || width) - ((above.current?.getBoundingClientRect().bottom ?? top) - top) - 16;
+        const margin = width < 640 ? 8 : 24, beside = (width - COLUMN) / 2 - margin - 12;
+        tall += (Math.min(MAX, Math.max(beside, room)) - tall) * (tall ? Math.min(1, dt * 6) : 1);
         middle = width - margin - tall * 0.52;
-        if (Math.abs(wide - built.wide) > 0.5) {
-          built = { wide, specks: project(house, { [Part.Igloo]: { turn: about.x(0), at: [0, 0, 0] } }, then(about.y(0.55), about.x(0.17)), wide / WIDE, margin + wide / 2, ground + 4) };
-        }
       }
-      if (wide > MIN) for (const at of built.specks) speck(at, wide / WIDE * 0.105 * at.s.size, (light ? 0.5 : 0.72) * mix(0.3, 1.05, at.lit));
       if (tall > MIN) stand(t, dt, light, speck);
 
+      if (tall > MIN) for (const h of heap) bar(middle + h.x * tall, surface(middle + h.x * tall) + h.y, h.size, h.size, h.alpha * faint);
       for (const d of drift) {
-        const alpha = d.alpha * clamp(t * 1.2 - d.x / width * 0.4) * faint * (0.8 + 0.2 * Math.sin(t * 1.4 + d.phase * 3));
+        const alpha = d.alpha * faint * (0.8 + 0.2 * Math.sin(t * 1.4 + d.phase * 3));
         bar(d.x, d.y, d.size, d.size, alpha);
         // A few catch the light now and then, more often around the pointer.
         if (!d.glint || t < 1.5) continue;
@@ -214,7 +196,7 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
     }
 
     function stand(t: number, dt: number, light: boolean, speck: (at: Placed, size: number, alpha: number, fill?: string) => void) {
-      const ground = height - GROUND, watching = drawn - pointer.moved < 4000;
+      const unit = tall / TALL, ground = surface(middle) + unit * 0.2 + 5, watching = drawn - pointer.moved < 4000;
       // Turned towards the rest of the page.
       const facing = -0.5 + Math.sin(t * 0.35) * 0.14, dx = pointer.x - middle, dy = pointer.y - (ground - tall * 0.7);
       const wantLook = now.current.typing ? -0.7 - facing : watching ? clamp(dx / 420, -1, 1) * 0.85 - facing : Math.sin(t * 0.5) * 0.3;
@@ -224,7 +206,7 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
       const hop = (drawn - hopped) / 1000 * 1.7, air = hop < 1 ? Math.sin(Math.max(0, hop) * Math.PI) * 5 : 0;
       const breath = Math.sin(t * 2.2), lift = 1 + breath * 0.008, flap = 0.12 + breath * 0.04 + air * 0.28;
       const hello = t > 2.4 && t < 4.6 ? Math.sin((t - 2.4) / 2.2 * Math.PI) * (2.1 + Math.sin(t * 13) * 0.28) : 0;
-      const shut = t % 4.3 < 0.13, rest = about.x(0), unit = tall / TALL;
+      const shut = t % 4.3 < 0.13, rest = about.x(0);
 
       const placed = project(body, {
         [Part.Body]: { turn: rest, at: [0, lift + air, 0] },
@@ -238,6 +220,8 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
         const { color, nz, shaded, part, size } = at.s, eye = color === 'x' && nz === 1 && !shut, white = color === 'w' || (color === 'x' && !eye);
         // On black, an eye is a gap in the snow.
         if (eye && !light) continue;
+        // Its feet sink in a little.
+        if (at.y > surface(at.x) + 3) continue;
         const base = eye ? 1.6 : shaded ? 0.24 : light ? white ? 0.26 : color === 'k' ? 0.95 : 0.7 : white ? 0.88 : color === 'o' ? part === Part.Head ? 1.5 : 0.9 : 0.5;
         speck(at, (white ? 0.106 : color === 'o' ? 0.117 : 0.092) * unit * size, base * mix(0.42, 1.05, at.lit), eye ? '#0b0f1e' : light && color === 'o' ? '#ff8a2b' : undefined);
       }
@@ -265,7 +249,7 @@ export function Snow({ above, typing, leaving }: { above: RefObject<HTMLElement 
     };
     const onPress = (event: PointerEvent) => {
       const { left: x, top: y } = view.getBoundingClientRect();
-      if (Math.abs(event.clientX - x - middle) < tall / 2 && event.clientY - y > height - GROUND - tall && !(event.target as Element).closest('a, button, form')) hopped = performance.now();
+      if (Math.abs(event.clientX - x - middle) < tall / 2 && event.clientY - y > surface(middle) - tall && !(event.target as Element).closest('a, button, form')) hopped = performance.now();
     };
 
     const resized = new ResizeObserver(resize);
