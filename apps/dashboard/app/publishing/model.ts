@@ -3,18 +3,22 @@ import type { Extras } from '../../components/post-options';
 import type { Post } from '../../lib/posts';
 import type { Tag } from '../../lib/tags';
 
-export type View = 'week' | 'day' | 'month' | 'drafts' | 'failed';
+export type View = 'week' | 'day' | 'drafts' | 'failed';
 
-/** One post of a video, on one channel, flattened for the client. */
-export type PostItem = Pick<Post, 'id' | 'version' | 'state' | 'started' | 'error' | 'title' | 'cover' | 'needsApproval' | 'author' | 'mine' | 'firstComment'> & Extras & {
+/** One post of a video, on one channel, as the calendar needs it. */
+export type PostBrief = Pick<Post, 'id' | 'version' | 'state' | 'started' | 'error'> & {
   date: string;
+  channel: { id: string; name: string; handle: string; identifier: string };
+};
+/** The rest of it, loaded when its video is opened: a busy week has megabytes of captions. */
+export type PostDetails = Omit<PostBrief, 'channel'> & Pick<Post, 'title' | 'cover' | 'needsApproval' | 'author' | 'mine' | 'firstComment'> & Extras & {
   status: readonly [string, Tone];
   caption: string;
   url: string | null;
   views: number | null;
   tags: Tag[];
-  channel: { id: string; name: string; handle: string; identifier: string };
 };
+export type PostItem = PostBrief & PostDetails;
 
 /** What a card says about all of a video's posts at once: whatever most needs a person, then whatever is still to come. */
 export type VideoState = 'failed' | 'approval' | 'publishing' | 'scheduled' | 'draft' | 'live';
@@ -40,14 +44,14 @@ export type VideoItem = {
   library: string | null;
   state: VideoState;
   views: number | null;
-  posts: PostItem[];
+  posts: PostBrief[];
 };
 
 /** Stands in for the brand of channels that have none. */
 export const NO_BRAND = 'none';
 export type BrandItem = { id: string; name: string; color: string; disclosure: string; channels: { identifier: string; handle: string }[] };
 
-export function videoState(posts: Pick<PostItem, 'state' | 'needsApproval'>[]): VideoState {
+export function videoState(posts: Pick<Post, 'state' | 'needsApproval'>[]): VideoState {
   const some = (state: Post['state']) => posts.some(p => p.state === state);
   if (some('ERROR')) return 'failed';
   if (posts.some(p => p.needsApproval)) return 'approval';

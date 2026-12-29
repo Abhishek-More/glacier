@@ -20,7 +20,7 @@ export function Brands({ brands, open }: { brands: Brand[]; open: boolean }) {
   const [editing, edit] = useState<Brand | null>(null);
   return <>
     <ul className="divide-y">
-      {brands.map(b => <li key={b.id} id={`brand-${b.id}`} className="flex scroll-mt-20 items-center gap-4 px-4 py-3.5 target:bg-tint md:px-5">
+      {brands.map(b => <li key={b.id} className="flex items-center gap-4 px-4 py-3.5 md:px-5">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2.5"><span className="truncate text-[15px] font-[570] tracking-[-0.02em]">{b.name}</span>
             {b.status === 'paused' && <Status tone="neutral">Replies paused</Status>}</p>

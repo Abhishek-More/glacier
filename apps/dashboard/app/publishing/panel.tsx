@@ -1,11 +1,12 @@
 'use client';
 
-import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Copy, Ellipsis, LoaderCircle, MessageCircle, Plus, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Copy, Ellipsis, LoaderCircle, MessageCircle, Plus, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, type RefObject } from 'react';
 import { Status } from '../../components/bits';
 import { CoverPicker, type Cover } from '../../components/cover-picker';
+import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
 import { OPTION_BOX, OptionRow, PlatformOptions, type Extras } from '../../components/post-options';
 import { TagPicker } from '../../components/tag-picker';
@@ -25,19 +26,19 @@ import { instant, wall } from '../../lib/slots';
 import { cn } from '../../lib/utils';
 import { changePosts, saveVideo, type SaveInput } from './actions';
 import { BrandMark, Platforms, VideoRow, type BoardProps, type Opened } from './board';
-import { count, dayLabel, NO_BRAND, VIDEO_STATE, type BrandItem, type PostItem, type VideoItem } from './model';
+import { count, dayLabel, NO_BRAND, VIDEO_STATE, type BrandItem, type PostBrief, type PostDetails, type PostItem, type VideoItem } from './model';
 import { Hashtags } from './new/hashtags';
 import { RewriteMenu } from './new/rewrite';
 import { uploadVideo } from './new/upload';
 
 type Props = BoardProps & {
-  opened: Opened; /** The days to switch between. */ days: string[]; phone: boolean; /** Set to open from the left, this far in. */ left?: number;
-  onOpen: (next: Opened | null) => void; dirty: RefObject<boolean>; weekHref: (brand: string) => string;
+  opened: Opened; phone: boolean; /** Set to open from the left, this far in. */ left?: number;
+  onOpen: (next: Opened | null) => void; dirty: RefObject<boolean>;
 };
-type Ask = { title: string; body: string; button: string; destructive?: boolean; operation: Operation; posts: PostItem[]; then?: () => void };
+type Ask = { title: string; body: string; button: string; destructive?: boolean; operation: Operation; posts: PostBrief[]; then?: () => void };
 
 /** One brand's day, and any of its videos, beside the calendar. */
-export function Panel({ opened, days, phone, left, onOpen, dirty, weekHref, view, brands, videos, tags, editor, writer, canRewrite }: Props) {
+export function Panel({ opened, phone, left, onOpen, dirty, view, brands, videos, tags, editor, writer, canRewrite }: Props) {
   const router = useRouter();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [notice, setNotice] = useState('');
@@ -48,7 +49,7 @@ export function Panel({ opened, days, phone, left, onOpen, dirty, weekHref, view
   const video = frozen?.posts.some(p => p.id === opened.post) ? frozen : live;
   const own = videos.filter(v => v.brandId === opened.brandId && v.day === opened.day);
   const back = view === 'drafts' || view === 'failed' ? null : { brandId: opened.brandId, day: opened.day };
-  const at = days.indexOf(opened.day), next = video ? own.findIndex(v => v.key === video.key) : -1;
+  const next = video ? own.findIndex(v => v.key === video.key) : -1;
   const go = (to: Opened | null) => { setNotice(''); onOpen(to); };
   function done(message: string, to: Opened | null = back) {
     dirty.current = false;
@@ -59,7 +60,6 @@ export function Panel({ opened, days, phone, left, onOpen, dirty, weekHref, view
   }
   const arrow = (label: string, to: Opened | undefined) => <Button variant="ghost" size="icon-lg" aria-label={label} disabled={!to} onClick={() => go(to!)}>{label.startsWith('Prev') ? <ChevronLeft /> : <ChevronRight />}</Button>;
   const postOf = (v?: VideoItem) => v && { brandId: v.brandId, day: v.day, post: v.posts[0].id };
-  const dayOf = (d?: string) => (d ? { brandId: opened.brandId, day: d } : undefined);
 
   return <Sheet open modal={phone} disablePointerDismissal={!phone} onOpenChange={open => { if (!open) go(null); }}>
     <SheetContent side={phone ? 'bottom' : left === undefined ? 'right' : 'left'} showCloseButton={false} overlayClassName={phone ? undefined : 'hidden'} style={left === undefined ? undefined : { left }}
@@ -71,50 +71,29 @@ export function Panel({ opened, days, phone, left, onOpen, dirty, weekHref, view
         <div className="min-w-0 flex-1">
           <SheetTitle className="truncate text-base leading-5 font-semibold tracking-tight">{brand.name}</SheetTitle>
           <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-            {video ? dayLabel(video.day, { weekday: 'short', month: 'short', day: 'numeric' }) : <><Platforms keys={brand.channels.map(c => c.identifier)} size={13} />{count(own.length, 'video')}</>}
+            {!video && <Platforms keys={brand.channels.map(c => c.identifier)} size={13} />}
+            {dayLabel(video?.day ?? opened.day, { weekday: 'short', month: 'short', day: 'numeric' })}{!video && `, ${count(own.length, 'video')}`}
           </p>
         </div>
-        {video ? <Status tone={VIDEO_STATE[video.state][1]}>{VIDEO_STATE[video.state][0]}</Status>
-          : view !== 'drafts' && view !== 'failed' && <Button variant="outline" nativeButton={false} render={<Link href={weekHref(brand.id)} />}>Open week<ArrowRight /></Button>}
+        {video && <Status tone={VIDEO_STATE[video.state][1]}>{VIDEO_STATE[video.state][0]}</Status>}
         {video && back && <span className="flex">{arrow('Previous video', postOf(own[next - 1]))}{arrow('Next video', postOf(own[next + 1]))}</span>}
         <Button variant="ghost" size="icon-lg" className="-mr-2" aria-label="Close" onClick={() => go(null)}><X /></Button>
       </header>
       {notice && <p role="status" className="mb-3 shrink-0 bg-success/10 px-4 py-2.5 text-[13px] font-medium text-success">{notice}</p>}
-      {video ? <VideoEditor key={video.posts.map(p => `${p.id}.${p.version}`).join()} video={video} brand={brand} tags={tags} editor={editor} writer={writer} canRewrite={canRewrite}
+      {video ? <OpenVideo key={video.posts.map(p => `${p.id}.${p.version}`).join()} video={video} brand={brand} tags={tags} editor={editor} writer={writer} canRewrite={canRewrite}
         onDirty={changed => {
           dirty.current = changed;
           setFrozen(changed ? video : null);
-        }} onAsk={setAsk} onDone={done} /> : <>
-        {days.length > 1 && <div role="group" aria-label="Day" className="flex shrink-0 items-center gap-1 border-b px-4 pb-3.5 max-md:justify-between">
-          <span className="md:hidden">{arrow('Previous day', dayOf(days[at - 1]))}</span>
-          <span className="font-medium md:hidden">{dayLabel(opened.day, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-          <span className="md:hidden">{arrow('Next day', dayOf(days[at + 1]))}</span>
-          {days.map(d => <button key={d} type="button" aria-pressed={d === opened.day} aria-label={dayLabel(d, { weekday: 'long', month: 'long', day: 'numeric' })} onClick={() => go(dayOf(d)!)}
-            className={cn('hidden h-12 flex-1 cursor-pointer flex-col items-center justify-center rounded-[10px] bg-muted text-xs text-muted-foreground hover:text-foreground md:flex', d === opened.day && 'bg-primary text-primary-foreground hover:text-primary-foreground')}>
-            {dayLabel(d, { weekday: 'short' })}<span className="text-[15px] leading-[18px] font-semibold text-foreground in-aria-pressed:text-primary-foreground">{Number(d.slice(-2))}</span>
-          </button>)}
-        </div>}
+        }} onAsk={setAsk} onDone={done} /> :
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {editor && <Failures videos={own} onAsk={setAsk} />}
-          {own.length ? <ul className="divide-y border-b">{own.map(v => <li key={v.key}><VideoRow video={v} onOpen={() => go(postOf(v)!)} /></li>)}</ul>
-            : <p className="px-4 py-8 text-center text-muted-foreground">No videos on {dayLabel(opened.day, { weekday: 'long' })}.</p>}
-          {writer && brand.id !== NO_BRAND && <Button variant="link" className="m-2 h-10" nativeButton={false} render={<Link href={`/publishing/add?brand=${brand.id}&day=${opened.day}`} />}>
-            <Plus />Add videos to {dayLabel(opened.day, { weekday: 'long' })}</Button>}
-        </div>
-      </>}
+          {own.length > 0 && <ul className="divide-y border-b">{own.map(v => <li key={v.key}><VideoRow video={v} onOpen={() => go(postOf(v)!)} /></li>)}</ul>}
+          {writer && brand.id !== NO_BRAND && <div className="p-4"><Button variant="outline" size="lg" className="w-full" nativeButton={false} render={<Link href={`/publishing/add?brand=${brand.id}&day=${opened.day}`} />}>
+            <Plus />Add videos to {dayLabel(opened.day, { weekday: 'long' })}</Button></div>}
+        </div>}
     </SheetContent>
     {ask && <Confirm ask={ask} onClose={() => setAsk(null)} onDone={message => { setAsk(null); done(message); }} />}
   </Sheet>;
-}
-
-/** The same failures for a whole week, above its days. */
-export function WeekFailures({ videos }: { videos: VideoItem[] }) {
-  const router = useRouter();
-  const [ask, setAsk] = useState<Ask | null>(null);
-  return <div className="overflow-hidden rounded-xl empty:hidden [&>div:last-child]:border-b-0">
-    <Failures videos={videos} onAsk={setAsk} />
-    {ask && <Confirm ask={ask} onClose={() => setAsk(null)} onDone={() => { setAsk(null); router.refresh(); }} />}
-  </div>;
 }
 
 /** Why videos failed, once for each platform and reason, with what fixes all of them. */
@@ -122,14 +101,14 @@ function Failures({ videos, onAsk }: { videos: VideoItem[]; onAsk: (ask: Ask) =>
   const failed = videos.flatMap(v => v.posts.filter(p => p.state === 'ERROR'));
   return [...Map.groupBy(failed, p => `${platform(p.channel.identifier).name}|${p.error ?? ''}`)].map(([key, posts]) => {
     const name = key.slice(0, key.indexOf('|'));
-    return <div key={key} role="status" className="@container border-b bg-destructive/10 px-4 py-3.5 text-[13px]"><div className="flex flex-col gap-2.5 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+    return <div key={key} role="status" className="flex flex-col gap-2.5 border-b bg-destructive/10 px-4 py-3.5 text-[13px]">
       <p className="font-medium wrap-anywhere text-destructive">{count(posts.length, 'video')} failed on {name}. {posts[0].error}</p>
-      <div className="flex shrink-0 flex-wrap gap-2"><FailedActions posts={posts} name={name} onAsk={onAsk} /></div>
-    </div></div>;
+      <div className="flex flex-wrap gap-2"><FailedActions posts={posts} name={name} onAsk={onAsk} /></div>
+    </div>;
   });
 }
 
-function FailedActions({ posts, name, onAsk }: { posts: PostItem[]; name: string; onAsk: (ask: Ask) => void }) {
+function FailedActions({ posts, name, onAsk }: { posts: PostBrief[]; name: string; onAsk: (ask: Ask) => void }) {
   const started = posts.some(p => p.started), n = posts.length;
   return <>
     <Button variant="outline" className="bg-background" onClick={() => onAsk({
@@ -181,12 +160,36 @@ const isInstagram = (post: PostItem) => platform(post.channel.identifier).key ==
 /** An instant on the workspace's clock, as <input type="datetime-local"> takes it. */
 const local = (at: number, zone: string) => wall(at, zone).slice(0, 16).replace(' ', 'T');
 
-function VideoEditor({ video, brand, tags: allTags, editor, writer, canRewrite, onDirty, onAsk, onDone }: {
+type EditorProps = {
   video: VideoItem; brand: BrandItem; tags: BoardProps['tags']; editor: boolean; writer: boolean; canRewrite: boolean;
   onDirty: (dirty: boolean) => void; onAsk: (ask: Ask) => void; onDone: (message: string) => void;
-}) {
+};
+
+/** The calendar comes without a video's words, so opening one asks for them. */
+function OpenVideo(props: EditorProps) {
+  const [posts, setPosts] = useState<PostItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // Mounted again for another video, or another version of this one.
+  const [briefs] = useState(props.video.posts);
+  useEffect(() => {
+    const stop = new AbortController();
+    fetch(`/publishing/posts?${new URLSearchParams(briefs.map(p => ['id', p.id]))}`, { signal: stop.signal }).then(async response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const details = new Map((await response.json() as PostDetails[]).map(p => [p.id, p]));
+      setPosts(briefs.flatMap(p => details.has(p.id) ? { ...p, ...details.get(p.id)! } : []));
+    }).catch(() => { if (!stop.signal.aborted) setFailed(true); });
+    return () => stop.abort();
+  }, [briefs, attempt]);
+  if (failed) return <div role="alert" className="grid flex-1 place-content-center justify-items-center gap-3 border-t p-4 text-muted-foreground">This video couldn’t be loaded.
+    <Button variant="outline" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Try again</Button></div>;
+  if (!posts) return <Loading className="border-t" />;
+  if (!posts.length) return <p className="grid flex-1 place-content-center border-t p-4 text-muted-foreground">This video no longer exists.</p>;
+  return <VideoEditor {...props} posts={posts} />;
+}
+
+function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRewrite, onDirty, onAsk, onDone }: EditorProps & { posts: PostItem[] }) {
   const zone = useWorkspaceZone();
-  const { posts } = video;
   const mine = posts.filter(p => writer && mayChange(editor, p));
   // Anything else is out already, or may be.
   const open = mine.filter(p => !editProblem(p, true));
