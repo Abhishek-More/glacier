@@ -13,6 +13,9 @@ export const back = (date, days) => new Date(Date.parse(date) - days * day).toIS
 // cannot make a 9m59s interval skip an entire refresh.
 export const tick = ms => Math.floor((ms - 5 * 60_000) / (10 * 60_000));
 
+/** Whether an account's follower total and daily numbers are due. They move slowly, so once an hour. */
+export const hourly = ({ followers_at }, now) => !followers_at || tick(now) - tick(+followers_at) >= 6;
+
 /** Whether something done once a day is due, given when it last left a trace. */
 export function daily(account, last, now) {
   const age = now - last;

@@ -1,4 +1,4 @@
-import { back, backfilled, daily, KEEP, number, pacificDay, reached, saveAudience, saveFollowers } from './history.mjs';
+import { back, backfilled, daily, hourly, KEEP, number, pacificDay, reached, saveAudience, saveFollowers } from './history.mjs';
 import { MOST, oldest, saveListing } from './native-posts.mjs';
 import { count, curve, saveDetails, saveVideos } from './video-counters.mjs';
 
@@ -6,6 +6,8 @@ const metrics = 'views,estimatedMinutesWatched,averageViewDuration,likes,comment
 const perVideo = 'views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,shares,subscribersGained';
 
 export const accountId = /^UC[\w-]{22}$/;
+/** Videos read per channel in one run. The rest stay due. */
+export const most = 200;
 
 async function get({ token }, url, params) {
   const response = await fetch(`${url}?${new URLSearchParams(params)}`, {
@@ -73,30 +75,36 @@ async function channel(account) {
 }
 
 async function followers(db, account, now) {
-  if (account.followers_at > now - 3_600_000) return;
+  if (!hourly(account, now)) return;
   const { statistics } = await channel(account);
   await saveFollowers(db, account, statistics.hiddenSubscriberCount ? null : count(statistics.subscriberCount));
 }
 
-async function counters(db, account, now, posts) {
-  const rows = [];
+/** The due videos of a workspace's channels, 50 to a request whichever channel they are on. */
+export async function counters(db, accounts, updates) {
+  const channels = new Map(accounts.map(account => [account.id, account.external_id]));
+  const posts = accounts.flatMap(account => updates.get(account.id) ?? []).sort((a, b) => b.published_at - a.published_at).slice(0, 2000);
+  let mismatched = 0;
   for (let i = 0; i < posts.length; i += 50) {
     const batch = posts.slice(i, i + 50);
-    const { items } = await data(account, 'videos', { part: 'snippet,statistics,status', id: batch.map(p => p.video_id).join(','),
+    const { items } = await data(accounts[0], 'videos', { part: 'snippet,statistics,status', id: batch.map(p => p.video_id).join(','),
       fields: 'items(id,snippet(channelId,publishedAt),statistics(viewCount,likeCount,commentCount),status(privacyStatus))' });
     const videos = new Map(items.map(v => [v.id, v]));
-    for (const post of batch) {
+    const rows = batch.flatMap(post => {
       const video = videos.get(post.video_id);
-      if (video && video.snippet.channelId !== account.external_id) throw new Error('YouTube channel mismatch');
+      if (video && video.snippet.channelId !== channels.get(post.integration_id)) {
+        mismatched++;
+        return [];
+      }
       // A removed/private video has no public counters. Don't turn missing values into zeroes.
       const stats = video?.status.privacyStatus === 'public' ? video.statistics : null;
-      rows.push({ ...post, published_at: stats ? new Date(video.snippet.publishedAt) : post.published_at,
-        views: count(stats?.viewCount), likes: count(stats?.likeCount), comments: count(stats?.commentCount) });
-    }
+      return { ...post, published_at: stats ? new Date(video.snippet.publishedAt) : post.published_at,
+        views: count(stats?.viewCount), likes: count(stats?.likeCount), comments: count(stats?.commentCount) };
+    });
+    if (rows.length) await saveVideos(db, 'youtube_videos', rows);
   }
-  if (!rows.length) return;
-  await saveVideos(db, 'youtube_videos', rows);
-  console.log(`${account.id}: checked ${rows.length} YouTube videos`);
+  if (posts.length) console.log(`Checked ${posts.length} YouTube videos on ${accounts.length} channels`);
+  if (mismatched) throw new Error(`${mismatched} YouTube videos are on another channel`);
 }
 
 /** Reports are read once a day from 17:15 UTC, catching up on the next tick if needed. */
@@ -209,5 +217,5 @@ async function backfill(db, account, now) {
   await fillFollowers(db, account.id);
 }
 
-export const first = [followers, counters, recent];
+export const first = [followers, recent];
 export const later = [details, listing, audience, backfill];

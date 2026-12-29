@@ -1,4 +1,4 @@
-import { back, backfilled, daily, KEEP, number, pacificDay, reached, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
+import { back, backfilled, daily, hourly, KEEP, number, pacificDay, reached, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
 import { MOST, oldest, saveListing, title } from './native-posts.mjs';
 import { count, curve, saveDetails, saveVideos } from './video-counters.mjs';
 
@@ -9,7 +9,7 @@ const refused = [10, 100, 200];
 
 export const accountId = /^\d+$/;
 /** Posts read per account in one run. The rest stay due, newest first, so a new account's take a few runs. */
-export const POSTS = 30;
+export const most = 30;
 
 /** 50 reads per request, Meta's limit. One failed read leaves the others intact. */
 export async function graph(token, paths) {
@@ -91,16 +91,20 @@ async function saveWindow(db, account, [insights, reach, follows]) {
   return rows.length > 0;
 }
 
-async function page(db, account, now, due) {
-  const id = account.external_id, today = pacificDay(now), posts = due.slice(0, POSTS);
-  const [views, reach, follows, profile, ...media] = await graph(account.token,
-    [...window(id, back(today, 60), back(today, -1)), `${id}?fields=followers_count`, ...posts.map(p => `${p.video_id}?fields=${fields}`)]);
+async function page(db, account, now, posts) {
+  const id = account.external_id, today = pacificDay(now);
+  const numbers = hourly(account, now) ? [...window(id, back(today, 60), back(today, -1)), `${id}?fields=followers_count`] : [];
+  if (!numbers.length && !posts.length) return;
+  const media = await graph(account.token, [...numbers, ...posts.map(p => `${p.video_id}?fields=${fields}`)]);
   let failed = 0;
-  // The reading first, so that today's total is the current one.
-  const followers = count(answer(profile)?.followers_count);
-  if (followers == null) failed++;
-  else await saveFollowers(db, account, followers);
-  if (!await saveWindow(db, account, [views, reach, follows].map(answer))) failed++;
+  if (numbers.length) {
+    const [views, reach, follows, profile] = media.splice(0, numbers.length).map(answer);
+    // The reading first, so that today's total is the current one.
+    const followers = count(profile?.followers_count);
+    if (followers == null) failed++;
+    else await saveFollowers(db, account, followers);
+    if (!await saveWindow(db, account, [views, reach, follows])) failed++;
+  }
 
   const videos = [];
   for (const [i, result] of media.entries()) {

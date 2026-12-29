@@ -1,11 +1,11 @@
-import { answer, graph, list, POSTS } from './facebook.mjs';
-import { back, backfilled, daily, KEEP, number, pacificDay, reached, saveAudience, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
+import { answer, graph, list } from './facebook.mjs';
+import { back, backfilled, daily, hourly, KEEP, number, pacificDay, reached, saveAudience, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
 import { saveListing, title } from './native-posts.mjs';
 import { saveDetails, saveVideos } from './video-counters.mjs';
 
 const totals = ['views', 'likes', 'comments'];
 
-export { accountId } from './facebook.mjs';
+export { accountId, most } from './facebook.mjs';
 
 // Unix time a Pacific day starts, 07:00 or 08:00 UTC depending on DST.
 function midnight(date) {
@@ -33,33 +33,42 @@ const saveDays = (db, rows) => db`insert into instagram_daily ${db(rows)} on con
   comments = coalesce(excluded.comments, instagram_daily.comments), followers = coalesce(excluded.followers, instagram_daily.followers),
   reach = coalesce(excluded.reach, instagram_daily.reach), synced_at = excluded.synced_at`;
 
-async function profile(db, account, now, due) {
-  const id = account.external_id, today = pacificDay(now), posts = due.slice(0, POSTS);
+/** The account's follower total and daily numbers: what to ask for, and how to save the answers. */
+async function numbers(db, account, now) {
+  const id = account.external_id, today = pacificDay(now);
   // Instagram revises a day for up to 48 hours. Older days are only read again, once a day, while a number is missing.
   const saved = await db`select to_char(day, 'YYYY-MM-DD') as day from instagram_daily where integration_id = ${account.id}
     and (num_nulls(views, likes, comments) = 0 or synced_at > now() - interval '1 day')`;
   const known = new Set(saved.map(row => row.day));
   const days = Array.from({ length: 60 }, (_, i) => back(today, i + 1)).filter((date, i) => i < 3 || !known.has(date));
   const windows = !account.backfilled_to || days.at(-1) < back(today, 29) ? [[29, 0], [58, 29], [60, 58]] : [[29, 0]];
-
   const paths = [
     `${id}?fields=followers_count`,
     // New followers do come as a daily series, for the last 30 days.
     byDay(id, 'follower_count', back(today, 29), today),
     ...['reach', 'active_follower_count'].flatMap(metric => windows.map(([since, until]) => byDay(id, metric, back(today, since), back(today, until)))),
     ...dayPaths(id, days),
-    ...posts.flatMap(p => [`${p.video_id}?fields=timestamp,like_count,comments_count`, `${p.video_id}/insights?metric=views`]),
   ];
-  const [me, gains, ...rest] = (await graph(account.token, paths)).map(answer);
-  if (!me) throw new Error('Instagram account could not be read');
-  const followers = number(me.followers_count);
-  if (followers != null) await saveFollowers(db, account, followers);
-  const reach = rest.splice(0, windows.length).flatMap(series);
-  await saveFollowerDays(db, account.id, rest.splice(0, windows.length).flatMap(series));
+  return { paths, async save([me, gains, ...rest]) {
+    if (!me) throw new Error('Instagram account could not be read');
+    const followers = number(me.followers_count);
+    if (followers != null) await saveFollowers(db, account, followers);
+    const reach = rest.splice(0, windows.length).flatMap(series);
+    await saveFollowerDays(db, account.id, rest.splice(0, windows.length).flatMap(series));
+    const rows = dayRows(account, days, rest, new Map(series(gains)), new Map(reach));
+    await saveDays(db, rows);
+    await saveReach(db, 'instagram_daily', account.id, reach);
+    const missing = rows.filter(row => row.views == null).length;
+    console.log(`${account.id}: checked Instagram account, ${missing} of ${days.length} days without views`);
+  } };
+}
 
-  const rows = dayRows(account, days, rest.splice(0, days.length * totals.length), new Map(series(gains)), new Map(reach));
-  await saveDays(db, rows);
-  await saveReach(db, 'instagram_daily', account.id, reach);
+async function profile(db, account, now, posts) {
+  const due = hourly(account, now) ? await numbers(db, account, now) : null;
+  if (!due && !posts.length) return;
+  const rest = (await graph(account.token, [...due?.paths ?? [],
+    ...posts.flatMap(p => [`${p.video_id}?fields=timestamp,like_count,comments_count`, `${p.video_id}/insights?metric=views`])])).map(answer);
+  await due?.save(rest.splice(0, due.paths.length));
 
   const videos = posts.flatMap((post, i) => {
     const [media, insights] = rest.slice(i * 2);
@@ -72,8 +81,7 @@ async function profile(db, account, now, due) {
   await details(db, account, videos.filter(video => video.details));
   const failed = posts.length - videos.length;
   if (failed) throw new Error(`${failed} Instagram posts could not be read; retained previous counts`);
-  const missing = rows.filter(row => row.views == null).length;
-  console.log(`${account.id}: checked Instagram account and ${posts.length} posts, ${missing} of ${days.length} days without views`);
+  if (posts.length) console.log(`${account.id}: checked ${posts.length} Instagram posts`);
 }
 
 async function details(db, account, videos) {
