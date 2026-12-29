@@ -91,11 +91,14 @@ export async function facebookCover(job: Job, id: string, image: Blob) {
 export async function instagram(job: Job): Promise<Release> {
   const { get, post } = graph(job);
   if (!job.upload?.uploaded) {
+    const { collaborators, feed } = job.options;
     const size = await mediaSize(job.mediaUrl, job.signal);
     const { id } = await post<{ id?: string }>(`${job.account}/media`, {
       media_type: 'REELS', upload_type: 'resumable', caption: job.caption, is_ai_generated: String(job.madeWithAi),
       // The moment needs no download, so it also works when Meta can't reach our storage.
       ...(job.cover && (job.cover.ms === null ? { cover_url: job.cover.url } : { thumb_offset: String(job.cover.ms) })),
+      ...(collaborators?.length && { collaborators: JSON.stringify(collaborators) }),
+      ...(feed === false && { share_to_feed: 'false' }),
     });
     if (!id) throw new Error('Meta did not return a container id');
     await job.save({ id, size });

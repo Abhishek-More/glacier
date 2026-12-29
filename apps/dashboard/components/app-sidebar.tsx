@@ -20,8 +20,8 @@ export function AppSidebar({ studio, role }: { studio: boolean; role?: Role }) {
   const path = usePathname();
   const { setOpenMobile } = useSidebar();
   useEffect(() => setOpenMobile(false), [path, setOpenMobile]);
-  // The composer is a full-screen flow with its own header; /auth pages are outside the dashboard.
-  if (path === '/publishing/new' || path.startsWith('/auth/')) return null;
+  // Composing and adding videos are full-screen flows with their own header; /auth pages are outside the dashboard.
+  if (path === '/publishing/new' || path === '/publishing/add' || path.startsWith('/auth/')) return null;
   return <SidebarNav path={path} studio={studio} role={role} />;
 }
 

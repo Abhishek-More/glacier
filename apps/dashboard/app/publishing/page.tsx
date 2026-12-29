@@ -1,23 +1,27 @@
-import { Plus, X } from 'lucide-react';
+import { Upload } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { z } from 'zod';
 import { Access } from '../../components/access';
-import { Empty, Panel, TimerStopped, Unavailable } from '../../components/bits';
-import { Jump, Refresh } from '../../components/client';
-import { PostRow, type Item } from '../../components/posts';
+import { TimerStopped, Unavailable } from '../../components/bits';
+import { Refresh } from '../../components/client';
 import { Shell, ShellLoading } from '../../components/shell';
 import { Button } from '@/components/ui/button';
 import { channelLinks, savedChannels, type Brand } from '../../lib/channel-mapping';
-import { read } from '../../lib/data';
-import { platform, today } from '../../lib/format';
-import { matches, type Filters } from '../../lib/post-rules';
-import { channels, excerpt, posts, postStatus, settle, timer, type Post } from '../../lib/posts';
+import { postVideos, read } from '../../lib/data';
+import { platform } from '../../lib/format';
+import { videoCounters } from '../../lib/native-analytics';
+import { matches } from '../../lib/post-rules';
+import { channels, excerpt, postsBetween, postsById, postStatus, released, settle, timer, type Post } from '../../lib/posts';
+import { marksBetween, postsIn, waiting } from '../../lib/publishing';
+import { instant, wall } from '../../lib/slots';
 import { can, studioAccess } from '../../lib/studio';
 import { postTags, tagUse } from '../../lib/tags';
-import { Calendar } from './calendar';
-import { PostActions, RefreshButton, StudioProvider } from './controls';
+import { zone } from '../../lib/zone';
+import { Board, type Month } from './board';
+import { monday, NO_BRAND, shift, videoState, type BrandItem, type PostItem, type VideoItem, type View } from './model';
+import { RefreshButton } from './refresh';
 import { ManageTags } from './tags/manage';
 
 type Search = PageProps<'/publishing'>['searchParams'];
@@ -28,128 +32,92 @@ export default function Page({ searchParams }: { searchParams: Search }) {
   </Suspense>;
 }
 
-type Linked = { post: string; id: string; title: string; preview_url: string | null };
-const monthStart = (today: string, offset: number) => {
-  const date = new Date(today);
-  date.setUTCMonth(date.getUTCMonth() + offset, 1);
-  return date.toISOString().slice(0, 10);
-};
-const url = (path: string | null | undefined) => (path && /^https?:\/\//.test(path) ? path : null);
+const VIEWS: Record<string, View> = { day: 'day', month: 'month', drafts: 'drafts', approval: 'drafts', failed: 'failed' };
+const web = (path: string | null | undefined) => (path && /^https?:\/\//.test(path) ? path : null);
 
 async function Publishing({ searchParams }: { searchParams: Search }) {
   await io();
-  const now = today();
-  const first = monthStart(now, -6), end = monthStart(now, 14);
-  const { day: asked, post, view, ...raw } = await searchParams;
-  const date = z.iso.date().safeParse(asked).data;
-  const day = date && date >= first && date < end ? date : null;
-  const access = await studioAccess();
+  const { day: asked, post: wanted, view: seen, sort, brand: brandId, channel, tag } = await searchParams;
+  const [access, local, linked] = await Promise.all([studioAccess(), zone(), typeof wanted === 'string' ? settle(postsById([wanted])) : null]);
   const open = access === 'open';
-  const [editor, writer] = open ? await Promise.all([can('editor'), can('contributor')]) : [false, false];
+  const today = wall(Date.now(), local).slice(0, 10);
+  // A link to one post opens the week it is in.
+  const target = linked?.[0];
+  const day = (target && wall(Date.parse(target.publishDate), local).slice(0, 10)) ?? z.iso.date().safeParse(asked).data ?? today;
+  const view = target ? 'week' : VIEWS[String(seen)] ?? 'week';
+  const first = view === 'day' ? day : view === 'month' ? monday(`${day.slice(0, 7)}-01`) : monday(day);
+  const month = view === 'month';
 
-  // Leave six days plus a timezone offset on both sides of the week. More distant weeks share one cache key per month.
-  const distant = day !== null && Math.abs(Date.parse(day) - Date.parse(now)) > 23 * 86_400_000;
-  const [recent, other, linked, brands, live, tags, clock] = await Promise.all([
-    settle(posts(now)),
-    distant ? settle(posts(`${day.slice(0, 7)}-15`)) : null,
-    read(tx => tx<Linked[]>`
-      select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url
-      from videos v join tips t on t.id = v.tip_id, unnest(v.post_ids) p`),
-    read(async tx => [...await tx<Brand[]>`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, ${savedChannels(tx)} as channels from niches n order by 2`]),
-    channels(),
-    tagUse(),
-    settle(timer()),
+  const [editor, writer, live, brands, tags, clock, counts, loaded, marks] = await Promise.all([
+    open ? can('editor') : false, open ? can('contributor') : false, settle(channels()),
+    read(async tx => [...await tx<(Brand & { disclosure: string })[]>`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.disclosure,
+      ${savedChannels(tx)} as channels from niches n order by lower(coalesce(nullif(n.brand_name, ''), n.name))`]),
+    tagUse(), settle(timer()), settle(waiting()),
+    month ? [] : settle(view === 'drafts' ? postsIn('DRAFT') : view === 'failed' ? postsIn('ERROR')
+      : postsBetween(...([first, shift(first, view === 'day' ? 1 : 7)].map(d => new Date(instant(d, '00:00', local)).toISOString()) as [string, string]))),
+    month ? settle(marksBetween(first, shift(first, 42), local)) : [],
   ]);
-  const loaded = [...new Map([...recent ?? [], ...other ?? []].map(p => [p.id, p])).values()];
-  const tagged = await postTags(loaded.map(p => p.id));
 
-  const videos = new Map(linked.map(v => [v.post, v]));
-  const item = (p: Post): Item => {
-    const video = videos.get(p.id);
-    return {
-      id: p.id,
-      // Uploaded files belong to no video, so their posts are grouped by the file itself.
-      groupKey: video ? `video:${video.id}` : `upload:${p.media}`,
-      date: p.publishDate,
-      state: p.state,
-      status: postStatus(p),
-      text: excerpt(p.content),
-      caption: open ? p.content : '',
-      error: p.error,
-      url: p.releaseURL,
-      started: p.started,
-      version: p.version,
-      title: p.title,
-      visibility: p.visibility,
-      madeWithAi: p.madeWithAi,
-      cover: p.cover,
-      needsApproval: p.needsApproval,
-      author: p.author,
-      mine: p.mine,
-      tags: tagged.get(p.id) ?? [],
-      channel: { id: p.integration.id, name: p.integration.name, picture: p.integration.picture, identifier: p.integration.providerIdentifier },
-      video: video ? { id: video.id, title: video.title } : null,
-      // A library video's file may be deleted by now; its row says so.
-      preview: open ? url(video ? video.preview_url : p.media) : null,
-    };
-  };
-  const all = new Map(loaded.map(p => [p.id, item(p)]));
-  const studio = { items: [...all.values()], tags, editor, writer };
-  if (typeof post === 'string' && post) {
-    const detail = all.get(post);
-    return <Shell section="/publishing">
-      <Refresh />
-      <Panel title="Post details" action={<Link href="/publishing">All posts</Link>}>
-        {!recent ? <Unavailable /> : !detail ? <Empty>This post is gone, or more than 30 days away.</Empty> :
-          <StudioProvider value={studio}><ul className="px-5"><PostRow items={[detail]}><PostActions item={detail} /></PostRow></ul></StudioProvider>}
-      </Panel>
-    </Shell>;
-  }
-
+  const accounts = live ?? [];
+  const links = channelLinks(accounts, brands);
+  const brandOf = (account: string) => links.get(account)?.brandId ?? NO_BRAND;
   // A filter for something that is gone counts as none.
-  const links = channelLinks(live, brands);
-  const brand = brands.find(b => b.id === raw.brand);
-  const accounts = brand ? live.filter(c => links.get(c.id)?.brandId === brand.id) : live;
-  const picked: Filters = { tag: tags.find(t => t.id === raw.tag)?.id, brand: brand?.id, channel: accounts.find(c => c.id === raw.channel)?.id };
-  const query = (change: Filters) => new URLSearchParams(Object.entries({ ...picked, ...change }).filter((e): e is [string, string] => !!e[1])).toString();
-  const filters = query({});
-  const href = (change: Filters) => {
-    const params = [day && `day=${day}`, query(change)].filter(Boolean).join('&');
-    return params ? `/publishing?${params}` : '/publishing';
-  };
-  const shown = (list: Post[] | null) => list?.map(p => all.get(p.id)!).filter(p => matches(p, picked, links.get(p.channel.id)?.brandId)) ?? null;
-  const items = shown(recent);
+  const picked = { channel: accounts.find(c => c.id === channel)?.id, tag: tags.find(t => t.id === tag)?.id };
+  const only = brands.find(b => b.id === brandId)?.id;
+
+  const [tagged, library, counters] = await Promise.all([
+    postTags(loaded?.map(p => p.id) ?? []), loaded?.length ? postVideos(loaded.map(p => p.id)) : new Map<string, never>(),
+    videoCounters(loaded?.filter(released) ?? []),
+  ]);
+  const handles = new Map(accounts.map(c => [c.id, c.profile ? `@${c.profile.replace(/^@/, '')}` : c.name]));
+  const item = (p: Post): PostItem => ({
+    id: p.id, version: p.version, state: p.state, started: p.started, error: p.error, title: p.title, visibility: p.visibility, madeWithAi: p.madeWithAi,
+    options: p.options, firstComment: p.firstComment, cover: p.cover, needsApproval: p.needsApproval, author: p.author, mine: p.mine,
+    date: p.publishDate, status: postStatus(p), caption: open ? p.content : '', url: p.releaseURL, views: counters.get(p.id)?.views ?? null, tags: tagged.get(p.id) ?? [],
+    channel: { id: p.integration.id, name: p.integration.name, handle: handles.get(p.integration.id) ?? p.integration.name, identifier: p.integration.providerIdentifier },
+  });
+  const shown = loaded?.filter(p => matches({ tags: tagged.get(p.id) ?? [], channel: { id: p.integration.id } }, picked, undefined)) ?? [];
+  // One card per video, brand and day: the same file can go out again another day.
+  const videos: VideoItem[] = [...Map.groupBy(shown, p => `${library.get(p.id)?.id ?? p.media}|${brandOf(p.integration.id)}|${wall(Date.parse(p.publishDate), local).slice(0, 10)}`)].map(([key, posts]) => {
+    const items = posts.map(item).sort((a, b) => a.channel.identifier.localeCompare(b.channel.identifier));
+    const video = library.get(posts[0].id);
+    const views = items.filter(p => p.views !== null);
+    return {
+      key, brandId: brandOf(posts[0].integration.id), day: key.slice(-10), at: Math.min(...posts.map(p => Date.parse(p.publishDate))),
+      title: video?.title || items.find(p => p.title)?.title || excerpt(posts[0].content.replace(/#[\p{L}\p{N}_]+/gu, '')).slice(0, 80) || 'Untitled video',
+      // A library video's file may be deleted by now; its row says so.
+      file: open ? web(video ? video.preview_url : posts[0].media) : null, still: open ? web(posts.find(p => p.cover)?.cover?.url ?? video?.thumbnail_url) : null,
+      library: video?.id ?? null, state: videoState(items), views: views.length ? views.reduce((sum, p) => sum + p.views!, 0) : null, posts: items,
+    };
+  }).sort((a, b) => a.at - b.at || a.title.localeCompare(b.title));
+
+  const known: BrandItem[] = [...brands.map((b, i) => ({ id: b.id, name: b.name, color: `var(--chart-${i % 6 + 1})`, disclosure: b.disclosure })),
+    { id: NO_BRAND, name: 'No brand', color: 'var(--muted-foreground)', disclosure: '' }].map(b => ({
+    ...b, channels: accounts.filter(c => brandOf(c.id) === b.id && (!picked.channel || c.id === picked.channel)).map(c => ({ identifier: platform(c.identifier).key, handle: handles.get(c.id)! })),
+  }));
+  // Brands without a channel or a post have nothing to show here.
+  const listed = known.filter(b => b.channels.length || videos.some(v => v.brandId === b.id));
+
+  const byDay = Map.groupBy(marks?.filter(m => (!picked.channel || m.account === picked.channel) && (!only || brandOf(m.account) === only)) ?? [], m => wall(m.at, local).slice(0, 10));
+  const cells: Month = month ? Object.fromEntries([...byDay].map(([d, list]) => [d, {
+    videos: new Set(list.map(m => `${m.video}|${brandOf(m.account)}`)).size, failed: list.some(m => m.state === 'ERROR'),
+  }])) : {};
+
   const header = <>
     {open && <RefreshButton />}
     {editor && <ManageTags tags={tags} />}
-    {writer && <Button className="md:hidden" nativeButton={false}
-      render={<Link href={day && day > now ? `/publishing/new?day=${day}` : '/publishing/new'} />}><Plus />New post</Button>}
+    {writer && <Button variant="outline" nativeButton={false} render={<Link href="/publishing/add" />}><Upload />Add videos</Button>}
   </>;
-  return (
-    <Shell section="/publishing" header={header}>
-      <Refresh />
-      <Access />
-      {clock?.stopped && <TimerStopped />}
-      {(filters || tags.length > 0 || live.length > 1) && <div role="group" aria-label="Filter posts" className="flex flex-wrap items-center gap-2 xl:px-4">
-        {(brand || brands.length > 1) && <Jump label="Filter by brand" value={brand?.id ?? ''} options={[
-          { value: '', label: 'All brands', href: href({ brand: undefined, channel: undefined }) },
-          ...brands.map(b => ({ value: b.id, label: b.name, href: href({ brand: b.id, channel: undefined }) })),
-        ]} />}
-        {live.length > 1 && <Jump label="Filter by channel" value={picked.channel ?? ''} options={[
-          { value: '', label: 'All channels', href: href({ channel: undefined }) },
-          ...accounts.map(c => ({ value: c.id, label: `${c.name} · ${platform(c.identifier).name}`, href: href({ channel: c.id }) })),
-        ]} />}
-        {tags.length > 0 && <Jump label="Filter by tag" value={picked.tag ?? ''} options={[
-          { value: '', label: 'All tags', href: href({ tag: undefined }) },
-          ...tags.map(t => ({ value: t.id, label: t.name, href: href({ tag: t.id }) })),
-        ]} />}
-        {filters && <Button variant="ghost" nativeButton={false}
-          render={<Link href={href({ tag: undefined, brand: undefined, channel: undefined })} scroll={false} />}><X />Clear filters</Button>}
-      </div>}
-      <StudioProvider value={studio}>
-        <Calendar day={day} first={first} end={end} now={Date.now()} items={items} calendar={distant ? shown(other) : items}
-          writer={writer} filters={filters} view={view === 'failed' ? 'ERROR' : view === 'approval' ? 'DRAFT' : 'calendar'} />
-      </StudioProvider>
-    </Shell>
-  );
+  return <Shell section="/publishing" header={header}>
+    <Refresh />
+    <Access />
+    {clock?.stopped && <TimerStopped />}
+    {!live || !loaded || !marks ? <Unavailable /> : <Board
+      // Panels keep their place while the page refreshes, but not across weeks or views.
+      key={`${view} ${first} ${only ?? ''} ${target?.id ?? ''}`}
+      view={view} day={day} first={first} today={today} brands={listed} videos={videos} month={cells} counts={counts ?? { drafts: 0, failed: 0 }}
+      tags={tags} accounts={accounts.map(c => ({ id: c.id, label: `${c.name}, ${platform(c.identifier).name}` }))}
+      picked={{ ...picked, brand: only, sort: sort === 'name' ? 'name' : undefined }} openPost={target?.id}
+      editor={editor} writer={writer} canRewrite={!!process.env.OPENAI_API_KEY} />}
+  </Shell>;
 }

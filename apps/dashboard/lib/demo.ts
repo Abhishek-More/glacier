@@ -16,7 +16,7 @@ export const demoPosts = (start: Date, end: Date) => read(async tx => {
       case when c.state = 'PUBLISHED' then c.release_url end as "releaseURL", case when c.state = 'PUBLISHED' then c.id end as "releaseId",
       false as started, case when c.state = 'ERROR' then 'Instagram timed out while processing the video.' end as error,
       '' as version, case when c.platform = 'instagram' then '' else k.script->>'title' end as title, 'public' as visibility,
-      p.made_with_ai as "madeWithAi", null::json as cover, p.video_id as "videoId", k.preview_url as media,
+      p.made_with_ai as "madeWithAi", '{}'::json as options, '' as "firstComment", null::json as cover, p.video_id as "videoId", k.preview_url as media,
       p.needs_approval as "needsApproval", null::text as author, false as mine,
       json_build_object('id', c.integration_id, 'providerIdentifier', c.platform, 'name', c.name, 'picture', '') as integration
     from calendar_posts c join posts p using (id) join clips k on k.slug = c.slug

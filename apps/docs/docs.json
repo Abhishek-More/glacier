@@ -66,6 +66,7 @@
             "group": "Use Glacier",
             "pages": [
               "use/publish-and-schedule",
+              "use/add-many-videos",
               "use/fix-a-failed-post",
               "use/brands",
               "use/comments",

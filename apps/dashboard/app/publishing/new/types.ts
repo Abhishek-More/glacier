@@ -1,9 +1,24 @@
 import type postgres from 'postgres';
 import type { Cover } from '../../../components/cover-picker';
+import type { PostOptions } from '../../../lib/post-options';
+import { instant, wall } from '../../../lib/slots';
 
 export type Visibility = 'public' | 'private' | 'unlisted';
 
 export const MAX_CHANNELS = 20;
+export const MAX_FIRST_COMMENT = 500;
+
+/** By how many days apart. */
+export const REPEATS = { 1: 'Every day', 7: 'Every week', 14: 'Every 2 weeks', 28: 'Every 4 weeks' } as const;
+/** `times` counts the first one. */
+export type Repeat = { every: keyof typeof REPEATS; times: number };
+
+/** When each copy of a post goes out: `every` days apart, at the same time on a zone's clocks. */
+export function occurrences(at: number, repeat: Repeat | null, zone: string) {
+  const [day, time] = wall(at, zone).split(' ');
+  return Array.from({ length: repeat?.times ?? 1 }, (_, i) => i
+    ? instant(new Date(Date.parse(day) + i * repeat!.every * 86_400_000).toISOString().slice(0, 10), time.slice(0, 5), zone) : at);
+}
 
 /**
  * One manual publish request. `date` is ISO UTC. Each caption already holds links, brand default text and the
@@ -17,15 +32,20 @@ export type PublishInput = {
   tags: string[];
   /** `ms` is the moment in the video the cover shows, or null for an image of its own. */
   cover: { uploadId: string; ms: number | null } | null;
-  /** Told to Instagram, which may label the post. */
+  /** Told to Instagram and YouTube, which may label the post. */
   madeWithAi: boolean;
   type: 'draft' | 'now' | 'schedule';
   date: string;
-  destinations: { id: string; title: string; caption: string; hashtags: string; visibility: Visibility }[];
+  /** `options` may hold other platforms' too; each post keeps its own platform's. */
+  destinations: { id: string; title: string; caption: string; hashtags: string; visibility: Visibility; options?: PostOptions }[];
+  /** Posted under each video once it is out. */
+  firstComment?: string;
+  /** Not for library videos, which go to each channel once. */
+  repeat?: Repeat | null;
 };
 
 export type Source = { kind: 'video'; id: string } | { kind: 'upload'; id: string; name: string; url: string; /** Its stored address. */ path: string; bytes: number | null };
-export type Fields = { title: string; body: string; hashtags: string; visibility: Visibility };
+export type Fields = { title: string; body: string; hashtags: string };
 
 /** What a new post starts from: an unfinished one, or a copy of another. */
 export type Start = {
@@ -38,12 +58,16 @@ export type Start = {
   /** By platform, or SHARED for all of them. */
   edits: Record<string, Partial<Fields>>;
   ai: boolean | null;
+  /** YouTube's. */
+  visibility: Visibility;
+  options: PostOptions;
+  firstComment: string;
   tags: string[];
   cover: Cover | null;
   type: PublishInput['type'];
-  date: string;
-  time: string;
-  slot?: string | null;
+  /** null: the brand's next usual time, until someone changes it. */
+  when: { date: string; time: string } | null;
+  repeat: Repeat | null;
   /** What couldn't come along. */
   note?: string;
 };

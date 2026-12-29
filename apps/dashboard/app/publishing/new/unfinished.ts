@@ -7,10 +7,10 @@ const KEEP_MS = 7 * 86_400_000;
 // Browsers give a site about 5 MB. The longest post that can be sent is far below this.
 const MAX_CHARACTERS = 100_000;
 // Raise when Start changes shape, so older ones are dropped.
-const VERSION = 1;
+const VERSION = 2;
 
 export type Unfinished = { start: Start; name: string; at: number };
-type Known = { brands: Brand[]; destinations: Destination[]; products: Product[]; renders: Render[]; tags: Tag[]; slots: Record<string, string[]> };
+type Known = { brands: Brand[]; destinations: Destination[]; products: Product[]; renders: Render[]; tags: Tag[] };
 
 // Storage can be full, turned off or blocked. Compose works without it.
 export function clear(key: string) {
@@ -39,7 +39,7 @@ export async function load(key: string, known: Known): Promise<Unfinished | null
   return null;
 }
 
-async function current(start: Start, { brands, destinations, products, renders, tags, slots }: Known) {
+async function current(start: Start, { brands, destinations, products, renders, tags }: Known) {
   const uploads = [start.source?.kind === 'upload' ? start.source.id : '', start.cover?.uploadId ?? ''].filter(Boolean);
   // If this can't be checked now, publish() still does.
   const stored = uploads.length ? await storedUploads(uploads).catch(() => uploads) : [];
@@ -57,8 +57,6 @@ async function current(start: Start, { brands, destinations, products, renders, 
       selected: start.selected.filter(id => destinations.some(d => d.id === id && (d.brandId ?? NONE) === brandKey && !d.disabled && !d.reconnect)),
       productIds: start.productIds.filter(id => products.some(p => p.id === id && p.brandId === brandKey)),
       tags: start.tags.filter(id => tags.some(t => t.id === id)),
-      // null is a time picked by hand.
-      slot: start.slot && !slots[brandKey]?.includes(start.slot) ? undefined : start.slot,
       note: video ? undefined : 'The video is no longer here. Choose or upload it again. Your text is kept.',
     } satisfies Start,
   };

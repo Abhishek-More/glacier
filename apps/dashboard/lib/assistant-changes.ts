@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { MAX_CHANNELS, publishableRenders, type PublishInput } from '../app/publishing/new/types';
 import { ALERTS, type AlertSettings } from './alerts';
 import { brandOf, state, text, tool, type Directory } from './assistant-tools';
-import { brandBestTimes } from './best-times';
 import { brandSettings, type Brand } from './brands';
 import { MAX_REPLY, type ChangeView, type Upload } from './chat';
 import { commentControl } from './comments';
@@ -11,8 +10,9 @@ import { alertSettings, read } from './data';
 import { platform, today, zoneLabel } from './format';
 import { captionLimit, postCopy, tagList } from './hashtags';
 import { LEAD_MS, postProblem, type Operation } from './post-rules';
-import { channels, posts, settle, type Post } from './posts';
-import { instant, openSlots } from './slots';
+import { postingTimes } from './posting-times';
+import { channels, posts, type Post } from './posts';
+import { instant, nextTimes } from './slots';
 import { can } from './studio';
 import { zone } from './zone';
 
@@ -94,17 +94,14 @@ async function uploadFor({ url }: Upload, brandId: string): Promise<Render> {
   return { title: '', caption: '', brandId, preview: url, postedTo: sent.map(d => d.id) };
 }
 
-/** The next free posting time for a brand, as the composer suggests it. */
-async function nextSlot(brand: Brand, accounts: string[], offered: Set<string>, zone: string) {
-  const [data, best] = await Promise.all([posts(today()), brand.times.length ? null : settle(brandBestTimes())]);
-  const ids = new Set(accounts);
-  const slot = openSlots({
-    times: brand.times.length ? brand.times : best?.get(brand.id)?.map(b => b.time).sort() ?? [], now: Date.now(), zone,
-    taken: data.filter(p => ids.has(p.integration.id)).map(p => Date.parse(p.publishDate)),
-  }).find(at => !offered.has(`${brand.id} ${at}`));
-  if (!slot) return null;
-  offered.add(`${brand.id} ${slot}`);
-  return new Date(slot);
+/** The brand's next usual time without a post, as Compose fills it in. */
+async function nextSlot(brand: Brand, offered: Set<string>, zone: string) {
+  const { times, taken } = (await postingTimes())[brand.id] ?? { times: [], taken: [] };
+  const given = [...offered].filter(o => o.startsWith(`${brand.id} `)).map(o => Date.parse(o.slice(brand.id.length + 1)));
+  const [at] = nextTimes({ times, taken: [...taken, ...given], now: Date.now(), zone });
+  if (!at) return null;
+  offered.add(`${brand.id} ${at}`);
+  return new Date(at);
 }
 
 function brandRows(brand: Brand, next: { replies: string | null; times: string[] | null; default_caption: string | null; hashtags: string | null }) {
@@ -209,7 +206,7 @@ export const CHANGE_TOOLS = {
     input: z.object({
       ref: z.string().describe('A video ref from list_videos, or an attached one, such as u1.'), brand: text('Brand or account name for an attached video, which needs one. Null for the others.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
       title: text('Up to 100 characters. An attached video needs one.'), caption: text('Without hashtags.'), hashtags: text('Separated by spaces.'),
-      made_with_ai: z.boolean().nullable().describe("Whether AI made the video, which Instagram may label. Only set it when the operator says so. Null repeats the brand's last Instagram post."),
+      made_with_ai: z.boolean().nullable().describe("Whether AI made the video, which Instagram and YouTube may label. Only set it when the operator says so. Null repeats the brand's last Instagram post."),
     }),
     async run({ ref, brand: wanted, when: asked, time, platforms, title, caption, hashtags, made_with_ai }, { refs, uploads, slots, brands, offer }) {
       const [editor, { timeZone, label, clock, date, longDate, parse }] = await Promise.all([can('editor'), clocks()]);
@@ -233,7 +230,7 @@ export const CHANGE_TOOLS = {
         return { error: posted.length ? `This video already has a post on ${posted.map(c => `${c.name}, ${platform(c.identifier).name}`).join(' and ')}. A video goes to each account once.`
           : 'No connected account can take this video. The account may need reconnecting in [Channels](/channels).' };
       }
-      const at = when === 'now' ? new Date() : time ? parse(time) : await nextSlot(brand, accounts, slots, timeZone);
+      const at = when === 'now' ? new Date() : time ? parse(time) : await nextSlot(brand, slots, timeZone);
       if (!at) return { error: time ? 'Write the time as YYYY-MM-DDTHH:MM.' : 'There is no free time in the next two weeks. Ask for one.' };
       if (when === 'schedule' && (at.getTime() < Date.now() + 5 * 60_000 || at.getTime() > Date.now() + 365 * DAY)) return { error: 'Schedule at least 5 minutes ahead and within a year.' };
       const copy = postCopy(render.caption, { defaultCaption: brand.default_caption, hashtags: brand.hashtags });
@@ -245,7 +242,8 @@ export const CHANGE_TOOLS = {
       const long = targets.find(c => full.length > captionLimit(platform(c.identifier).key) || body.length > 5000 || tags.length > 1000);
       if (long) return { error: `The caption is too long for ${platform(long.identifier).name}.` };
       const madeWithAi = made_with_ai ?? brand.made_with_ai;
-      const onInstagram = targets.some(c => platform(c.identifier).key === 'instagram');
+      // YouTube is only told when AI made it.
+      const told = ['instagram', ...(madeWithAi ? ['youtube'] : [])].filter(key => targets.some(c => platform(c.identifier).key === key)).map(key => platform(key).name);
       offer({
         targets: [`video:${id}`],
         action: { type: 'publish', title: name, input: {
@@ -258,7 +256,7 @@ export const CHANGE_TOOLS = {
             ...when === 'now' ? { to: 'Now' } : when === 'draft' ? { to: 'Draft', day: `${longDate.format(at)}, ${clock.format(at)}` } : { to: clock.format(at), day: `${longDate.format(at)}, ${label}` } }],
           text: full, confirm: editor ? { now: 'Publish now', draft: 'Save draft', schedule: 'Schedule' }[when] : 'Save for approval', dismiss: 'Not now',
           note: [when === 'now' && 'It goes out publicly right away.', !editor && 'It goes out once an editor or the owner approves it.',
-            onInstagram && `Instagram is told it was ${madeWithAi ? '' : 'not '}made with AI.`].filter(Boolean).join(' ') || undefined,
+            told.length > 0 && `${told.join(' and ')} ${told.length > 1 ? 'are' : 'is'} told it was ${madeWithAi ? '' : 'not '}made with AI.`].filter(Boolean).join(' ') || undefined,
         },
       });
       return { ...OFFERED, ...(!editor && { saves_as: 'a draft that an editor or the owner has to approve' }), time: when === 'now' ? 'now' : `${date.format(at)}, ${clock.format(at)}`, accounts: targets.map(c => `${c.name} on ${platform(c.identifier).name}`), title: name };

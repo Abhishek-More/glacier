@@ -4,8 +4,9 @@ import type postgres from 'postgres';
 import { z } from 'zod';
 import { write } from '../../lib/data';
 import { platform } from '../../lib/format';
-import { editProblem, LEAD_MS, mayChange, postProblem, same, textProblem, titleFor, type Operation } from '../../lib/post-rules';
-import { postRows, toPost, type Post } from '../../lib/posts';
+import { platformOptions, PostOptions } from '../../lib/post-options';
+import { editProblem, LEAD_MS, mayChange, postProblem, same, textProblem, type Operation } from '../../lib/post-rules';
+import { postRows, toPost } from '../../lib/posts';
 import { expireDue, syncVideo } from '../../lib/queue';
 import { can, requireWrite } from '../../lib/studio';
 import { setTags } from '../../lib/tags';
@@ -24,22 +25,34 @@ const Input = z.object({
   operation: z.enum(['publish', 'schedule', 'draft', 'cancel', 'retry', 'restart']),
   at: iso.optional(),
 });
-const Edit = z.object({
-  ...Seen.shape,
+const Save = z.object({
+  /** The posts of one video. `words` is left out for one that is out already, where only the tags can change. */
+  posts: z.array(z.object({
+    ...Seen.shape,
+    words: z.object({
+      title: z.string().trim(),
+      caption: z.string().trim(),
+      visibility: z.enum(['public', 'private', 'unlisted']),
+      madeWithAi: z.boolean(),
+      options: PostOptions,
+    }).optional(),
+  })).min(1).max(MAX_CHANNELS),
   tags: z.array(z.uuid()).max(50, 'Use up to 50 tags.'),
-  /** Everything but the tags. Left out when only those change. */
-  words: z.object({
-    title: z.string().trim(),
-    caption: z.string().trim(),
-    visibility: z.enum(['public', 'private', 'unlisted']),
-    madeWithAi: z.boolean(),
-    /** Left out to keep the one it has. */
-    cover: z.object({ uploadId: z.uuid(), ms: z.number().int().min(0).nullable() }).nullable().optional(),
-    /** Other posts that get the same title and caption. */
-    also: z.array(Seen).max(MAX_CHANNELS),
-  }).optional(),
+  /** The rest is for every post that has `words`, and left out to keep what it has. */
+  firstComment: z.string().trim().max(500, 'Keep the first comment to 500 characters.').optional(),
+  cover: z.object({ uploadId: z.uuid(), ms: z.number().int().min(0).nullable() }).nullable().optional(),
+  at: iso.optional(),
+  /** Drafts go out at their time from now on. An editor's yes, where one was needed. */
+  schedule: z.boolean().optional(),
+  /** Another uploaded file to post instead. */
+  uploadId: z.uuid().optional(),
 });
-export type EditInput = z.input<typeof Edit>;
+export type SaveInput = z.input<typeof Save>;
+const Changes = z.object({
+  posts: z.array(z.object({ ...Seen.shape, date: iso })).min(1).max(200),
+  operation: Input.shape.operation,
+  at: iso.optional(),
+});
 
 const LABEL: Record<Operation, string> = {
   draft: 'Moved to draft', schedule: 'Scheduled', publish: 'Publishing now', cancel: 'Cancelled', retry: 'Retrying', restart: 'Starting over',
@@ -84,83 +97,106 @@ async function change(tx: postgres.TransactionSql, { id, version, date, operatio
   return { ok: true, message: operation === 'cancel' ? 'Post cancelled.' : 'Post updated.' };
 }
 
+/** Rolls back what the transaction did so far, with a message for the user. */
+class Refuse extends Error {}
+
+/** Runs a change for whoever is signed in, all of it or none. */
+async function run<T>(schema: z.ZodType<T>, input: unknown, fallback: string, work: (tx: postgres.TransactionSql, input: T, editor: boolean) => Promise<string>): Promise<Result> {
+  try {
+    await requireWrite('contributor');
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Sign in to make changes.');
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues.find(issue => issue.code !== 'invalid_type' && issue.code !== 'invalid_format')?.message ?? fallback);
+  let message: string;
+  try {
+    const editor = await can('editor');
+    message = await write(tx => work(tx, parsed.data, editor));
+  } catch (error) {
+    if (error instanceof Refuse) return fail(error.message);
+    console.error(error);
+    return fail(UNSURE);
+  }
+  expireDue();
+  return { ok: true, message };
+}
+
+const early = (at: string) => !(Date.parse(at) >= Date.now() + LEAD_MS && Date.parse(at) <= Date.now() + 365 * 86_400_000);
+const TOO_EARLY = 'Pick a time at least 2 minutes ahead and within a year.';
+
 /** Changes one post. `date` and `version` are what the page showed; `at` (schedule only) is the new UTC time. */
 export async function changePost(input: { id: string; version?: string; date: string; operation: Operation; at?: string }): Promise<Result> {
-  try {
-    await requireWrite('contributor');
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : 'Sign in to make changes.');
-  }
-  const parsed = Input.safeParse(input);
-  if (!parsed.success) return fail('Choose a valid post and time.');
-  const { operation, at } = parsed.data;
-  if (at && operation !== 'schedule') return fail('Only scheduling takes a new time.');
-  if (at && !(Date.parse(at) >= Date.now() + LEAD_MS && Date.parse(at) <= Date.now() + 365 * 86_400_000)) {
-    return fail('Pick a time at least 2 minutes ahead and within a year.');
-  }
-
-  let result: Result;
-  try {
-    const editor = await can('editor');
-    result = await write(tx => change(tx, parsed.data, editor));
-  } catch (error) {
-    console.error(error);
-    return fail(UNSURE);
-  }
-  if (result.ok) expireDue();
-  return result;
+  return run(Input, input, 'Choose a valid post and time.', async (tx, input, editor) => {
+    if (input.at && input.operation !== 'schedule') throw new Refuse('Only scheduling takes a new time.');
+    if (input.at && early(input.at)) throw new Refuse(TOO_EARLY);
+    const result = await change(tx, input, editor);
+    if (!result.ok) throw new Refuse(result.message);
+    return result.message;
+  });
 }
 
-/** Saves everything or nothing. The state, the time and whether it needs approval stay as they are. */
-async function edit(tx: postgres.TransactionSql, { id, version, tags, words }: z.output<typeof Edit>, editor: boolean): Promise<Result> {
-  const seen = [{ id, version }, ...words?.also ?? []];
-  const posts = await lock(tx, seen.map(p => p.id));
-  for (const { id, version } of seen) {
-    const post = posts.get(id);
-    if (!post) return fail(GONE);
-    const why = editProblem(post, !!words);
-    if (why) return fail(why);
-    if (post.version !== version) return fail(CHANGED);
-    if (!mayChange(editor, post)) return fail(NOT_YOURS);
-  }
-
-  // Alerts take the last change to a failed post as when it failed. Any update gives the row a new version.
-  const touch = tx`updated_at = case when state = 'failed' then updated_at else now() end`;
-  if (!words) await tx`update posts set ${touch} where id = ${id}`;
-  else {
-    const { title, caption, visibility, madeWithAi, cover } = words;
-    const from = posts.get(id)!.integration.providerIdentifier;
-    const titleOf = (p: Post) => titleFor(p.integration.providerIdentifier, from, p.title, title);
-    for (const post of posts.values()) {
-      const why = textProblem(post.integration.providerIdentifier, post.integration.name, titleOf(post), caption);
-      if (why) return fail(why);
+/** The same change to several posts, all or none. */
+export async function changePosts(input: z.input<typeof Changes>): Promise<Result> {
+  return run(Changes, input, 'Choose valid posts and a time.', async (tx, { posts, operation, at }, editor) => {
+    if (at && (operation !== 'schedule' || early(at))) throw new Refuse(TOO_EARLY);
+    // Always in the same order, so two people changing the same posts can't wait for each other.
+    for (const post of posts.toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
+      const result = await change(tx, { ...post, operation, at }, editor);
+      if (!result.ok) throw new Refuse(result.message);
     }
-    const [upload] = cover ? await tx<{ path: string }[]>`select path from manual_uploads where id = ${cover.uploadId} and kind = 'cover'` : [];
-    if (cover && !upload) return fail('This cover is no longer available. Add it again.');
-    for (const post of posts.values()) await tx`update posts set title = ${titleOf(post)}, caption = ${caption}, ${touch} where id = ${post.id}`;
-    const { key } = platform(from);
-    await tx`update posts set visibility = ${key === 'youtube' ? visibility : 'public'}
-      ${key === 'instagram' ? tx`, made_with_ai = ${madeWithAi}` : tx``}
-      ${cover === undefined ? tx`` : tx`, cover_url = ${upload?.path ?? null}, cover_ms = ${cover?.ms ?? null}`} where id = ${id}`;
-  }
-  await setTags(tx, [id], tags);
-  return { ok: true, message: posts.size > 1 ? `${posts.size} posts updated.` : 'Post updated.' };
+    const n = posts.length === 1 ? 'Post' : `${posts.length} posts`;
+    return { draft: `${n} moved to drafts.`, schedule: `${n} scheduled.`, publish: `${n} on the way.`, cancel: `${n} deleted.`, retry: `Trying ${posts.length === 1 ? 'it' : 'them'} again.`, restart: 'Starting over.' }[operation];
+  });
 }
 
-/** Edits a post that hasn't gone out, or only the tags of one that has. */
-export async function editPost(input: EditInput): Promise<Result> {
-  try {
-    await requireWrite('contributor');
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : 'Sign in to make changes.');
-  }
-  const parsed = Edit.safeParse(input);
-  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the post details.');
-  try {
-    const editor = await can('editor');
-    return await write(tx => edit(tx, parsed.data, editor));
-  } catch (error) {
-    console.error(error);
-    return fail(UNSURE);
-  }
+/** Saves a video's posts, all or none. Their states stay as they are, except that a failed post with a new time is scheduled again. */
+export async function saveVideo(input: SaveInput): Promise<Result> {
+  return run(Save, input, 'Check the post details.', async (tx, { posts: seen, tags, firstComment, cover, at, schedule, uploadId }, editor) => {
+    const posts = await lock(tx, seen.map(p => p.id));
+    const file = async (id: string, kind: 'video' | 'cover') => {
+      const [row] = await tx<{ path: string }[]>`select path from manual_uploads where id = ${id} and kind = ${kind}`;
+      if (!row) throw new Refuse(`This ${kind} is no longer available. Add it again.`);
+      return row.path;
+    };
+    const media = uploadId && await file(uploadId, 'video');
+    const image = cover && await file(cover.uploadId, 'cover');
+    for (const { id, version, words } of seen) {
+      const post = posts.get(id);
+      if (!post) throw new Refuse(GONE);
+      const why = editProblem(post, !!words);
+      if (why) throw new Refuse(why);
+      if (post.version !== version) throw new Refuse(CHANGED);
+      if (!mayChange(editor, post)) throw new Refuse(NOT_YOURS);
+      const { providerIdentifier: identifier, name } = post.integration;
+      // Alerts take the last change to a failed post as when it failed. Any update gives the row a new version.
+      const touch = tx`updated_at = case when state = 'failed' then updated_at else now() end`;
+      if (!words) {
+        await tx`update posts set ${touch} where id = ${id}`;
+        continue;
+      }
+      const { key } = platform(identifier);
+      const title = key === 'instagram' ? post.title : words.title;
+      const wrong = textProblem(identifier, name, title, words.caption);
+      if (wrong) throw new Refuse(wrong);
+      if (media && post.videoId) throw new Refuse('A library video can’t be swapped for another one. Delete this post and make a new one.');
+      await tx`update posts set title = ${title}, caption = ${words.caption}, visibility = ${key === 'youtube' ? words.visibility : 'public'},
+        options = ${tx.json(platformOptions(key, words.options))}, ${touch}
+        ${key === 'facebook' ? tx`` : tx`, made_with_ai = ${words.madeWithAi}`}
+        ${firstComment === undefined ? tx`` : tx`, first_comment = ${firstComment}`}
+        ${media ? tx`, media_url = ${media}` : tx``}
+        ${cover === undefined ? tx`` : tx`, cover_url = ${image ?? null}, cover_ms = ${cover?.ms ?? null}`} where id = ${id}`;
+      const approve = schedule && post.state === 'DRAFT';
+      const moved = at && !same(at, post.publishDate);
+      if (!approve && !moved) continue;
+      if (approve && !editor) throw new Refuse(NOT_YOURS);
+      const when = at ?? post.publishDate;
+      if (early(when)) throw new Refuse(TOO_EARLY);
+      if (approve || post.state === 'ERROR') await apply(tx, id, 'schedule', new Date(when));
+      else await tx`update posts set publish_at = ${new Date(when)} where id = ${id}`;
+      if (post.videoId) await syncVideo(tx, post.videoId, `${LABEL.schedule} \u00b7 ${name} on ${platform(identifier).name}`);
+    }
+    await setTags(tx, seen.map(p => p.id), tags);
+    return schedule ? 'Scheduled.' : 'Saved.';
+  });
 }

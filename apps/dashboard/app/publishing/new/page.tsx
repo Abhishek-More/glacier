@@ -8,14 +8,14 @@ import { Empty, Panel, Unavailable } from '../../../components/bits';
 import { Loading } from '../../../components/loading';
 import { Shell } from '../../../components/shell';
 import { Logo } from '../../../components/nav';
-import { brandBestTimes } from '../../../lib/best-times';
-import { lastMadeWithAi, localTimes } from '../../../lib/brands';
+import { lastMadeWithAi } from '../../../lib/brands';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read, videoDisplayStatus } from '../../../lib/data';
-import { platform, today } from '../../../lib/format';
-import { channels, posts, settle, timer } from '../../../lib/posts';
+import { platform } from '../../../lib/format';
+import { postingTimes } from '../../../lib/posting-times';
+import { channels, settle, timer } from '../../../lib/posts';
 import { session, studioNeedsLogin } from '../../../lib/session';
-import { openSlots } from '../../../lib/slots';
+import { nextTimes, wall } from '../../../lib/slots';
 import { can, studioAccess } from '../../../lib/studio';
 import { tags } from '../../../lib/tags';
 import { zone } from '../../../lib/zone';
@@ -43,11 +43,11 @@ function UnavailableComposer({ children }: { children?: React.ReactNode }) {
   </Shell>;
 }
 
-const composerData = (wanted: string | null, zone: string) => read(async tx => {
+const composerData = (wanted: string | null) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
-    tx<(Brand & { times: string[]; channels: { id: string; platform: string }[] })[]>`
+    tx<(Brand & { channels: { id: string; platform: string }[] })[]>`
       select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
-        ${lastMadeWithAi(tx)} as "madeWithAi", ${localTimes(tx, zone)} as times, ${savedChannels(tx)} as channels from niches n order by 2`,
+        ${lastMadeWithAi(tx)} as "madeWithAi", ${savedChannels(tx)} as channels from niches n order by 2`,
     tx<Product[]>`select p.id, p.niche_id as "brandId", p.name, p.category, coalesce(nullif(btrim(p.affiliate_url), ''), p.url) as link,
         nullif(btrim(p.affiliate_url), '') is not null as affiliate,
         coalesce(array_agg(tp.tip_id) filter (where tp.tip_id is not null), '{}') as "tipIds"
@@ -70,16 +70,14 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
     <Panel title="New post"><Empty>Your role can see posts but not write them. Ask the owner of this workspace.</Empty></Panel>
   </UnavailableComposer>;
   const { video, day, from } = await searchParams;
-  const initialDate = z.iso.date().safeParse(day).data ?? '';
   const preselect = typeof video === 'string' && UUID.test(video) ? video : null;
-  const [feed, live, clock, local, who, canPublish, allTags, original] = await Promise.all([
-    settle(posts(today())), settle(channels()), settle(timer()), zone(), session(), can('editor'), tags(),
+  const [usual, live, clock, local, who, canPublish, allTags, original] = await Promise.all([
+    // Only a suggestion, so Compose works without it.
+    settle(postingTimes()), settle(channels()), settle(timer()), zone(), session(), can('editor'), tags(),
     !preselect && typeof from === 'string' && /^[\w-]{1,64}$/.test(from) ? postToCopy(from) : null,
   ]);
   if (!live) return <UnavailableComposer><Panel title="Channels"><Unavailable /></Panel></UnavailableComposer>;
-  const data = await composerData(preselect ?? original?.video ?? null, local);
-  // Only a suggestion, so Compose works without it.
-  const best = data.brands.every(b => b.times.length) ? null : await settle(brandBestTimes());
+  const data = await composerData(preselect ?? original?.video ?? null);
 
   const links = channelLinks(live, data.brands);
   const destinations: Destination[] = live.filter(c => SUPPORTED[platform(c.identifier).key]).map(c => ({
@@ -95,13 +93,11 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   </UnavailableComposer>;
 
   const now = Date.now();
-  const bestTimes = (brand: typeof data.brands[number]) => brand.times.length ? [] : best?.get(brand.id)?.map(b => b.time).sort() ?? [];
-  // Without the calendar there is no telling which times are free.
-  const slots = !feed ? {} : Object.fromEntries(data.brands.map(b => [b.id, openSlots({
-    times: b.times.length ? b.times : bestTimes(b), now, zone: local,
-    taken: feed.filter(p => links.get(p.integration.id)?.brandId === b.id).map(p => Date.parse(p.publishDate)),
-  })]));
-  return <Composer {...data} slots={slots} best={data.brands.filter(b => bestTimes(b).length).map(b => b.id)} destinations={destinations} tags={allTags} zone={local}
+  const asked = z.iso.date().safeParse(day).data ?? '';
+  // Nothing can be scheduled on a day that is over.
+  const initialDate = asked < wall(now, local).slice(0, 10) ? '' : asked;
+  const next = Object.fromEntries(Object.entries(usual ?? {}).map(([brand, known]) => [brand, nextTimes({ ...known, now, zone: local, from: initialDate, count: 6 })]));
+  return <Composer {...data} next={next} destinations={destinations} tags={allTags} zone={local}
     preselect={preselect} copy={original && copyOf(original, data.renders, destinations, links.get(original.account)?.brandId)} initialDate={initialDate}
     // Per person, because they may share a browser. Visitors to the demo can't save anything, so there is nothing to finish.
     saveKey={who && `glacier-unfinished:${who.workspace}:${who.member ?? ''}`}

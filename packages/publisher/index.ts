@@ -37,7 +37,7 @@ async function setCover(platform: Platform, job: Job, id: string | null): Promis
 }
 
 type Post = {
-  id: string; account_id: string; title: string; caption: string; visibility: Job['visibility']; made_with_ai: boolean; media_url: string;
+  id: string; account_id: string; title: string; caption: string; visibility: Job['visibility']; made_with_ai: boolean; options: Job['options']; media_url: string;
   cover_url: string | null; cover_ms: number | null;
   upload: Upload | null; upload_started_at: Date | null; attempts: number;
 };
@@ -77,7 +77,7 @@ export async function publishDue(sql: postgres.Sql, ms: number): Promise<Summary
       where case when p.state = 'queued' then p.publish_at else coalesce(p.next_at, p.publish_at) end <= now()
         and p.state in ('queued', 'publishing') and (p.claimed_until is null or p.claimed_until < now())
       order by next.turn, next.due limit ${BATCH} for update of p skip locked)
-    returning id, account_id, title, caption, visibility, made_with_ai, media_url, cover_url, cover_ms, upload, upload_started_at, attempts`;
+    returning id, account_id, title, caption, visibility, made_with_ai, options, media_url, cover_url, cover_ms, upload, upload_started_at, attempts`;
   const signal = AbortSignal.timeout(ms);
   // One post losing the database must not cut the others short. Its claim ends and the next run asks the platform.
   const results = await Promise.allSettled(posts.map(post => publish(sql, post, claim, signal)));
@@ -109,7 +109,7 @@ async function publish(sql: postgres.Sql, post: Post, claim: string, signal: Abo
     const proof = account.platform === 'youtube' ? '' : await metaProof(sql, account, token);
     const job: Job = {
       account: account.external_id, token, proof, title: post.title, caption: post.caption,
-      visibility: post.visibility, madeWithAi: post.made_with_ai, mediaUrl: readable(post.media_url),
+      visibility: post.visibility, madeWithAi: post.made_with_ai, options: post.options, mediaUrl: readable(post.media_url),
       // As stored: Instagram downloads it itself.
       cover: post.cover_url === null ? null : { url: post.cover_url, ms: post.cover_ms },
       upload: post.upload, startedAt: post.upload_started_at, signal,

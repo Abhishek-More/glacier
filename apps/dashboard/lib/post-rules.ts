@@ -21,7 +21,7 @@ export function postProblem(operation: Operation, post: Post, at: string | undef
       if (post.state !== 'QUEUE') return 'This post is already published.';
       return !at || same(at, post.publishDate) ? 'Pick a different time to reschedule.' : null;
     case 'publish':
-      return post.state === 'DRAFT' ? null : 'Only drafts can be published now.';
+      return post.state === 'DRAFT' || post.state === 'QUEUE' ? null : 'Only drafts and scheduled posts can be published now.';
     case 'cancel':
       return post.state === 'PUBLISHED' ? 'This post is already published. Delete it on the platform.' : null;
     case 'retry':
@@ -53,10 +53,6 @@ export function textProblem(identifier: string, account: string, title: string, 
   const over = caption.length - textLimit(identifier);
   return over > 0 ? `Shorten the caption by ${over.toLocaleString('en-US')} character${over === 1 ? '' : 's'} for ${account} on ${name}.` : null;
 }
-
-/** The title for a post on `to` after an edit made on `from`. Instagram has none to give or take, so the post keeps its `own`. */
-export const titleFor = (to: string, from: string, own: string, title: string) =>
-  [to, from].some(identifier => platform(identifier).key === 'instagram') ? own : title;
 
 /** What Publishing is narrowed to, by id. */
 export type Filters = { tag?: string; brand?: string; channel?: string };

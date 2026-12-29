@@ -25,10 +25,11 @@ async function finish(sql, job, state, error = null, replyId = null) {
 
 const since = (job, start) => !!start && job.occurred_at > start;
 
-function eligible(s, job) {
+// `own` is the first comment written for this post. It needs neither the account's switch for first comments nor its cutoff.
+function eligible(s, job, own) {
   if (!s || s.mode === 'off' || +job.occurred_at < Date.now() - 30 * 86_400_000) return false;
   if (job.external_id) return job.author_id !== s.account_id;
-  return s.first_enabled && since(job, s.enabled_at) && since(job, s.first_since);
+  return since(job, s.enabled_at) && (!!own || (s.first_enabled && since(job, s.first_since)));
 }
 
 // Every viewer comment reaches the inbox. Only these may be answered without a person.
@@ -36,8 +37,9 @@ function eligible(s, job) {
 const automatic = (s, job) => !!job.author_id && !job.thread_id && s.status === 'active' && s.replies_enabled &&
   since(job, s.enabled_at) && since(job, s.replies_since);
 
-async function decide(sql, channel, job, post) {
+async function decide(sql, channel, job, post, own) {
   if (job.manual) return { intent: null, text: job.response };
+  if (own) return { intent: null, text: own };
   if (job.external_id && !(post.newest && automatic(channel, job))) return { state: 'review' };
   if (job.author_id) {
     const [frequent] = await sql`select 1 from comments where channel_id = ${channel.channel_id}
@@ -62,7 +64,7 @@ async function decide(sql, channel, job, post) {
 
 // Commit the claim BEFORE touching the platform. A crash or ambiguous response
 // leaves a durable sending/unknown record, never a blind retry.
-async function send(sql, channel, api, job) {
+async function send(sql, channel, api, job, own) {
   let limited;
   await sql.begin(async tx => {
     const [control] = await tx`select comments_paused from publication_control
@@ -70,14 +72,15 @@ async function send(sql, channel, api, job) {
     const [s] = await tx`select s.*, n.status from comment_settings s join channels c on c.id = s.channel_id
       join niches n on n.id = c.niche_id where s.channel_id = ${channel.channel_id}
       and c.niche_id = ${channel.niche_id} and s.account_id = ${channel.account_id} for update of s for share of c, n`;
-    if (!eligible(s, job) || s.mode !== 'live') return finish(tx, job, 'ignored', 'Channel settings changed.');
+    if (!eligible(s, job, own) || s.mode !== 'live') return finish(tx, job, 'ignored', 'Channel settings changed.');
     if (job.external_id && !job.manual && !automatic(s, job)) return finish(tx, job, 'review');
     // Pausing a brand holds replies, not first comments.
     const held = job.external_id && s.status !== 'active';
     if (!control || control.comments_paused || held || s.limited_until > new Date()) {
       return finish(tx, job, job.manual ? 'ready' : 'pending');
     }
-    if (!job.manual) {
+    // Whoever scheduled the post wrote its own first comment, so there is no template to approve.
+    if (!job.manual && !own) {
       const { first, replies } = await bank(tx, channel.niche_id, job.video_id);
       const approved = !job.external_id ? first === job.response :
         replies.some(r => r.intent === job.intent && r.text === job.response);
@@ -113,6 +116,7 @@ export async function dispatch(sql, channel, api, job, recent) {
   const post = recent.get(job.post_id);
   if (!post) return finish(sql, job, 'ignored', 'The post is more than 30 days old or was removed.');
   if (!job.external_id && !post.newest) return finish(sql, job, 'ignored', 'Outside the five most recent posts.');
+  const own = job.external_id ? null : post.firstComment;
   if (job.external_id) {
     const current = await api.comment(job.post_id, job.external_id, job.thread_id);
     if (!current || current.id !== job.external_id || current.postId !== job.post_id ||
@@ -132,8 +136,8 @@ export async function dispatch(sql, channel, api, job, recent) {
       video_id = ${job.video_id} where id = ${job.id} and state = ${job.state}`;
     if (changed) return finish(sql, job, 'review', 'Viewer edited the comment. Review again.');
   }
-  if (!eligible(channel, job)) return finish(sql, job, 'ignored');
-  const choice = await decide(sql, channel, job, post);
+  if (!eligible(channel, job, own)) return finish(sql, job, 'ignored');
+  const choice = await decide(sql, channel, job, post, own);
   if (choice.state) return finish(sql, job, choice.state, choice.error);
   if (!choice.text?.trim()) return finish(sql, job, 'review', 'No approved response.');
   if (channel.mode === 'live') {
@@ -154,5 +158,5 @@ export async function dispatch(sql, channel, api, job, recent) {
       state = ${channel.mode === 'shadow' ? 'shadow' : 'sending'}, updated_at = now(), error = null
     where id = ${job.id} and state = ${job.state} and response is not distinct from ${job.response} returning *`;
   if (!claimed || claimed.state === 'shadow') return;
-  await send(sql, channel, api, claimed);
+  await send(sql, channel, api, claimed, own);
 }

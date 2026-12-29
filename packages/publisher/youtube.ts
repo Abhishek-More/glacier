@@ -60,14 +60,15 @@ export async function youtube(job: Job): Promise<Release> {
   }
   if (!upload) {
     const size = await mediaSize(job.mediaUrl, job.signal);
-    // YouTube rejects angle brackets in both fields.
+    const { keywords, notify, kids } = job.options;
+    // YouTube rejects angle brackets in all of these.
     const text = (value: string) => value.replace(/[<>]/g, '');
-    const started = await call(INSERT, {
+    const started = await call(notify === false ? `${INSERT}&notifySubscribers=false` : INSERT, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Length': String(size), 'X-Upload-Content-Type': 'video/mp4' },
       body: JSON.stringify({
-        snippet: { title: text(job.title), description: text(job.caption) },
-        status: { privacyStatus: job.visibility, selfDeclaredMadeForKids: false },
+        snippet: { title: text(job.title), description: text(job.caption), ...(keywords?.length && { tags: keywords.map(text) }) },
+        status: { privacyStatus: job.visibility, selfDeclaredMadeForKids: !!kids, ...(job.madeWithAi && { containsSyntheticMedia: true }) },
       }),
     }, job.signal);
     if (!started.ok) await refuse(started);

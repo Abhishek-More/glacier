@@ -25,7 +25,8 @@ function samePost(platform, post, release) {
 // Posts that went out in the last 31 days, by account id.
 async function published(sql) {
   const posts = await sql`
-    select id, account_id, publish_at, title, media_url, release_id as "releaseId", release_url as "releaseURL", video_id as "videoId" from posts
+    select id, account_id, publish_at, title, media_url, release_id as "releaseId", release_url as "releaseURL", video_id as "videoId",
+      first_comment as "firstComment" from posts
     where state = 'published' and publish_at between now() - interval '31 days' and now()
       and (release_id is not null or release_url is not null)`;
   // A library video's file is deleted soon after it was posted. Its thumbnail stays.
@@ -34,15 +35,17 @@ async function published(sql) {
   return Map.groupBy(posts.map(p => ({ ...p, media_url: stills.get(p.id) ?? p.media_url, publishDate: p.publish_at.toISOString() })), p => p.account_id);
 }
 
+// A post gets a first comment if it went out after this. One written for the post only needs the account to be on.
+const firstFrom = (s, post) => post.firstComment ? s.enabled_at : s.first_enabled ? s.first_since : null;
+
 // Facebook and Instagram take one request per post, so their older posts wait for a full pass over the last 30 days.
 // YouTube lists a whole channel at once.
 async function ingest(sql, s, api, recent, now) {
-  if (s.first_enabled && s.first_since) {
-    for (const post of recent.values()) {
-      if (!post.newest || !post.released || !(new Date(post.publishedAt) > s.first_since)) continue;
-      await sql`insert into comments (channel_id, post_id, video_id, occurred_at)
-        values (${s.channel_id}, ${post.id}, ${post.videoId}, ${post.publishedAt}) on conflict do nothing`;
-    }
+  for (const post of recent.values()) {
+    const from = firstFrom(s, post);
+    if (!post.newest || !post.released || !from || !(new Date(post.publishedAt) > from)) continue;
+    await sql`insert into comments (channel_id, post_id, video_id, occurred_at)
+      values (${s.channel_id}, ${post.id}, ${post.videoId}, ${post.publishedAt}) on conflict do nothing`;
   }
   if (!s.poll_due) return;
   const full = !s.last_full_at || now - s.last_full_at >= FULL_PASS;
@@ -196,7 +199,10 @@ async function run(sql, until) {
     if (Date.now() > until) return;
     const key = channel.integration_id;
     const posts = releases.get(key) ?? [];
-    const firstDue = channel.first_enabled && posts.some(p => Date.parse(p.publishDate) > +channel.first_since);
+    const firstDue = posts.some(p => {
+      const from = firstFrom(channel, p);
+      return !!from && Date.parse(p.publishDate) > +from;
+    });
     if (!firstDue && !channel.queued && !channel.poll_due) continue;
     try {
       const account = await linked(sql, channel);
@@ -215,7 +221,7 @@ async function run(sql, until) {
       for (const [index, post] of (await api.recent()).entries()) {
         const release = posts.find(p => samePost(channel.platform, post, p));
         recent.set(post.id, { ...post, newest: index < 5, videoId: release?.videoId ?? null, released: !!release,
-          title: title(release?.title || post.text), preview: release?.media_url ?? null });
+          title: title(release?.title || post.text), preview: release?.media_url ?? null, firstComment: release?.firstComment ?? '' });
       }
       await ingest(sql, channel, api, recent, now);
       const jobs = await sql`select * from comments where channel_id = ${channel.channel_id}

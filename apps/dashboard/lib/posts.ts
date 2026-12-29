@@ -4,6 +4,7 @@ import { cache } from 'react';
 import { read } from './data';
 import { demoChannels, demoPosts } from './demo';
 import { today } from './format';
+import type { PostOptions } from './post-options';
 import type { Tone } from '../components/bits';
 import { isDemo } from './session';
 
@@ -36,6 +37,9 @@ export type Post = {
   title: string;
   visibility: 'public' | 'unlisted' | 'private';
   madeWithAi: boolean;
+  options: PostOptions;
+  /** Posted under it once it is out, or '' for the brand's own. */
+  firstComment: string;
   /** `ms` is the moment in the video, unless the cover is its own picture. */
   cover: { url: string; ms: number | null } | null;
   /** The generated video it came from. */
@@ -73,7 +77,8 @@ export const timer = cache(() => read(async tx => {
 export const postRows = (sql: Sql) => sql`
   select p.id, p.caption as content, p.publish_at as at, p.release_url as "releaseURL", p.release_id as "releaseId", p.error,
     case p.state when 'queued' then 'QUEUE' when 'failed' then 'ERROR' else upper(p.state) end as state, p.upload is not null as started,
-    p.xmin::text as version, p.title, p.visibility, p.made_with_ai as "madeWithAi", p.video_id as "videoId", p.media_url as media,
+    p.xmin::text as version, p.title, p.visibility, p.made_with_ai as "madeWithAi", p.options, p.first_comment as "firstComment",
+    p.video_id as "videoId", p.media_url as media,
     case when p.cover_url is not null then json_build_object('url', p.cover_url, 'ms', p.cover_ms) end as cover,
     p.state = 'draft' and p.needs_approval as "needsApproval", m.email as author, p.created_by is not distinct from current_member() as mine,
     json_build_object('id', a.id, 'providerIdentifier', a.platform, 'name', a.name, 'picture', a.picture) as integration

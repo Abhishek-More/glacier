@@ -8,8 +8,10 @@ export type Job = {
   title: string;
   caption: string;
   visibility: 'public' | 'unlisted' | 'private';
-  /** Told to Instagram, which may label the post. */
+  /** Told to Instagram and YouTube, which may label the post. */
   madeWithAi: boolean;
+  /** What only one platform takes, as the dashboard's lib/post-options.ts checked it. A missing one isn't sent, so the platform decides. */
+  options: { collaborators?: string[]; feed?: false; keywords?: string[]; notify?: false; kids?: true };
   mediaUrl: string;
   /** The JPEG's public address, and its moment in the video when it is a frame of it. */
   cover: { url: string; ms: number | null } | null;

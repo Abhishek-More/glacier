@@ -2,11 +2,13 @@ import 'server-only';
 import { read } from '../../../lib/data';
 import { platform } from '../../../lib/format';
 import { splitTags } from '../../../lib/hashtags';
+import type { PostOptions } from '../../../lib/post-options';
 import { isDemo } from '../../../lib/session';
 import { MAX_CHANNELS, NONE, SHARED, type Destination, type Render, type Start, type Visibility } from './types';
 
 type Original = {
   account: string; video: string | null; media: string; title: string; caption: string; visibility: Visibility; ai: boolean; tags: string[];
+  options: PostOptions; firstComment: string;
   upload: string | null; bytes: number | null; cover: string | null; coverUrl: string | null; coverMs: number | null;
 };
 
@@ -17,9 +19,9 @@ export async function postToCopy(id: string) {
     const tags = tx`array(select tag_id from post_tags where post_id = p.id) as tags`;
     // The demo keeps text apart and has no uploads.
     const [row] = demo ? await tx<Original[]>`select p.account_id as account, p.video_id as video, '' as media, '' as title, c.content as caption, 'public' as visibility,
-        p.made_with_ai as ai, ${tags}, null as upload, null as bytes, null as cover, null as "coverUrl", null as "coverMs"
+        p.made_with_ai as ai, ${tags}, '{}'::json as options, '' as "firstComment", null as upload, null as bytes, null as cover, null as "coverUrl", null as "coverMs"
       from posts p join calendar_posts c on c.id = p.id where p.id = ${id}`
-      : await tx<Original[]>`select p.account_id as account, p.video_id as video, p.media_url as media, p.title, p.caption, p.visibility, p.made_with_ai as ai, ${tags},
+      : await tx<Original[]>`select p.account_id as account, p.video_id as video, p.media_url as media, p.title, p.caption, p.visibility, p.made_with_ai as ai, ${tags}, p.options, p.first_comment as "firstComment",
         u.id as upload, u.size::float8 as bytes, c.id as cover, p.cover_url as "coverUrl", p.cover_ms as "coverMs"
       from posts p left join manual_uploads u on u.path = p.media_url and u.kind = 'video' left join manual_uploads c on c.path = p.cover_url and c.kind = 'cover'
       where p.id = ${id}`;
@@ -41,10 +43,10 @@ export function copyOf(post: Original, renders: Render[], destinations: Destinat
     source, note, brandKey: render?.brandId ?? brandId ?? NONE,
     // The original's own channel already has a library video, so that one goes to the brand's others.
     selected: open.filter(d => render ? d.brandId === render.brandId && !taken.includes(d) : d.id === post.account).slice(0, MAX_CHANNELS).map(d => d.id),
-    productIds: [], tags: post.tags, ai: post.ai,
+    productIds: [], tags: post.tags, ai: post.ai, visibility: post.visibility, options: post.options, firstComment: post.firstComment,
     // Instagram posts have no title: a library video's own one fills in.
-    edits: { [SHARED]: { body, hashtags: tags, visibility: post.visibility, ...(post.title && { title: post.title }) } },
+    edits: { [SHARED]: { body, hashtags: tags, ...(post.title && { title: post.title }) } },
     cover: source && post.cover ? { uploadId: post.cover, url: post.coverUrl!, ms: post.coverMs } : null,
-    type: 'schedule', date: '', time: '',
+    type: 'schedule', when: null, repeat: null,
   };
 }
