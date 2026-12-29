@@ -1,5 +1,5 @@
 import { CircleAlert, FileCheck, Link2Off, MessageSquare, RadioTower, type LucideIcon } from 'lucide-react';
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { waitingComments } from '../lib/comments';
 import { ago, platform, today } from '../lib/format';
@@ -18,7 +18,8 @@ type Item = { icon: LucideIcon; style: string; title: string; detail: string; ac
 
 /** Problems only a person can fix, under the message box, less the ones this person’s role can’t. Renders nothing when there are none. */
 export async function Attention() {
-  await io();
+  'use cache: private';
+  cacheLife('page');
   if (await isDemo()) return null;
   const [comments, connected, feed, timeZone, owner, editor] = await Promise.all([
     settle(waitingComments()), settle(channels()), settle(posts(today())), zone(), can('owner'), can('editor'),

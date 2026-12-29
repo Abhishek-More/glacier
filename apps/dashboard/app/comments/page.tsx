@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, CircleAlert, CornerDownRight, Film, Layers, Search, Settings, SlidersHorizontal } from 'lucide-react';
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Access } from '../../components/access';
@@ -9,6 +9,7 @@ import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
+import { Fresh } from '../../components/shell';
 import { SidebarTrigger } from '../../components/ui/sidebar';
 import { ZoneProvider } from '../../components/zone';
 import {
@@ -21,10 +22,10 @@ import { isDemo } from '../../lib/session';
 import { can, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { zone } from '../../lib/zone';
-import { CommentActions, LoadMore, PauseComments } from './controls';
+import { AnsweredProvider, CommentActions, CommentRow, LoadMore, PauseComments } from './controls';
 
 export default function Page({ searchParams }: PageProps<'/comments'>) {
-  return <Suspense fallback={<Frame><Loading /></Frame>}><Comments searchParams={searchParams} /></Suspense>;
+  return <><Suspense fallback={<Frame><Loading /></Frame>}><Comments searchParams={searchParams} /></Suspense><Fresh /></>;
 }
 
 /** The page's own header and full-height body. */
@@ -56,7 +57,8 @@ const DONE: readonly State[] = ['ready', 'sending', 'replied', 'ignored'];
 const link = 'inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline';
 
 async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchParams'>) {
-  await io(); // The database and sign-in settings are only available at request time.
+  'use cache: private';
+  cacheLife('page');
   if (await studioAccess() !== 'open') return <div className="p-5"><SidebarTrigger /><Access /><Empty>Sign in to see comments.</Empty></div>;
   const [raw, brandList, control, list, live, local, editor] = await Promise.all([
     searchParams, brands(), commentControl(), accounts(), settle(channels()), zone(), can('editor'),
@@ -93,7 +95,7 @@ function Pager({ previous, next, children }: { previous?: string; next?: string;
     <span className="mr-1 text-muted-foreground @3xl/main:mr-3">{children}</span>
     {([['Previous', previous, ChevronLeft], ['Next', next, ChevronRight]] as const).map(([action, url, Icon]) =>
       <Button key={action} variant="ghost" size="icon" aria-label={`${action} comment`} disabled={!url} nativeButton={false}
-        render={url ? <Link href={url} scroll={false} /> : <span />}><Icon /></Button>)}
+        render={url ? <Link href={url} scroll={false} prefetch /> : <span />}><Icon /></Button>)}
   </nav>;
 }
 
@@ -110,7 +112,7 @@ async function Inbox({ query, accounts, paused, editor }: { query: Query; accoun
   const select = (edit?: string, number = page) => href(query, { edit, page: String(number) });
   const previous = index ? select(rows[index - 1].id) : undefined;
   const next = rows[index + 1] && select(rows[index + 1].id, index + 1 < shown.length ? page : page + 1);
-  return <>
+  return <AnsweredProvider at={Date.now()}>
     <section aria-label="Inbox" className={cn('flex min-w-0 flex-col @3xl/main:border-r', open && '@max-3xl/main:hidden')}>
       {current?.state !== 'review' && current?.state !== 'replied' && <Refresh />}
       <div className="flex h-16 shrink-0 items-center gap-2 border-b px-5">
@@ -144,16 +146,15 @@ async function Inbox({ query, accounts, paused, editor }: { query: Query; accoun
         </Popover>
       </div>
       <div key={filter({})} className="flex-1 overflow-y-auto overscroll-y-contain">
-        {shown.map(c => <Link key={c.id} id={`comment-${c.id}`} href={select(c.id)} scroll={false} aria-current={current === c ? 'true' : undefined}
-          className={cn(row, 'min-h-[115px] flex-col gap-[3px] py-[15px] @3xl/main:min-h-[120px] @3xl/main:pt-[18px]',
-            DONE.includes(c.state) && 'bg-muted/50 text-muted-foreground **:font-normal [&_svg]:opacity-50 [&_svg]:grayscale')}>
+        {shown.map(c => <CommentRow key={c.id} comment={c.id} done={DONE.includes(c.state)} id={`comment-${c.id}`} href={select(c.id)} scroll={false} aria-current={current === c ? 'true' : undefined}
+          className={cn(row, 'min-h-[115px] flex-col gap-[3px] py-[15px] @3xl/main:min-h-[120px] @3xl/main:pt-[18px]')}>
           <span className="flex items-center gap-2.5 font-semibold"><PlatformIcon identifier={c.platform} size={20} /><span className="truncate">{c.brand}</span>
             <span className="ml-auto shrink-0 text-[13px] font-normal text-muted-foreground">{ago(c.occurred_at).replace(/ ago$/, '')}</span></span>
           <span className="truncate text-[15px] font-semibold">{c.title || 'Untitled post'}</span>
           <span className="line-clamp-2 leading-[19px] wrap-anywhere text-muted-foreground">
             {c.thread_id && <CornerDownRight size={14} role="img" aria-label="Reply in a thread:" className="mr-1 inline align-[-2px]" />}{c.body || 'Waiting for comment text'}</span>
           {queue !== 'review' && <span><Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status></span>}
-        </Link>)}
+        </CommentRow>)}
         {rows.length > shown.length && <LoadMore href={select(query.edit, page + 1)} />}
         {!current && <Empty>No comments in this view.</Empty>}
       </div>
@@ -166,7 +167,7 @@ async function Inbox({ query, accounts, paused, editor }: { query: Query; accoun
       pager={<Pager previous={previous} next={next}>{index + 1} of {total}</Pager>}>
       {current && <Detail comment={current} />}
     </CommentActions>
-  </>;
+  </AnsweredProvider>;
 }
 
 async function postUrl(c: Comment) {

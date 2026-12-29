@@ -8,6 +8,9 @@ export default {
   experimental: { agentUpgrade: false },
   cacheComponents: true,
   partialPrefetching: true,
+  // What a page shows is kept in the browser this long, in seconds, so links to it open at once. 300 is the least that gets
+  // preloaded with the page itself. <Fresh> updates it on arrival.
+  cacheLife: { page: { stale: 300 } },
   devIndicators: false,
   poweredByHeader: false,
   async redirects() {

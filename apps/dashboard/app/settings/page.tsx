@@ -1,11 +1,11 @@
 import { CalendarDays, ChartLine, Database, MessageSquare, RadioTower, Wallet, type LucideIcon } from 'lucide-react';
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import { headers } from 'next/headers';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
-import { Shell, ShellLoading } from '../../components/shell';
+import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
 import { accounts, commentControl } from '../../lib/comments';
@@ -44,7 +44,15 @@ const latest = (dates: (Date | null | undefined)[]) => Math.max(0, ...dates.map(
 const NO_DATABASE = "Unknown while the database can't be reached";
 
 export default function Page({ searchParams }: PageProps<'/settings'>) {
-  return <Suspense fallback={<ShellLoading section="/settings" />}><Settings searchParams={searchParams} /></Suspense>;
+  return <>
+    <Suspense fallback={<ShellLoading section="/settings" />}><Settings searchParams={searchParams} /></Suspense>
+    <Suspense><Update searchParams={searchParams} /></Suspense>
+  </>;
+}
+
+/** The other views are forms, which shouldn't change under someone who just opened them. */
+async function Update({ searchParams }: Pick<PageProps<'/settings'>, 'searchParams'>) {
+  return (await searchParams).view === 'health' && <Fresh />;
 }
 
 async function Views({ view }: { view: 'general' | 'team' | 'comments' | 'health' | 'people' }) {
@@ -61,7 +69,8 @@ async function Views({ view }: { view: 'general' | 'team' | 'comments' | 'health
 }
 
 async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchParams'>) {
-  await io();
+  'use cache: private';
+  cacheLife('page');
   const raw = await searchParams;
   const { view } = raw;
   if (view === 'health') return <Health />;

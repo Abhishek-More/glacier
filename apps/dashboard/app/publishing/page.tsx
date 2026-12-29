@@ -1,15 +1,15 @@
 import { Upload } from 'lucide-react';
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { z } from 'zod';
 import { Access } from '../../components/access';
 import { TimerStopped, Unavailable } from '../../components/bits';
 import { Refresh } from '../../components/client';
-import { Shell, ShellLoading } from '../../components/shell';
+import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { Button } from '@/components/ui/button';
 import { channelLinks, savedChannels, type Brand } from '../../lib/channel-mapping';
-import { postVideos, read } from '../../lib/data';
+import { postVideos, read, uploadStills } from '../../lib/data';
 import { platform } from '../../lib/format';
 import { videoCounters } from '../../lib/native-analytics';
 import { channels, excerpt, postsBetween, postsById, released, settle, timer, type Post } from '../../lib/posts';
@@ -26,16 +26,15 @@ import { ManageTags } from './tags/manage';
 type Search = PageProps<'/publishing'>['searchParams'];
 
 export default function Page({ searchParams }: { searchParams: Search }) {
-  return <Suspense fallback={<ShellLoading section="/publishing" />}>
-    <Publishing searchParams={searchParams} />
-  </Suspense>;
+  return <><Suspense fallback={<ShellLoading section="/publishing" />}><Publishing searchParams={searchParams} /></Suspense><Fresh /></>;
 }
 
 const VIEWS: Record<string, View> = { day: 'day', drafts: 'drafts', approval: 'drafts', failed: 'failed' };
 const web = (path: string | null | undefined) => (path && /^https?:\/\//.test(path) ? path : null);
 
 async function Publishing({ searchParams }: { searchParams: Search }) {
-  await io();
+  'use cache: private';
+  cacheLife('page');
   const { day: asked, post: wanted, view: seen, tag: asTag } = await searchParams;
   const [access, local, linked] = await Promise.all([studioAccess(), zone(), typeof wanted === 'string' ? settle(postsById([wanted])) : null]);
   const open = access === 'open';
@@ -60,9 +59,9 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   // A tag that is gone counts as none.
   const tag = tags.find(t => t.id === asTag)?.id;
 
-  const [tagged, library, counters] = await Promise.all([
+  const [tagged, library, counters, stills] = await Promise.all([
     tag && loaded ? postTags(loaded.map(p => p.id)) : null, loaded?.length ? postVideos(loaded.map(p => p.id)) : new Map<string, never>(),
-    videoCounters(loaded?.filter(released) ?? []),
+    videoCounters(loaded?.filter(released) ?? []), uploadStills(loaded?.filter(p => !p.cover && !p.videoId).map(p => p.media) ?? []),
   ]);
   const handles = new Map(accounts.map(c => [c.id, c.profile ? `@${c.profile.replace(/^@/, '')}` : c.name]));
   // One object per channel, which React then sends once instead of with every post.
@@ -83,7 +82,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
       key, brandId: brandOf(posts[0].integration.id), day: key.slice(-10), at: Math.min(...posts.map(p => Date.parse(p.publishDate))),
       title: video?.title || posts.find(p => p.title)?.title || excerpt(posts[0].content.replace(/#[\p{L}\p{N}_]+/gu, '')).slice(0, 80) || 'Untitled video',
       // A library video's file may be deleted by now; its row says so.
-      file: open ? web(video ? video.preview_url : posts[0].media) : null, still: open ? web(posts.find(p => p.cover)?.cover?.url ?? video?.thumbnail_url) : null,
+      file: open ? web(video ? video.preview_url : posts[0].media) : null, still: open ? web(posts.find(p => p.cover)?.cover?.url ?? video?.thumbnail_url ?? stills.get(posts[0].media)) : null,
       library: video?.id ?? null, state: videoState(posts), views: views.length ? views.reduce((sum, n) => sum + n, 0) : null, posts: items,
     };
   }).sort((a, b) => a.at - b.at || a.title.localeCompare(b.title));

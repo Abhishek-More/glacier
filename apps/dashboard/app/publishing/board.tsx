@@ -87,7 +87,7 @@ export function Board(props: BoardProps) {
     <h2 className="text-[22px] font-[640] tracking-[-0.04em] md:text-[28px]">{title}</h2>
     {!list && <span className="flex items-center">
       {([[-1, 'Previous', ChevronLeft], [1, 'Next', ChevronRight]] as const).map(([n, label, Icon]) => <Button key={label} variant="ghost" size="icon-lg" aria-label={`${label} ${view}`}
-        nativeButton={false} render={<Link href={href({ day: shift(first, n * days.length) })} prefetch={false} scroll={false} />}><Icon /></Button>)}
+        nativeButton={false} render={<Link href={href({ day: shift(first, n * days.length) })} prefetch scroll={false} />}><Icon /></Button>)}
       {!days.includes(today) && <Button variant="outline" className="ml-1.5" nativeButton={false} render={<Link href={href({ day: undefined })} scroll={false} />}>Today</Button>}
     </span>}
     <span className="text-muted-foreground">{count(videos.length, 'video')}</span>

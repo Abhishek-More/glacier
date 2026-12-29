@@ -46,7 +46,7 @@ type Item = { href: string; label: string; icon: typeof CirclePlus; studio?: boo
 export function SidebarNav({ path, studio, role }: { path?: string; studio?: boolean; role?: Role }) {
   const item = ({ href, label, icon: Icon, studio: only }: Item) => only && studio === false ? null : (
     <SidebarMenuItem key={href} className={only && studio === undefined ? 'invisible' : undefined}>
-      <SidebarMenuButton isActive={href === '/' ? path === '/' : path === href || !!path?.startsWith(`${href}/`)} render={<Link href={href} />}>
+      <SidebarMenuButton isActive={href === '/' ? path === '/' : path === href || !!path?.startsWith(`${href}/`)} render={<Link href={href} prefetch />}>
         <Icon />
         <span>{label}</span>
       </SidebarMenuButton>

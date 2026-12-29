@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { uploadVideo } from '../new/upload';
+import { frame, uploadVideo } from '../new/upload';
 import type { Row } from './plan';
 
 export type Change = (id: string, patch: Partial<Row>) => void;
@@ -77,40 +77,7 @@ export function useUploads(rows: Row[], change: Change) {
 // Twice the size it is shown at.
 const [WIDTH, HEIGHT] = [96, 136];
 
-/** A small picture of a video, or null when the browser can't play it. */
-async function still(file: File) {
-  const url = URL.createObjectURL(file);
-  const video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: url });
-  const happens = (event: string) => {
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    video.addEventListener(event, () => resolve(), { once: true });
-    video.addEventListener('error', reject, { once: true });
-    setTimeout(reject, 8000);
-    return promise;
-  };
-  try {
-    await happens('loadedmetadata');
-    // Phones load no picture until the video plays.
-    await Promise.race([video.play().catch(() => {}), happens('playing')]);
-    video.pause();
-    const seeked = happens('seeked');
-    video.currentTime = Math.min(0.5, video.duration / 2);
-    await seeked;
-    const canvas = Object.assign(document.createElement('canvas'), { width: WIDTH, height: HEIGHT });
-    const scale = Math.max(WIDTH / video.videoWidth, HEIGHT / video.videoHeight);
-    const [width, height] = [video.videoWidth * scale, video.videoHeight * scale];
-    canvas.getContext('2d')!.drawImage(video, (WIDTH - width) / 2, (HEIGHT - height) / 2, width, height);
-    return canvas.toDataURL('image/jpeg', 0.75);
-  } catch {
-    return null;
-  } finally {
-    video.removeAttribute('src');
-    video.load();
-    URL.revokeObjectURL(url);
-  }
-}
-
-/** Draws them one after another: browsers only keep so many videos open, and a list can hold more. */
+/** Draws them one after another: browsers only keep so many videos open, and a list can hold more. Null when the browser can't play one. */
 export async function drawStills(rows: Row[], change: Change) {
-  for (const row of rows) change(row.id, { thumb: await still(row.file) });
+  for (const row of rows) change(row.id, { thumb: (await frame(row.file, WIDTH, HEIGHT))?.toDataURL('image/jpeg', 0.75) ?? null });
 }

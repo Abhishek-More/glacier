@@ -1,10 +1,11 @@
 import { ArrowLeft, Clock3, ExternalLink, FileText, Film, Images, LayoutGrid, MessageSquareText, Send, Video, X } from 'lucide-react';
+import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Fragment, Suspense } from 'react';
 import { ChannelCell, Empty, Status, VideoStatus } from '../../../components/bits';
 import { LocalTime, Refresh } from '../../../components/client';
-import { Shell, ShellLoading } from '../../../components/shell';
+import { Fresh, Shell, ShellLoading } from '../../../components/shell';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -15,9 +16,16 @@ import { clock, compact, platform } from '../../../lib/format';
 import { POST_STATE, postsById, released, settle } from '../../../lib/posts';
 import { videoCounters } from '../../../lib/native-analytics';
 
+const FRAME = { section: '/videos', title: 'Video library' } as const;
+
 export default function Page({ params }: PageProps<'/videos/[id]'>) {
-  const frame = { section: '/videos', title: 'Video library' } as const;
-  return <Suspense fallback={<ShellLoading {...frame} />}><Shell {...frame}><Detail params={params} /></Shell></Suspense>;
+  return <><Suspense fallback={<ShellLoading {...FRAME} />}><Loaded params={params} /></Suspense><Fresh /></>;
+}
+
+async function Loaded({ params }: Pick<PageProps<'/videos/[id]'>, 'params'>) {
+  'use cache: private';
+  cacheLife('page');
+  return <Shell {...FRAME}><Detail params={params} /></Shell>;
 }
 
 const words = (s: string) => s.replaceAll('_', ' ');

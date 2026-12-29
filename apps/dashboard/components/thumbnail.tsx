@@ -7,7 +7,7 @@ import { cn } from '../lib/utils';
 const [WIDTH, HEIGHT] = [180, 240];
 // A page can show hundreds of videos, and browsers only allow so many players at once. Each video is opened just long
 // enough to copy one frame, a few at a time, and the picture is kept while the tab is open.
-// ponytail: every visitor's browser reads the video once. Store a still when a video is uploaded if that gets slow.
+// Only for videos without a still: ones uploaded before stills were kept, or that the uploader's browser couldn't play.
 const AT_ONCE = 4;
 const frames = new Map<string, Promise<string | null>>();
 const queue: (() => void)[] = [];

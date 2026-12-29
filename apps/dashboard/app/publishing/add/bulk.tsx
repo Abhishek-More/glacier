@@ -24,7 +24,8 @@ export function BulkBar({ rows, total, first, brands, tags, zone, writing, onAll
   const [asking, setAsking] = useState(false);
   const empty = rows.filter(row => row.caption === null ? !row.written || row.ai : !row.caption.trim());
   const own = rows.length - empty.length;
-  const shared = tags.filter(t => rows.every(row => row.tags.includes(t.id))).map(t => t.id);
+  // From the rows, because `tags` doesn't have one that was only just added.
+  const shared = rows[0].tags.filter(id => rows.every(row => row.tags.includes(id)));
   function write(some: Row[]) {
     setAsking(false);
     onWrite?.(some);

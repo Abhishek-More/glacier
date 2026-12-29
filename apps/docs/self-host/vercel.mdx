@@ -40,6 +40,9 @@ The repository also has a GitHub Action that runs new migrations when they reach
   <Step title="Import your fork">
     Create a Vercel project from your fork and set **Root Directory** to `apps/dashboard`.
   </Step>
+  <Step title="Pick the region">
+    In `apps/dashboard/vercel.json`, change `cle1` to the [Vercel region](https://vercel.com/docs/regions) closest to your database. Every page asks the database several things, so the distance adds up.
+  </Step>
   <Step title="Add the environment variables">
     Set at least these. [Environment variables](/self-host/environment-variables) explains each one.
 
@@ -60,7 +63,7 @@ The repository also has a GitHub Action that runs new migrations when they reach
 
     For `DATABASE_URL`, use the pooled address, with the same user that ran the migrations. Make `AUTH_SECRET`, `TOKEN_KEY` and `CRON_SECRET` with `openssl rand -hex 32`, each one separately.
 
-    You don't have the two Google values yet, because Google needs your dashboard's address first. Add them in step 4.
+    You don't have the two Google values yet, because Google needs your dashboard's address first. Add them in step 5.
 
     Add the Meta, OpenAI and Resend keys if you want those features.
   </Step>
@@ -90,10 +93,11 @@ The repository also has a GitHub Action that runs new migrations when they reach
     ```
   </Tab>
   <Tab title="Pro">
-    Add `apps/dashboard/vercel.json` to your fork, then deploy again:
+    Add `crons` to `apps/dashboard/vercel.json` in your fork, then deploy again:
 
     ```json apps/dashboard/vercel.json
     {
+      "regions": ["cle1"],
       "crons": [
         { "path": "/cron/publish", "schedule": "* * * * *" },
         { "path": "/cron/comments", "schedule": "*/15 * * * *" },

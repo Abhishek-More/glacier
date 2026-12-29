@@ -164,7 +164,8 @@ export async function removePerson(_: string, form: FormData): Promise<string> {
       // Locked, so the publisher can't start one of these while they are deleted.
       const waiting = await tx<{ state: string }[]>`select state from posts where workspace_id = ${id} and state in ('queued', 'publishing') for update`;
       if (waiting.some(p => p.state === 'publishing')) return 'busy';
-      const uploads = await tx<{ path: string }[]>`select path from manual_uploads where workspace_id = ${id}`;
+      const uploads = await tx<{ path: string }[]>`select file.path from manual_uploads u cross join lateral (values (u.path), (u.still_url)) file(path)
+        where u.workspace_id = ${id} and file.path is not null`;
       await tx`delete from workspaces where id = ${id}`;
       return uploads;
     });

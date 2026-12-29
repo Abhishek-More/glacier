@@ -31,14 +31,14 @@ async function save(needs: Role, name: string, none: string, fn: (tx: postgres.T
   }
 }
 
-/** New tags take the colors in turn. */
-export async function createTag(input: { name: string }): Promise<TagResult> {
-  const parsed = Name.safeParse(input?.name);
+/** New tags take the colors in turn. The browser makes the id, so it can use the tag before this answers. */
+export async function createTag(input: { id: string; name: string }): Promise<TagResult> {
+  const parsed = Change.omit({ color: true }).safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0].message };
-  const name = parsed.data;
+  const { id, name } = parsed.data;
   // ponytail: two people adding the last tag at once can end up with one over the limit.
   return save('contributor', name, `A workspace can have ${MAX_TAGS} tags. Delete one you don’t use first.`, async tx => [...await tx<Tag[]>`
-    insert into tags (name, color) select ${name}, 1 + count(*) % 6 from tags having count(*) < ${MAX_TAGS} returning id, name, color`]);
+    insert into tags (id, name, color) select ${id}::uuid, ${name}, 1 + count(*) % 6 from tags having count(*) < ${MAX_TAGS} returning id, name, color`]);
 }
 
 export async function changeTag(input: { id: string; name: string; color: number }): Promise<TagResult> {

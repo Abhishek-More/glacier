@@ -3,7 +3,7 @@
 import { Archive, ArrowLeft, ArrowRight, Check, Clock, Globe, Pause, Play, Reply, Send, Undo2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { createContext, useActionState, useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { LocalTime, Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
@@ -33,6 +33,24 @@ export function PauseComments({ paused }: { paused: boolean }) {
   </form>;
 }
 
+type Step = 'sent' | 'saved' | 'failed';
+const Answered = createContext<{ answered: (id: string) => boolean; mark: (change: [id: string, step: Step]) => void }>({ answered: () => false, mark: () => {} });
+
+/** Knows which comments were just answered or ignored, ahead of the server. `at` is when the server rendered the page. */
+export function AnsweredProvider({ at, children }: { at: number; children: React.ReactNode }) {
+  // Counts for pages rendered up to this time. Once a move is saved, that's the page on screen: Next can show the update
+  // well after the action's result, and the comment must not look open again in between.
+  const [until, mark] = useReducer((all: Record<string, number>, [id, step]: [id: string, step: Step]) =>
+    ({ ...all, [id]: { sent: Infinity, saved: at, failed: 0 }[step] }), {});
+  return <Answered value={{ answered: id => (until[id] ?? 0) >= at, mark }}>{children}</Answered>;
+}
+
+/** A comment in the inbox list. Looks done as soon as it's answered. */
+export function CommentRow({ comment, done, className, ...props }: React.ComponentProps<typeof Link> & { comment: string; done: boolean }) {
+  const { answered } = useContext(Answered);
+  return <Link {...props} className={cn(className, (done || answered(comment)) && 'bg-muted/50 text-muted-foreground **:font-normal [&_svg]:opacity-50 [&_svg]:grayscale')} />;
+}
+
 /** Loads the next page once the end of the scrolling list is near. Still a link, for keyboards and retries. */
 export function LoadMore({ href }: { href: string }) {
   const router = useRouter();
@@ -51,33 +69,88 @@ export function LoadMore({ href }: { href: string }) {
 type Selection = { id: string; state: State; draft: string; answered: boolean; account: string; platform: string; channel: string; live: boolean; restore: string };
 type Notice = { text: string; error?: boolean; undo?: { id: string; version: string; restore: string } };
 type Saved = { topic: string; text: string };
+/** A notice about one comment, and the address that opens it. */
+type Toast = Notice & { id: string; restore: string };
+type Typing = { id: string; text: string } | null;
+
+/** A dropped connection reads like any other refusal, but the move may have gone through. */
+const send = (data: FormData) => moderate(data).catch((): Result => ({ ok: false, text: 'The connection dropped. Check this comment before trying again.' }));
 
 /** The open comment. Everyone can read it; only an `editor` can answer or move it. `saved` is what they can start a reply from. */
 export function CommentActions({ selected, open, editor, saved, back, label, advance, pager, children }: {
   selected?: Selection; open: boolean; editor: boolean; saved: Saved[]; back: string; label: string; advance: string; pager: React.ReactNode; children: React.ReactNode;
 }) {
   const router = useRouter();
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const { answered, mark } = useContext(Answered);
+  const [notices, setNotices] = useState<Toast[]>([]);
+  // Replies that aren't saved yet, by comment, for when that comment opens again.
+  const [kept, setKept] = useState<Record<string, string | undefined>>({});
+  const keep = (id: string, text?: string) => setKept(all => ({ ...all, [id]: text }));
+  const typing = useRef<Typing>(null);
+  // One plain notice at a time. Errors stay until they're dismissed or that comment is tried again.
+  const show = (notice: Toast) => setNotices(all => [...all.filter(n => n.id !== notice.id && (n.error || notice.error)), notice]);
+  // The latest move to another comment, resolved once it's on screen.
+  const moving = useRef<PromiseWithResolvers<void> | null>(null);
+  useEffect(() => () => moving.current?.resolve(), [selected?.id]);
+  function go(href: string) {
+    // Offline, Next would reload a page it can't fetch, and lose what was typed. So stay put.
+    if (!navigator.onLine) return;
+    router.replace(href, { scroll: false });
+    // The bare list only comes up when there's no other comment to show.
+    if (href === back) return;
+    const move = moving.current = Promise.withResolvers<void>();
+    // A comment that wasn't preloaded must not hold back a save.
+    setTimeout(move.resolve, 300);
+  }
+
   const [, run, pending] = useActionState(async (_: void, data: FormData) => {
-    const result = await moderate(data);
-    if (!result?.ok) {
-      setNotice({ text: result?.text ?? 'Could not update comment.', error: true });
-      return;
-    }
-    if (selected && result.version) {
-      setNotice({ text: `${selected.account} reply queued`, undo: { id: selected.id, version: result.version, restore: selected.restore } });
-      router.replace(advance, { scroll: false });
-      return;
-    }
-    setNotice({ text: result.text });
-    if (data.get('move') === 'undo' && notice?.undo) router.replace(notice.undo.restore, { scroll: false });
-    if (data.get('move') === 'ignore') router.replace(advance, { scroll: false });
+    const undo = data.get('move') === 'undo' ? notices.find(n => n.undo)?.undo : undefined;
+    const from = undo ?? selected;
+    if (!from) return;
+    const result = await send(data);
+    show({ id: from.id, restore: from.restore, text: result?.text ?? 'Could not update comment.', error: !result?.ok });
+    if (result?.ok && undo) router.replace(undo.restore, { scroll: false });
   }, undefined);
+
+  /** Replies or ignores: moves on at once and tells the server in the background, so several can be on their way. */
+  async function answer(data: FormData) {
+    if (!selected || answered(selected.id)) return;
+    const { id, restore, account, draft } = selected;
+    const { pathname } = location;
+    const text = data.get('text');
+    const notice: Toast = { id, restore, text: data.get('move') === 'reply' ? `${account} reply queued` : 'Nothing will be sent.' };
+    mark([id, 'sent']);
+    keep(id, typeof text === 'string' && text !== draft ? text : undefined);
+    show(notice);
+    go(advance);
+    // An action sent before a move is on screen holds that move until the server answers. An earlier answer that failed may
+    // have started another move in the meantime, so wait for the latest.
+    for (let move; move !== moving.current;) {
+      move = moving.current;
+      await move?.promise;
+    }
+    const result = await send(data);
+    if (result?.ok) {
+      const { version } = result;
+      mark([id, 'saved']);
+      keep(id);
+      // Only its own notice gets the Undo, if that's still showing.
+      if (version) setNotices(all => all.map(n => n === notice ? { ...n, undo: { id, version, restore } } : n));
+      return;
+    }
+    mark([id, 'failed']);
+    show({ id, restore, text: result?.text ?? 'Could not update comment.', error: true });
+    // Back to the comment, unless they left the page or are writing another reply.
+    if (location.pathname === pathname && (!typing.current || typing.current.id === id)) go(restore);
+  }
+
+  const passing = notices.find(n => !n.error);
+  const waiting = pending || (!!passing && answered(passing.id));
   useEffect(() => {
-    if (!notice || notice.error || pending) return;
-    const timer = setTimeout(() => setNotice(null), 8000);
+    if (!passing || waiting) return;
+    const timer = setTimeout(() => setNotices(all => all.filter(n => n !== passing)), 8000);
     return () => clearTimeout(timer);
-  }, [notice, pending]);
+  }, [passing, waiting]);
 
   // Stepping through comments can move past the visible part of the list.
   const selectedId = open ? selected?.id : undefined;
@@ -85,34 +158,48 @@ export function CommentActions({ selected, open, editor, saved, back, label, adv
     if (selectedId) document.getElementById(`comment-${selectedId}`)?.scrollIntoView({ block: 'nearest' });
   }, [selectedId]);
 
-  const toast = notice && <form action={run} role={notice.error ? 'alert' : 'status'}
-    className="z-10 mx-auto flex w-fit max-w-[94%] shrink-0 items-center gap-3 rounded-lg bg-foreground px-4 py-2 text-background shadow-lg">
-    {notice.undo && <Clock size={16} className="shrink-0" />}
-    <span className="wrap-anywhere">{notice.text}</span>
-    {notice.undo && <>
-      <input type="hidden" name="id" value={notice.undo.id} />
-      <input type="hidden" name="version" value={notice.undo.version} />
-      <button type="submit" name="move" value="undo" disabled={pending} className="flex items-center gap-1.5 border-l border-white/30 py-1 pl-3 font-medium"><Undo2 size={16} />Undo</button>
-    </>}
-    {notice.error && <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}><X size={16} /></button>}
-  </form>;
+  const writing = editor && (selected?.state === 'review' || selected?.state === 'replied') ? selected.id : undefined;
+  const toast = !!notices.length && <div className="z-10 mx-auto flex w-fit max-w-[94%] shrink-0 flex-col items-center gap-2">
+    {notices.map(notice => <form key={`${notice.id}-${!!notice.error}`} action={run} role={notice.error ? 'alert' : 'status'}
+      className="flex max-w-full items-center gap-3 rounded-lg bg-foreground px-4 py-2 text-background shadow-lg">
+      {notice.undo && <Clock size={16} className="shrink-0" />}
+      <span className="min-w-0 wrap-anywhere">{notice.text}
+        {/* The reply box has it once that comment is open, if it can still be answered. */}
+        {notice.error && notice.id !== writing && kept[notice.id] && <span className="block opacity-70">Your reply: {kept[notice.id]}</span>}</span>
+      {notice.undo && <>
+        <input type="hidden" name="id" value={notice.undo.id} />
+        <input type="hidden" name="version" value={notice.undo.version} />
+        <button type="submit" name="move" value="undo" disabled={pending} className="flex items-center gap-1.5 border-l border-white/30 py-1 pl-3 font-medium"><Undo2 size={16} />Undo</button>
+      </>}
+      {notice.error && notice.id !== selectedId && <button type="button" className="shrink-0 border-l border-white/30 py-1 pl-3 font-medium" onClick={() => {
+        if (typing.current) keep(typing.current.id, typing.current.text);
+        go(notice.restore);
+      }}>Open comment</button>}
+      {notice.error && <button type="button" aria-label="Dismiss" onClick={() => setNotices(all => all.filter(n => n !== notice))}><X size={16} /></button>}
+    </form>)}
+  </div>;
   if (!selected) return <div className="absolute inset-x-0 bottom-4">{toast}</div>;
-  const { id, state, answered } = selected;
-  const move = (name: string, text: string) => <Button type="submit" name="move" value={name} variant="outline" className="h-11 px-4" disabled={pending}>{text}</Button>;
+  const { id, state } = selected;
+  const busy = pending || answered(id);
+  const move = (name: string, text: string) => <Button type="submit" name="move" value={name} variant="outline" className="h-11 px-4" disabled={busy}>{text}</Button>;
   return <>
     <section data-detail-open={open || undefined} className={cn('flex min-w-0 flex-col wrap-anywhere', !open && '@max-3xl/main:hidden')}>
-      <form id="moderate" action={run} className="flex min-h-0 flex-1 flex-col">
+      {/* The action only runs for a press before the page is ready. As an action, the move would wait for the next comment to load. */}
+      <form id="moderate" action={data => { void answer(data); }} onSubmit={e => {
+        e.preventDefault();
+        void answer(new FormData(e.currentTarget, e.nativeEvent.submitter));
+      }} className="flex min-h-0 flex-1 flex-col">
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="seen" value={state} />
         <div className="flex h-14 shrink-0 items-center gap-1 border-b px-3 @3xl/main:h-16 @3xl/main:px-7">
           <Link href={back} className="mr-auto flex min-w-0 items-center gap-2 py-2 text-base font-semibold @3xl/main:hidden"><ArrowLeft size={18} className="shrink-0" /><span className="truncate">{label}</span></Link>
-          {editor && (state === 'review' || state === 'quarantined') && <Button type="submit" name="move" value="ignore" variant="ghost" className="px-1.5" disabled={pending}><Archive />{answered ? 'Discard draft' : 'Ignore'}</Button>}
+          {editor && (state === 'review' || state === 'quarantined') && <Button type="submit" name="move" value="ignore" variant="ghost" className="px-1.5" disabled={busy}><Archive />{selected.answered ? 'Discard draft' : 'Ignore'}</Button>}
           {pager}
         </div>
         <div key={id} className="flex-1 overflow-y-auto overscroll-y-none px-5 @3xl/main:px-8">{children}</div>
       </form>
       {toast}
-      {editor && (state === 'review' || state === 'replied') && <Composer key={`${id}-${state}`} selected={selected} saved={saved} pending={pending} />}
+      {writing && <Composer key={`${id}-${state}`} selected={selected} saved={saved} pending={busy} kept={kept[id]} typing={typing} />}
       {editor && ['unknown', 'ready', 'failed'].includes(state) && <form action={run} className="space-y-3 border-t px-5 py-4 @3xl/main:px-8">
         <input type="hidden" name="id" value={id} />
         {state === 'unknown' && <>
@@ -124,15 +211,20 @@ export function CommentActions({ selected, open, editor, saved, back, label, adv
         {state === 'failed' && move('review', 'Move to review')}
       </form>}
     </section>
-    {!open && notice && <div className="absolute inset-x-0 bottom-4 @3xl/main:hidden">{toast}</div>}
+    {!open && toast && <div className="absolute inset-x-0 bottom-4 @3xl/main:hidden">{toast}</div>}
   </>;
 }
 
-function Composer({ selected: { draft, answered, account, platform, channel, live }, saved, pending }: { selected: Selection; saved: Saved[]; pending: boolean }) {
+function Composer({ selected: { id, draft, answered, account, platform, channel, live }, saved, pending, kept, typing }: { selected: Selection; saved: Saved[]; pending: boolean; kept?: string; typing: React.RefObject<Typing> }) {
   // Until the operator types, the box follows the saved draft: a suggestion can arrive while it is open.
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typed, setTyped] = useState<string | null>(kept ?? null);
   const text = typed ?? draft;
   const box = useRef<HTMLTextAreaElement>(null);
+  // So a failed reply to another comment doesn't take them away from this one.
+  useEffect(() => {
+    typing.current = typed?.trim() ? { id, text: typed } : null;
+    return () => { typing.current = null; };
+  }, [typing, id, typed]);
   // After what they wrote, or instead of a suggestion they left alone.
   function insert(reply: string) {
     setTyped(typed?.trim() ? `${typed.trimEnd()} ${reply}` : reply);

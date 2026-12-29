@@ -1,9 +1,10 @@
 import { Eye, Heart, MessageCircle, Search } from 'lucide-react';
+import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Empty, VideoStatus } from '../../components/bits';
-import { Jump, Refresh } from '../../components/client';
-import { Shell, ShellLoading } from '../../components/shell';
+import { HoverLink, Jump, Refresh } from '../../components/client';
+import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { Input } from '../../components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { library, studioPage, UUID, type Video } from '../../lib/data';
@@ -12,9 +13,16 @@ import { videoCounters } from '../../lib/native-analytics';
 import { recentReleases } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
 
+const FRAME = { section: '/videos', title: 'Video library' } as const;
+
 export default function Page({ searchParams }: PageProps<'/videos'>) {
-  const frame = { section: '/videos', title: 'Video library' } as const;
-  return <Suspense fallback={<ShellLoading {...frame} />}><Shell {...frame}><Library searchParams={searchParams} /></Shell></Suspense>;
+  return <><Suspense fallback={<ShellLoading {...FRAME} />}><Loaded searchParams={searchParams} /></Suspense><Fresh /></>;
+}
+
+async function Loaded({ searchParams }: Pick<PageProps<'/videos'>, 'searchParams'>) {
+  'use cache: private';
+  cacheLife('page');
+  return <Shell {...FRAME}><Library searchParams={searchParams} /></Shell>;
 }
 
 const LIMIT = 120;
@@ -148,7 +156,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
     {!list.length ? <Empty>No videos match these filters.</Empty> : <>
       <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
         {list.map(v => (
-          <Link key={v.id} href={`/videos/${v.id}`} className="group flex min-w-0 flex-col gap-2.5">
+          <HoverLink key={v.id} href={`/videos/${v.id}`} className="group flex min-w-0 flex-col gap-2.5">
             <div className="relative aspect-[9/16] overflow-hidden rounded-[13px] bg-[#0E1013]">
               {v.thumbnail_url ? <img src={v.thumbnail_url} alt="" loading="lazy" className="size-full object-cover" />
                 : v.preview_url ? <video src={`${v.preview_url}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
@@ -168,7 +176,7 @@ async function Library({ searchParams }: Pick<PageProps<'/videos'>, 'searchParam
             </div>
             <VideoStatus video={v} />
             {engagement(v)}
-          </Link>
+          </HoverLink>
         ))}
       </div>
       {shown > list.length && <p className="text-center text-[13px] text-muted-foreground">Showing the first {list.length} of {shown}. Narrow the search to see the rest.</p>}

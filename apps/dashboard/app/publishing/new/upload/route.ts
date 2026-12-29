@@ -1,11 +1,13 @@
-import { storageReady, store } from '@glacier/storage';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { remove, storageReady, store } from '@glacier/storage';
 import type postgres from 'postgres';
 import { write, writer } from '../../../../lib/data';
 import { requireWrite } from '../../../../lib/studio';
-import { CHUNK_BYTES, MAX_COVER_BYTES, MAX_UPLOAD_BYTES } from '../upload';
+import { CHUNK_BYTES, MAX_COVER_BYTES, MAX_STILL_BYTES, MAX_UPLOAD_BYTES } from '../upload';
 
 // Chunked MP4 upload: POST {name,size} starts, PUT ?id&seq stores chunks in order, POST ?id streams the staged
-// bytes to video storage and records the stored file in manual_uploads, DELETE ?id cancels. POST ?cover=<size> stores a JPEG in one go.
+// bytes to video storage and records the stored file in manual_uploads, with a still of it when the body is a JPEG, DELETE ?id cancels.
+// POST ?cover=<size> stores a JPEG in one go.
 // Finishing streams up to MAX_UPLOAD_BYTES from Postgres to storage, one chunk in memory at a time.
 export const maxDuration = 300;
 
@@ -47,7 +49,7 @@ async function full(tx: postgres.TransactionSql, size: number, what: string) {
 export async function POST(request: Request) {
   const { denied, id } = await guard(request);
   if (denied) return denied;
-  if (new URL(request.url).searchParams.has('id')) return id ? finish(id) : fail(400, 'Unknown upload.');
+  if (new URL(request.url).searchParams.has('id')) return id ? finish(id, await readStill(request)) : fail(400, 'Unknown upload.');
   if (!storageReady()) return fail(503, 'Video storage is not set up. Add the R2 keys or an upload folder.');
   const cover = new URL(request.url).searchParams.get('cover');
   if (cover !== null) return storeCover(request, Number(cover));
@@ -152,7 +154,29 @@ async function readExactly(request: Request, length: number) {
   return total === length ? Buffer.concat(parts, total) : null;
 }
 
-async function finish(id: string) {
+/** The JPEG that may come with a finish. A missing or broken one is no reason to lose the video. */
+async function readStill(request: Request) {
+  const size = Number(request.headers.get('content-length'));
+  if (!(size > 0 && size <= MAX_STILL_BYTES)) return null;
+  const data = await readExactly(request, size);
+  return data?.toString('hex', 0, 3) === 'ffd8ff' ? data : null;
+}
+
+/** Stores a still and returns its URL, or null. Gives up early, because the video before it may have used most of maxDuration. */
+async function storeStill(data: Buffer) {
+  try {
+    // ponytail: one that lands after this is left behind. Give store() a timeout if that ever adds up.
+    return await Promise.race([
+      store({ size: data.length, body: new Blob([new Uint8Array(data)]) }, 'jpg'),
+      sleep(10_000).then(() => { throw new Error('Storing the still took too long'); }),
+    ]);
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}
+
+async function finish(id: string, image: Buffer | null) {
   const save = await writer();
   const [upload] = await save(tx => tx<{ size: number; chunks: number }[]>`
     update upload_staging set finishing_at = now(), updated_at = now()
@@ -188,11 +212,16 @@ async function finish(id: string) {
     return fail(502, 'The video could not be stored. Try again.');
   }
 
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  await save(async tx => {
-    await tx`insert into manual_uploads (id, media_id, path, size) values (${id}, ${name}, ${path}, ${upload.size}) on conflict (id) do nothing`;
+  const still = image && await storeStill(image);
+  const name = path.slice(path.lastIndexOf('/') + 1), size = upload.size + (still ? image.length : 0);
+  const saved = await save(async tx => {
+    const { count } = await tx`insert into manual_uploads (id, media_id, path, size, still_url)
+      values (${id}, ${name}, ${path}, ${size}, ${still}) on conflict (id) do nothing`;
     await tx`delete from upload_staging where id = ${id}`;
     await sweep(tx);
+    return count > 0;
   });
+  // Another finish saved this upload first, with its own still.
+  if (still && !saved) await remove(still).catch(console.error);
   return Response.json({ id, path });
 }

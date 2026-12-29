@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Access } from '../../components/access';
@@ -40,7 +40,8 @@ export default function Page({ searchParams }: { searchParams: Search }) {
 }
 
 async function Costs({ searchParams }: { searchParams: Search }) {
-  await io();
+  'use cache: private';
+  cacheLife('page');
   await studioPage();
   if (await studioAccess() !== 'open') return <Shell section="/costs"><Access /><Empty>Sign in to see billing and usage.</Empty></Shell>;
   const { month } = await searchParams;

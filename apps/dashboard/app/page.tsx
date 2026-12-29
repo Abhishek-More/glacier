@@ -1,4 +1,4 @@
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import { postItems, Refs } from '../lib/assistant-tools';
@@ -11,6 +11,7 @@ import { publicOrigin } from '../lib/studio';
 import { zone } from '../lib/zone';
 import { loadReport } from './analytics/report';
 import { parseRange } from './analytics/range';
+import { Fresh } from '../components/shell';
 import { Attention } from './attention';
 import { About, Chat, Sample } from './chat';
 import { ConnectApps } from './connect';
@@ -20,11 +21,12 @@ export const maxDuration = 300;
 
 /** The chat is static, so it's ready the moment the page opens. What has to be read arrives in the gaps. */
 export default function Page() {
-  return <Chat about={<Suspense><Visitor /></Suspense>} connect={<Suspense><Connect /></Suspense>}><Suspense><Attention /></Suspense></Chat>;
+  return <><Chat about={<Suspense><Visitor /></Suspense>} connect={<Suspense><Connect /></Suspense>}><Suspense><Attention /></Suspense></Chat><Fresh /></>;
 }
 
 async function Visitor() {
-  await io();
+  'use cache: private';
+  cacheLife('page');
   const demo = await isDemo();
   return <><About demo={demo} zone={await zone()} />{demo && <Suspense><Example /></Suspense>}</>;
 }
@@ -34,7 +36,8 @@ async function Example() {
 }
 
 async function Connect() {
-  await io();
+  'use cache: private';
+  cacheLife('page');
   const demo = await isDemo();
   // Without Google sign-in nobody could press Allow.
   if (!demo && !studioNeedsLogin()) return null;

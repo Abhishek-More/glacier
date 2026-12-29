@@ -2,7 +2,9 @@
 
 import { Check, Copy } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useOptimistic, useState, useTransition } from 'react';
+import Link from 'next/link';
+import { useEffect, useOptimistic, useState, useTransition, type ComponentProps } from 'react';
+import { refreshPage } from '../app/refresh-actions';
 import { cn } from '../lib/utils';
 import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Button } from './ui/button';
@@ -24,7 +26,7 @@ export function Jump({ label, value, options }: { label: string; value: string; 
   </NativeSelect>;
 }
 
-/** Re-renders the server components every 30s, or less often, and when coming back to the page after that long. */
+/** Re-renders the server components every 30s, or less often, and when coming back to the page after that long. The page needs a <Fresh>. */
 export function Refresh({ every = 30_000 }: { every?: number }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -33,7 +35,9 @@ export function Refresh({ every = 30_000 }: { every?: number }) {
     const loaded = Date.now();
     const refresh = () => {
       // Sample data has nothing new to fetch, and public visitors shouldn't keep the database awake.
-      if (!document.hidden && Date.now() - loaded >= every - 1_000 && !document.querySelector('[data-demo]')) start(() => router.refresh());
+      if (document.hidden || Date.now() - loaded < every - 1_000 || document.querySelector('[data-demo]')) return;
+      // Unlike router.refresh(), this keeps the other preloaded pages. An action from before a deploy is gone, and router.refresh() handles that.
+      start(() => refreshPage().catch(() => router.refresh()));
     };
     const interval = setInterval(refresh, every);
     document.addEventListener('visibilitychange', refresh);
@@ -43,6 +47,13 @@ export function Refresh({ every = 30_000 }: { every?: number }) {
     };
   }, [router, pending, every]);
   return null;
+}
+
+/** A link that loads its page's data once someone is about to press it. For lists, where loading every page would be too much. */
+export function HoverLink(props: ComponentProps<typeof Link>) {
+  const [near, setNear] = useState(false);
+  const approach = () => setNear(true);
+  return <Link {...props} prefetch={near ? true : 'auto'} onMouseEnter={approach} onFocus={approach} onTouchStart={approach} />;
 }
 
 export function Avatar({ src, name }: { src?: string; name: string }) {

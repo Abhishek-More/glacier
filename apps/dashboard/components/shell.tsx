@@ -1,4 +1,5 @@
 import { io } from 'next/cache';
+import { Suspense } from 'react';
 import { DEFAULT_ZONE } from '../lib/format';
 import { settle } from '../lib/posts';
 import { zone } from '../lib/zone';
@@ -29,6 +30,17 @@ function Frame({ title, section, header, children }: Props) {
     </header>
     <div className="@container/main flex flex-1 flex-col gap-4 p-4 md:gap-6 lg:p-6">{children}</div>
   </>;
+}
+
+/**
+ * Goes beside a page that is preloaded with its data. Next only asks the server again for a page with something missing, so
+ * this leaves a gap: the preloaded page shows at once, and what changed since replaces it a moment later. <Refresh> needs it too.
+ */
+export const Fresh = () => <Suspense><Gap /></Suspense>;
+
+async function Gap() {
+  await io();
+  return null;
 }
 
 async function Live({ children }: { children: React.ReactNode }) {

@@ -119,6 +119,15 @@ export const postVideos = (ids: string[]) => read(async tx => new Map(
     from videos v join tips t on t.id = v.tip_id cross join unnest(v.post_ids) p join unnest(${ids}::text[]) wanted on wanted = p`).map(row => [row.post, row]),
 ));
 
+/** An uploaded video's file -> its still. Older uploads have none, and the demo has no uploads. */
+export async function uploadStills(paths: string[]) {
+  if (!paths.length || !await session()) return new Map<string, string>();
+  return read(async tx => new Map(
+    (await tx<{ path: string; still_url: string }[]>`
+      select path, still_url from manual_uploads where path = any(${paths}::text[]) and still_url is not null`).map(row => [row.path, row.still_url]),
+  ));
+}
+
 export const alertSettings = () => read(tx => tx<AlertSettings[]>`select * from alert_settings`.then(rows => rows[0] ?? null));
 
 export const health = () => read(async tx => {

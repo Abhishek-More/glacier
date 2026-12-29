@@ -1,8 +1,8 @@
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import { cache, Suspense } from 'react';
 import { Unavailable } from '../../components/bits';
 import { Refresh } from '../../components/client';
-import { Shell, ShellLoading } from '../../components/shell';
+import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { today } from '../../lib/format';
 import { can } from '../../lib/studio';
 import { Dashboard } from './dashboard';
@@ -17,16 +17,19 @@ type Search = Pick<PageProps<'/analytics'>, 'searchParams'>;
 
 /** Once per request, for the header and the page. */
 const load = cache(async (searchParams: Search['searchParams']) => {
-  await io();
   const query = await searchParams;
   const day = today();
   return { day, report: await loadReport(parseRange(query, day), day, parseFilter(query)) };
 });
 
 export default function Page({ searchParams }: PageProps<'/analytics'>) {
-  return <Suspense fallback={<ShellLoading section="/analytics" />}>
-    <Shell section="/analytics" header={<Actions searchParams={searchParams} />}><Analytics searchParams={searchParams} /></Shell>
-  </Suspense>;
+  return <><Suspense fallback={<ShellLoading section="/analytics" />}><Loaded searchParams={searchParams} /></Suspense><Fresh /></>;
+}
+
+async function Loaded({ searchParams }: Search) {
+  'use cache: private';
+  cacheLife('page');
+  return <Shell section="/analytics" header={<Actions searchParams={searchParams} />}><Analytics searchParams={searchParams} /></Shell>;
 }
 
 async function Actions({ searchParams }: Search) {
