@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, CornerDownRight, Settings } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, CornerDownRight } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -13,15 +13,16 @@ import { Button } from '../../components/ui/button';
 import { Fresh } from '../../components/shell';
 import { ZoneProvider } from '../../components/zone';
 import {
-  accounts, brands, commentControl, conversation, inbox, isId, PAGE_SIZE, QUEUES, savedReplies, STATES,
-  type Account, type Comment, type State,
+  brands, commentControl, conversation, inbox, isId, PAGE_SIZE, QUEUES, savedReplies, STATES,
+  type Comment, type State,
 } from '../../lib/comments';
 import { ago, platform, today } from '../../lib/format';
-import { channels, posts, settle } from '../../lib/posts';
+import { posts, settle } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
 import { can, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { zone } from '../../lib/zone';
+import { PLATFORMS } from '../brands/connection';
 import { AnsweredProvider, CommentActions, CommentRow, LoadMore, PauseComments, SearchComments } from './controls';
 
 export default function Page({ searchParams }: PageProps<'/comments'>) {
@@ -44,8 +45,7 @@ const STATUS: Record<State, [string, Tone]> = {
   ready: ['Queued', 'neutral'], sending: ['Sending', 'neutral'], shadow: ['Preview', 'neutral'], replied: ['Replied', 'neutral'],
   failed: ['Failed', 'danger'], unknown: ['Delivery unconfirmed', 'warning'], ignored: ['Ignored', 'neutral'],
 };
-type Query = { brand?: string; channel?: string; state?: string; edit?: string; q?: string; page?: string };
-type Channel = Account & { name: string };
+type Query = { brand?: string; platform?: string; state?: string; edit?: string; q?: string; page?: string };
 type Queue = keyof typeof QUEUES;
 const href = (query: Query, change: Partial<Query>) => {
   const params = new URLSearchParams(Object.entries({ ...query, ...change }).filter((e): e is [string, string] => !!e[1]));
@@ -61,43 +61,40 @@ async function Comments({ searchParams }: Pick<PageProps<'/comments'>, 'searchPa
   const raw = await searchParams;
   const one = (key: string) => typeof raw[key] === 'string' ? raw[key].trim() || undefined : undefined;
   const query: Query = {
-    brand: isId(raw.brand) ? raw.brand : undefined, channel: isId(raw.channel) ? raw.channel : undefined,
+    brand: isId(raw.brand) ? raw.brand : undefined, platform: PLATFORMS.find(key => key === raw.platform),
     edit: isId(raw.edit) ? raw.edit : undefined,
     q: one('q')?.slice(0, 100), state: one('state'), page: one('page'),
   };
   const state = STATES.find(s => s === query.state && s !== 'review');
   const queue = query.state && Object.hasOwn(QUEUES, query.state) ? query.state as Queue : 'all';
-  const [brandList, { paused }, list, live, local, editor, found] = await Promise.all([
-    brands(), commentControl(), accounts(), settle(channels()), zone(), can('editor'),
+  const [brandList, { paused }, local, editor, found] = await Promise.all([
+    brands(), commentControl(), zone(), can('editor'),
     inbox({ ...query, page: Math.floor(Number(query.page)) || 1, states: state ? [state] : QUEUES[queue] }),
   ]);
-  const names = new Map(live?.map(c => [c.id, c.name]));
-  const scoped = list.filter(a => !query.brand || a.brand_id === query.brand).map(a => ({ ...a, name: names.get(a.integration) || a.brand }));
   const filter = (change: Partial<Query>) => href(query, { page: undefined, edit: undefined, ...change });
   return <ZoneProvider value={local}><Frame tools={<>
-      <SearchComments q={query.q} keep={{ brand: query.brand, channel: query.channel, state: query.state }} clear={filter({ q: undefined })} />
+      <SearchComments q={query.q} keep={{ brand: query.brand, platform: query.platform, state: query.state }} clear={filter({ q: undefined })} />
       <FilterMenu clear={href({}, { q: query.q })} groups={[
         { label: 'Queue', value: state || queue === 'all' ? '' : queue, options: Object.entries(LABELS).map(([key, label]) => key === 'all'
           ? { value: '', label, href: filter({ state: key }) } : { value: key, label, href: filter({ state: key }), count: found.count(QUEUES[key as Queue]) }) },
+        { label: 'Platform', value: query.platform ?? '', options: [
+          { value: '', label: 'All platforms', href: filter({ platform: undefined }) },
+          ...PLATFORMS.map(key => ({ value: key, label: platform(key).name, href: filter({ platform: key }), icon: <PlatformIcon identifier={key} size={16} /> })),
+        ] },
+        { label: 'Brand', value: query.brand ?? '', options: [
+          { value: '', label: 'All brands', href: filter({ brand: undefined }) },
+          ...brandList.map(b => ({ value: b.id, label: b.name, href: filter({ brand: b.id }) })),
+        ] },
         { label: 'Status', value: state ?? '', options: [
           { value: '', label: 'All statuses', href: filter({ state: 'all' }) },
           ...STATES.filter(s => s !== 'review').map(s => ({ value: s, label: STATUS[s][0], href: filter({ state: s }) })),
         ] },
-        { label: 'Brand', value: query.brand ?? '', options: [
-          { value: '', label: 'All brands', href: href({}, {}) },
-          ...brandList.map(b => ({ value: b.id, label: b.name, href: href({}, { brand: b.id }) })),
-        ] },
-        { label: 'Account', value: query.channel ?? '', options: [
-          { value: '', label: 'All accounts', href: filter({ channel: undefined }) },
-          ...scoped.map(a => ({ value: a.channel_id, label: `${a.name} · ${platform(a.platform).name}`, href: filter({ channel: a.channel_id }), icon: <PlatformIcon identifier={a.platform} size={16} /> })),
-        ] },
       ]} />
-      <Button variant="ghost" size="icon" aria-label="Comment settings" title="Comment settings" nativeButton={false} render={<Link href="/settings?view=comments" />}><Settings /></Button>
       {editor && <div className="hidden @3xl/main:block"><PauseComments paused={paused} /></div>}
     </>}>
-    {paused && <p className="border-b bg-warning/10 px-4 py-2.5 text-warning md:px-5">Comments are paused for every account. New ones aren’t loaded and nothing is sent until you resume.</p>}
+    {paused && <p className="border-b bg-warning/10 px-4 py-2.5 text-warning md:px-5">Comments are paused for every brand. New ones aren’t loaded and nothing is sent until you resume.</p>}
     <div className="relative grid min-h-0 flex-1 grid-rows-1 @3xl/main:grid-cols-[clamp(330px,36%,400px)_minmax(0,1fr)]">
-      <Inbox query={query} label={state ? STATUS[state][0] : LABELS[queue]} found={found} accounts={scoped} paused={paused} editor={editor} />
+      <Inbox query={query} label={state ? STATUS[state][0] : LABELS[queue]} found={found} paused={paused} editor={editor} />
     </div>
   </Frame></ZoneProvider>;
 }
@@ -111,15 +108,14 @@ function Pager({ previous, next, children }: { previous?: string; next?: string;
   </nav>;
 }
 
-async function Inbox({ query, label, found: { rows, total, page }, accounts, paused, editor }: {
-  query: Query; label: string; found: Awaited<ReturnType<typeof inbox>>; accounts: Channel[]; paused: boolean; editor: boolean;
+async function Inbox({ query, label, found: { rows, total, page }, paused, editor }: {
+  query: Query; label: string; found: Awaited<ReturnType<typeof inbox>>; paused: boolean; editor: boolean;
 }) {
   const shown = rows.slice(0, page * PAGE_SIZE);
   const index = Math.max(0, rows.findIndex(c => c.id === query.edit));
   const current = rows[index];
   const open = !!current && !!query.edit;
   const saved = editor && (current?.state === 'review' || current?.state === 'replied') ? await savedReplies(current) : [];
-  const account = accounts.find(a => a.channel_id === current?.channel_id)?.name ?? current?.brand ?? '';
   const select = (edit?: string, number = page) => href(query, { edit, page: String(number) });
   const previous = index ? select(rows[index - 1].id) : undefined;
   const next = rows[index + 1] && select(rows[index + 1].id, index + 1 < shown.length ? page : page + 1);
@@ -145,11 +141,11 @@ async function Inbox({ query, label, found: { rows, total, page }, accounts, pau
     </section>
     <CommentActions open={open} editor={editor} saved={saved} selected={current && {
       id: current.id, state: current.state, draft: current.state === 'review' ? current.response ?? '' : '', answered: current.state === 'replied' || !!current.reply_id,
-      platform: current.platform, channel: current.channel_id, blocked: paused ? 'comments' : current.mode !== 'live' ? 'account' : current.brand_paused ? 'brand' : null, brand: current.brand,
-      account, restore: select(current.id),
+      platform: current.platform, blocked: paused ? 'comments' : current.mode !== 'live' ? 'brand' : null, brand: current.brand, brandId: current.brand_id,
+      restore: select(current.id),
     }} back={select()} label={label} advance={next ?? previous ?? select()}
       pager={<Pager previous={previous} next={next}>{index + 1} of {total}</Pager>}>
-      {current && <Detail comment={current} account={account} />}
+      {current && <Detail comment={current} />}
     </CommentActions>
   </AnsweredProvider>;
 }
@@ -164,7 +160,7 @@ async function postUrl(c: Comment) {
   return url && /^https:\/\/(www\.)?instagram\.com\//i.test(url) ? url : null;
 }
 
-async function Detail({ comment: c, account }: { comment: Comment; account: string }) {
+async function Detail({ comment: c }: { comment: Comment }) {
   const [url, messages] = await Promise.all([postUrl(c), conversation(c)]);
   const network = platform(c.platform).name;
   const several = messages.filter(m => !m.ours).length > 1;
@@ -181,7 +177,7 @@ async function Detail({ comment: c, account }: { comment: Comment; account: stri
     </div>
     <ol className="space-y-5 px-4 py-6 @3xl/main:px-6">
       {messages.map(m => <li key={m.id} aria-current={several && m.id === c.id ? 'true' : undefined} className={cn('flex flex-col gap-2', m.ours ? 'items-end' : 'items-start')}>
-        <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground"><span className={cn('font-medium', m.ours ? 'text-tint-foreground' : 'text-foreground')}>{m.ours ? account : 'Viewer'}</span>
+        <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground"><span className={cn('font-medium', m.ours ? 'text-tint-foreground' : 'text-foreground')}>{m.ours ? c.brand : 'Viewer'}</span>
           {m.ours && m.state === 'shadow' && <span>Preview only · never sent</span>}
           {m.ours && m.state && m.state !== 'replied' && m.state !== 'shadow' ? <Status tone={STATUS[m.state][1]}>{STATUS[m.state][0]}</Status> : <span>{ago(m.at)}</span>}
           {m.id === c.id && c.state !== 'review' && c.state !== 'unknown' && <Status tone={STATUS[c.state][1]}>{STATUS[c.state][0]}</Status>}

@@ -349,7 +349,7 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
           </div>)}
         {open.length > 0 && <OptionRow icon={<MessageCircle size={16} />} name="First comment" summary={draft.firstComment || 'None'} muted={!draft.firstComment}>
           <Textarea aria-label="First comment" maxLength={500} className="min-h-20 bg-background" value={draft.firstComment} onChange={e => put({ firstComment: e.target.value })} />
-          <p className="mt-1.5 text-muted-foreground">Posted under the video on accounts whose comments are set to Live in Settings.</p>
+          <p className="mt-1.5 text-muted-foreground">Posted under the video if the brand’s comments are set to Live.</p>
         </OptionRow>}
       </div>
       {/* The picker's own line and space above it are for the composer. */}

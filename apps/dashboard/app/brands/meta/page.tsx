@@ -1,12 +1,14 @@
 import { ArrowUpRight, Check } from 'lucide-react';
 import { headers } from 'next/headers';
+import Link from 'next/link';
 import { Suspense, type ReactNode } from 'react';
 import { CopyButton } from '../../../components/client';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { Shell, ShellLoading } from '../../../components/shell';
 import { buttonVariants } from '../../../components/ui/button';
-import { isStudio, read } from '../../../lib/data';
+import { isStudio, read, UUID } from '../../../lib/data';
 import { can, publicOrigin } from '../../../lib/studio';
+import { connectHref } from '../connection';
 import { Keys, RemoveApp } from './form';
 
 const META = 'https://developers.facebook.com/apps/';
@@ -14,9 +16,9 @@ const META = 'https://developers.facebook.com/apps/';
 const PAGE_PERMISSIONS = ['pages_manage_posts', 'pages_manage_engagement', 'pages_read_engagement', 'pages_read_user_content', 'read_insights'];
 const INSTAGRAM_PERMISSIONS = ['instagram_basic', 'instagram_content_publish', 'instagram_manage_comments', 'instagram_manage_insights'];
 
-export default function Page() {
-  const frame = { section: '/channels', title: 'Set up Facebook and Instagram' } as const;
-  return <Suspense fallback={<ShellLoading {...frame} />}><Shell {...frame}><Guide /></Shell></Suspense>;
+export default function Page({ searchParams }: PageProps<'/brands/meta'>) {
+  const frame = { section: '/brands', title: 'Set up Facebook and Instagram' } as const;
+  return <Suspense fallback={<ShellLoading {...frame} />}><Shell {...frame} back={{ href: '/brands', label: 'Brands' }}><Guide searchParams={searchParams} /></Shell></Suspense>;
 }
 
 /** These describe the service Glacier Socials LLC runs, so nobody else's Glacier may hand them out. */
@@ -50,8 +52,10 @@ const Step = ({ n, title, children }: { n: number; title: string; children: Reac
 const Fix = ({ title, children }: { title: string; children: ReactNode }) => <details className="px-4 py-3">
   <summary className="cursor-pointer font-medium">{title}</summary><div className="pt-2 leading-relaxed text-muted-foreground">{children}</div></details>;
 
-async function Guide() {
-  const [studio, owner] = await Promise.all([isStudio(), can('owner')]);
+async function Guide({ searchParams }: Pick<PageProps<'/brands/meta'>, 'searchParams'>) {
+  const [studio, owner, { brand: asked }] = await Promise.all([isStudio(), can('owner'), searchParams]);
+  // The brand someone was connecting when they were sent here.
+  const brand = typeof asked === 'string' && UUID.test(asked) ? asked : null;
   const [app] = studio ? [] : await read(tx => tx<{ app_id: string; name: string }[]>`select app_id, name from meta_apps`);
   // Straight to the right page once the app is known. Before that, Meta's list of apps.
   const link = (path: string) => app ? `${META}${app.app_id}/${path}/` : META;
@@ -151,11 +155,13 @@ async function Guide() {
         <p className="text-muted-foreground">Meta says the public can use your app now, but nobody gets into your accounts or Glacier with it. You can ignore <b className="text-foreground">App Review</b>, <b className="text-foreground">Business verification</b> and <b className="text-foreground">Become a Tech Provider</b>. Those are for apps that other people sign in to. Yours is only for you.</p>
       </Step>
 
-      <Step n={8} title="Connect your accounts">
+      <Step n={8} title="Connect your channels">
         {studio || app ? <>
+          {!brand && <p>Open a brand in Glacier and press <b>Connect</b> next to Facebook or Instagram.</p>}
           <p>Meta asks what your app may do. Pick your Page, and your Instagram account if you have one. <b>Leave every switch on</b>, then press <b>Save</b>.</p>
-          {!studio && owner && <div className="flex flex-wrap gap-2.5">
-            {(['facebook', 'instagram'] as const).map(id => <a key={id} href={`/channels/connect/${id}`} className={buttonVariants({ variant: 'outline', size: 'lg' })}>
+          {!studio && owner && !brand && <Link href="/brands" className={buttonVariants({ variant: 'outline', size: 'lg', className: 'self-start' })}>Open Brands</Link>}
+          {!studio && owner && brand && <div className="flex flex-wrap gap-2.5">
+            {(['facebook', 'instagram'] as const).map(id => <a key={id} href={connectHref(id, { brand })} className={buttonVariants({ variant: 'outline', size: 'lg' })}>
               <PlatformIcon identifier={id} size={16} />Connect {id === 'facebook' ? 'Facebook' : 'Instagram'}</a>)}
           </div>}
         </> : <p className="text-muted-foreground">The buttons appear here once you’ve saved your two codes in step 3.</p>}

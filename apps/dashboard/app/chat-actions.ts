@@ -6,8 +6,8 @@ import { MAX_REPLY, type ChangeResult, type Decision } from '../lib/chat';
 import { alertSettings, read, write } from '../lib/data';
 import { platform } from '../lib/format';
 import { requireWrite } from '../lib/studio';
-import { saveBrand } from './channels/actions';
-import { moderate, setCommentsPaused } from './comments/actions';
+import { saveBrand } from './brands/actions';
+import { moderate, saveComments, setCommentsPaused } from './comments/actions';
 import { changePost } from './publishing/actions';
 import { publish } from './publishing/new/actions';
 import { changeAlerts } from './settings/actions';
@@ -64,8 +64,13 @@ async function run(action: Action): Promise<Outcome> {
       return one(!!result?.ok, result?.ok ? result.text : 'This needs another look', result?.ok ? undefined : result?.text, '/comments');
     }
     case 'brand': {
-      const problem = await saveBrand(form(action.fields));
-      return one(!problem, problem ? 'This needs another look' : `${action.name} updated`, problem || undefined, '/channels');
+      const { fields, comments, ...rest } = action, href = `/brands/${action.id}`;
+      const problem = fields ? await saveBrand(form(fields)) : '';
+      if (problem) return one(false, 'This needs another look', problem, href);
+      const result = comments ? await saveComments(null, form(comments)) : null;
+      // Trying again leaves alone what already went through.
+      if (comments && !result?.ok) return one(false, fields ? 'Comment settings didn’t change' : 'This needs another look', result?.text, href, { ...rest, comments });
+      return one(true, `${action.name} updated`, undefined, href);
     }
     case 'alerts': {
       const rules = { ...currentAlerts(await alertSettings()), ...action.rules };

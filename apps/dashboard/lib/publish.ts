@@ -121,7 +121,7 @@ async function add(tx: postgres.TransactionSql, { requestId, source, brandId, ta
   const once = destinations.map(d => {
     const channel = channels.find(c => c.id === d.id);
     if (!channel || channel.disabled) throw new Refuse(`${channel?.name ?? 'A channel'} is disconnected or turned off.`);
-    if (channel.reconnect) throw new Refuse(`${channel.name} is signed out. Reconnect it in Channels first.`);
+    if (channel.reconnect) throw new Refuse(`${channel.name} is signed out. Reconnect it in Brands first.`);
     const key = platform(channel.identifier).key;
     if (!PLATFORMS.includes(key)) throw new Refuse(`${channel.name} (${key}) is not supported.`);
     const route = links.get(d.id);

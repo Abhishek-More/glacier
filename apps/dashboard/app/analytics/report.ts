@@ -100,7 +100,7 @@ async function scopeOf(wanted: Filter) {
   const [connected, saved, known, studio] = await Promise.all([
     settle(channels()),
     settle(read(tx => tx<Route[]>`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name,
-      ${savedChannels(tx)} as channels from niches n`)),
+      ${savedChannels(tx)} as channels from niches n order by lower(coalesce(nullif(n.brand_name, ''), n.name))`)),
     settle(tags()), settle(isStudio()),
   ]);
   if (!connected) return null;
@@ -115,10 +115,8 @@ async function scopeOf(wanted: Filter) {
   const platforms = [...new Set(every.map(c => platform(c.identifier).key))].sort();
   const pickedBrands = brandIds.filter(id => wanted.brands.includes(id));
   const chosen = platforms.filter(key => wanted.platforms.includes(key));
-  const offered = every.filter(c => (!pickedBrands.length || pickedBrands.includes(brandOf(c.id))) && (!chosen.length || chosen.includes(platform(c.identifier).key)));
-  const picked = offered.filter(c => wanted.channels.includes(c.id));
-  const live = picked.length ? picked : offered;
-  return { names, brandOf, nameOf, brandIds, platforms, pickedBrands, chosen, offered, picked, live, known, studio: !!studio,
+  const live = every.filter(c => (!pickedBrands.length || pickedBrands.includes(brandOf(c.id))) && (!chosen.length || chosen.includes(platform(c.identifier).key)));
+  return { names, brandOf, nameOf, brandIds, platforms, pickedBrands, chosen, live, known, studio: !!studio,
     ids: live.map(c => c.id), tag: known?.find(t => t.id === wanted.tag) ?? null };
 }
 type Scope = NonNullable<Awaited<ReturnType<typeof scopeOf>>>;
@@ -174,7 +172,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   const compare = range.compare;
   const scope = await scopeOf(wanted);
   if (!scope) return null;
-  const { names, brandOf, nameOf, brandIds, platforms, pickedBrands, chosen, offered, picked, live, ids, known, tag } = scope;
+  const { names, brandOf, nameOf, brandIds, platforms, pickedBrands, chosen, live, ids, known, tag } = scope;
 
   // Growth is measured from the day before, and a missed reading reaches back a week more.
   const readings = (from: string, to: string) => ({ from: shift(from, -1 - CARRY), to });
@@ -271,11 +269,19 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
     return { ...values, ...growth(followersOf(group)), change: percentChange(values.views, previous.views) };
   }
 
+  /** A brand's last two weeks: its channels' views together, and whether they are speeding up. Channels without a trend are left out of that. */
+  function trendOf(group: Account[]): Pick<Brand, 'momentum' | 'spark'> {
+    const weeks = group.flatMap(a => a.momentum && a.weeks ? [a.weeks] : []);
+    const sum = (key: 'now' | 'before') => weeks.reduce((n, w) => n + w[key], 0);
+    return { momentum: weeks.length ? momentum({ now: sum('now'), before: sum('before') }) : null, spark: Array.from({ length: 14 }, (_, i) => total(group.map(a => a.spark[i]))) };
+  }
+
   const accounts = built.map(b => b.account);
-  // By name, so a brand keeps its color when the ranking or the filter changes.
-  const colorOf = (id: string) => id === UNASSIGNED ? '#64748B' : COLORS[brandIds.filter(b => b !== UNASSIGNED).indexOf(id) % COLORS.length];
+  // By its place among all brands, as on every other page, so a brand keeps its color when the ranking or the filter changes.
+  const colorOf = (id: string) => id === UNASSIGNED ? '#64748B' : COLORS[[...names.keys()].indexOf(id) % COLORS.length];
   const grouped = [...Map.groupBy(built, b => brandOf(b.account.id))].map(([id, group]) => ({ group,
-    brand: { id, name: nameOf(id), color: colorOf(id), channelIds: group.map(b => b.account.id), ...summary(group) } satisfies Brand }))
+    brand: { id, name: nameOf(id), color: colorOf(id), channelIds: group.map(b => b.account.id), platforms: [...new Set(group.map(b => platform(b.account.identifier).key))].sort(),
+      ...summary(group), ...trendOf(group.map(b => b.account)) } satisfies Brand }))
     .sort((a, b) => byViews(a.brand, b.brand));
 
   // Weeks are counted back from the last day, so only the first can be short.
@@ -295,7 +301,8 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   }
   const pieces = grouped.length > 1 ? grouped.map(({ brand: { id, name, color }, group }) => ({ id, name, color, group }))
     : built.map((b, i) => ({ id: b.account.id, color: COLORS[i % COLORS.length], group: [b],
-      name: accounts.some(a => a !== b.account && a.name === b.account.name) ? platform(b.account.identifier).name : b.account.name }));
+      // An older brand can still have two channels on one platform.
+      name: accounts.some(a => a !== b.account && a.identifier === b.account.identifier) ? b.account.name : platform(b.account.identifier).name }));
   // Most views first. With one too many, a color is as short as a gray "1 other" would be.
   const named = pieces.length > COLORED + 1 ? pieces.slice(0, COLORED) : pieces;
   const rest = pieces.slice(named.length);
@@ -320,7 +327,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
     });
   };
   const chart: Chart = {
-    points: parts.map(([from, to]) => ({ from: dates[from], to: dates[to - 1] })), weekly: step > 1, byPost, stacks, by: grouped.length > 1 ? 'brand' : 'channel',
+    points: parts.map(([from, to]) => ({ from: dates[from], to: dates[to - 1] })), weekly: step > 1, byPost, stacks, by: grouped.length > 1 ? 'brand' : 'platform',
     lines: { followers: ends(followersOf(built)), engagement: chunks(built).map(v => v.engagement) },
     before: compare && {
       views: byPost ? parts.map(() => null) : earlierPoints('views', 'views'), posts: earlierPoints('posts', 'posts'),
@@ -350,11 +357,10 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   if (tag) gaps.push(`The tag “${tag.name}” narrows posts only. Platforms don’t split channel totals by tag.`);
   return {
     range, days, gaps, period: range.to === day && range.key !== 'custom' && range.key !== 'month' ? `in the last ${days} days` : `from ${span(range)}`,
-    filter: { brands: pickedBrands, channels: picked.map(c => c.id), platforms: chosen, tag: tag?.id ?? null },
+    filter: { brands: pickedBrands, platforms: chosen, tag: tag?.id ?? null },
     options: {
       // As in the chart, where brands that share the gray bar are gray.
       brands: brandIds.map(id => ({ id, name: nameOf(id), color: stacks.find(s => s.id === id)?.color ?? (rest.some(p => p.id === id) ? OTHERS : colorOf(id)) })), platforms, tags: known ?? [],
-      channels: offered.map(({ id, name, identifier }) => ({ id, name, identifier })).sort((a, b) => a.name.localeCompare(b.name) || a.identifier.localeCompare(b.identifier)),
     },
     accounts, brands: grouped.map(g => g.brand), total: all,
     previous: { ...previous, net: earlierFollowers[0] == null ? null : growth(earlierFollowers).net },

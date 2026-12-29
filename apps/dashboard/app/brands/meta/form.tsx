@@ -29,7 +29,7 @@ export function Keys() {
 export function RemoveApp() {
   const [problem, run, pending] = useActionState(removeMeta, '');
   return <form action={run} className="flex flex-col items-start gap-2">
-    <p>Removing the app deletes its secret from Glacier and signs out your Facebook and Instagram accounts. Scheduled posts to them won’t go out until you connect again.</p>
+    <p>Removing the app deletes its secret from Glacier and signs out your Facebook and Instagram channels. Scheduled posts to them won’t go out until you connect again.</p>
     <Button type="submit" variant="destructive" disabled={pending} aria-busy={pending}>Remove app</Button>
     <Message>{problem}</Message>
   </form>;

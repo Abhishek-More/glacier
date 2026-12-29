@@ -52,7 +52,7 @@
             "pages": ["index", "quickstart", "how-glacier-is-organized"]
           },
           {
-            "group": "Connect your accounts",
+            "group": "Connect your channels",
             "pages": [
               "connect/before-you-connect",
               "connect/youtube",

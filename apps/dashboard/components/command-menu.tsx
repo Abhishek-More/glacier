@@ -25,7 +25,7 @@ const WRITE: Row[] = [
 ];
 /** The key that opens each section after G. */
 const LETTERS: Record<Section, string> = {
-  '/': 'o', '/videos': 'v', '/publishing': 'p', '/channels': 'h', '/comments': 'c', '/analytics': 'a', '/costs': 't', '/settings': 's',
+  '/': 'o', '/videos': 'v', '/publishing': 'p', '/brands': 'b', '/comments': 'c', '/analytics': 'a', '/costs': 't', '/settings': 's',
 };
 const CHORD = 1000;
 const sections = (studio: boolean) => SECTIONS.filter(section => studio || !('studio' in section));

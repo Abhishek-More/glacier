@@ -1,9 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import postgres from 'postgres';
 import { z } from 'zod';
-import { moveToBrand } from '../../lib/brands';
-import { addMetaApp } from '../../lib/connections';
+import { addBrand, moveToBrand, nameTaken, taken } from '../../lib/brands';
+import { addMetaApp, choose } from '../../lib/connections';
 import { isStudio, write } from '../../lib/data';
 import { expireDue, syncVideo } from '../../lib/queue';
 import { session, type Role } from '../../lib/session';
@@ -21,7 +22,7 @@ async function denied(needs: Role) {
   }
 }
 
-/** Signs the account out of Glacier, with every post that hasn't gone out and its brand mapping. Published posts stay. */
+/** Signs the account out of Glacier, with every post that hasn't gone out. Its brand and published posts stay. */
 export async function disconnect(_: string, form: FormData) {
   const refused = await denied('owner');
   if (refused) return refused;
@@ -30,9 +31,9 @@ export async function disconnect(_: string, form: FormData) {
   try {
     const problem = await write(async tx => {
       const [account] = await tx`select 1 from accounts where id = ${id} and disconnected_at is null for update`;
-      if (!account) return 'This account is already disconnected.';
+      if (!account) return 'This channel is already disconnected.';
       const waiting = await tx<{ state: string }[]>`select state from posts where account_id = ${id} and state <> 'published' for update`;
-      if (waiting.some(p => p.state === 'publishing')) return 'A post is going out on this account right now. Try again in a few minutes.';
+      if (waiting.some(p => p.state === 'publishing')) return 'A post is going out on this channel right now. Try again in a few minutes.';
       const removed = await tx<{ video: string | null }[]>`delete from posts where account_id = ${id} and state <> 'published' returning video_id as video`;
       for (const video of new Set(removed.map(p => p.video))) if (video) await syncVideo(tx, video, 'Channel disconnected');
       await tx`delete from channels where integration_id = ${id}`;
@@ -46,35 +47,118 @@ export async function disconnect(_: string, form: FormData) {
     return DB_ERROR;
   }
   expireDue();
-  revalidatePath('/channels');
+  revalidatePath('/brands', 'layout');
   return '';
 }
 
 const NEW = 'new';
-/** Puts an account in one of the brands, or in a new one called `name`. */
-export async function changeBrand(_: string, form: FormData) {
-  const refused = await denied('editor');
-  if (refused) return refused;
-  const id = String(form.get('id') ?? ''), brand = form.get('brand'), name = String(form.get('name') ?? '').replace(/\s+/g, ' ').trim();
-  if (brand === NEW && (!name || name.length > 80)) return 'Give the brand a name of up to 80 characters.';
-  if (brand !== NEW && !z.uuid().safeParse(brand).success) return 'Choose a brand.';
+const nameOf = (form: FormData) => String(form.get('name') ?? '').replace(/\s+/g, ' ').trim();
+const badName = (name: string) => !name || name.length > 80 ? 'Give the brand a name of up to 80 characters.' : '';
+
+/** Makes a brand without channels. Returns its id, or a problem to show. */
+export async function createBrand(form: FormData): Promise<{ id: string } | { problem: string }> {
+  const name = nameOf(form);
+  const problem = await denied('editor') || badName(name);
+  if (problem) return { problem };
   try {
-    const problem = await write(tx => moveToBrand(tx, id, brand === NEW ? { name } : { id: String(brand) }));
+    const id = await write(tx => addBrand(tx, name));
+    if (!id) return { problem: taken(name) };
+    revalidatePath('/brands', 'layout');
+    return { id };
+  } catch (error) {
+    console.error(error);
+    return { problem: 'Could not create the brand. Try again.' };
+  }
+}
+
+export async function renameBrand(form: FormData) {
+  const id = form.get('brand'), name = nameOf(form);
+  const refused = await denied('editor') || badName(name);
+  if (refused) return refused;
+  if (!z.uuid().safeParse(id).success) return 'This brand no longer exists. Reload the page.';
+  try {
+    const problem = await write(async tx => {
+      if (await nameTaken(tx, name, String(id))) return taken(name);
+      const { count } = await tx`update niches set brand_name = ${name} where id = ${String(id)}`;
+      return count ? '' : 'This brand no longer exists. Reload the page.';
+    });
     if (problem) return problem;
   } catch (error) {
     console.error(error);
+    return 'Could not rename the brand. Try again.';
+  }
+  revalidatePath('/brands', 'layout');
+  return '';
+}
+
+/** Deletes a brand without channels, with its settings and saved replies. */
+export async function deleteBrand(id: string) {
+  const refused = await denied('editor');
+  if (refused) return refused;
+  if (!z.uuid().safeParse(id).success) return 'This brand no longer exists. Reload the page.';
+  try {
+    const problem = await write(async tx => {
+      // Locked, so no channel can join it meanwhile.
+      const [brand] = await tx<{ channels: boolean; library: boolean }[]>`select exists(select 1 from channels where niche_id = n.id) as channels,
+        exists(select 1 from tips where niche_id = n.id) or exists(select 1 from products where niche_id = n.id) as library from niches n where id = ${id} for update`;
+      if (!brand) return 'This brand no longer exists. Reload the page.';
+      if (brand.channels) return 'Disconnect or move its channels first.';
+      if (brand.library) return 'This brand has videos or products in your library, so it can’t be deleted.';
+      await tx`delete from niches where id = ${id}`;
+      return '';
+    });
+    if (problem) return problem;
+  } catch (error) {
+    console.error(error);
+    return 'Could not delete the brand. Nothing was changed. Try again.';
+  }
+  revalidatePath('/brands', 'layout');
+  return '';
+}
+
+/** Moves a channel to another brand, or to a new one called `name`. */
+export async function moveChannel(form: FormData) {
+  const refused = await denied('editor');
+  if (refused) return refused;
+  const id = String(form.get('id') ?? ''), brand = form.get('brand'), name = nameOf(form);
+  if (brand === NEW && badName(name)) return badName(name);
+  if (brand !== NEW && !z.uuid().safeParse(brand).success) return 'Choose a brand.';
+  try {
+    // A refusal also takes back the brand that was made for it.
+    await write(async tx => {
+      const problem = await moveToBrand(tx, id, brand === NEW ? { name } : { id: String(brand) });
+      if (problem) throw new Refusal(problem);
+    });
+  } catch (error) {
+    if (error instanceof Refusal) return error.message;
+    if (error instanceof postgres.PostgresError && error.constraint_name === 'comment_settings_active') {
+      return 'Someone else on Glacier already handles comments for this channel, so it can’t join a brand that has them on.';
+    }
+    console.error(error);
     return DB_ERROR;
   }
-  revalidatePath('/channels');
+  revalidatePath('/brands', 'layout');
   return '';
+}
+class Refusal extends Error {}
+
+/** Connects the Page or Instagram account chosen from a sign-in that covers several. Returns how it ended; see OUTCOMES in connection.ts. */
+export async function chooseAccount(platform: string, brand: string, account: string) {
+  if (await denied('owner')) return 'owner';
+  try {
+    return await choose(platform, brand, account);
+  } catch (error) {
+    console.error(`Connecting ${platform} failed:`, (error as Error).name);
+    return 'failed';
+  } finally {
+    revalidatePath('/brands', 'layout');
+  }
 }
 
 const TIME = /^([01]?\d|2[0-3]):[0-5]\d$/;
 const Settings = z.object({
   niche: z.uuid(),
   version: z.string().regex(/^\d+$/),
-  brand_name: z.string().trim().min(1, 'Give the brand a name.').max(80, 'Keep the brand name to 80 characters.'),
-  status: z.enum(['active', 'paused']),
   times: z.string().max(400).transform((text, ctx) => {
     const list = text.split(/[\s,]+/).filter(Boolean);
     if (list.some(t => !TIME.test(t)) || list.length > 24) {
@@ -87,7 +171,7 @@ const Settings = z.object({
   hashtags: z.string().trim().max(300, 'Keep hashtags to 300 characters.'),
 });
 
-/** Saves a brand's settings. Returns a problem to show, or ''. */
+/** Saves what a brand's new posts start with. Returns a problem to show, or ''. */
 export async function saveBrand(form: FormData) {
   const refused = await denied('editor');
   if (refused) return refused;
@@ -95,15 +179,14 @@ export async function saveBrand(form: FormData) {
   if (!parsed.success) return parsed.error.issues[0].message;
   const s = parsed.data;
   try {
-    const { count } = await write(tx => tx`update niches set brand_name = ${s.brand_name}, status = ${s.status},
-      publish_times = ${`{${s.times.join(',')}}`}::time[], time_zone = (select time_zone from workspaces), default_caption = ${s.default_caption}, hashtags = ${s.hashtags}
+    const { count } = await write(tx => tx`update niches set publish_times = ${`{${s.times.join(',')}}`}::time[], time_zone = (select time_zone from workspaces), default_caption = ${s.default_caption}, hashtags = ${s.hashtags}
       where id = ${s.niche} and xmin::text = ${s.version}`);
     if (!count) return 'This brand changed. Reload the page before saving.';
   } catch (error) {
     console.error(error);
     return 'Could not save the brand. Try again.';
   }
-  revalidatePath('/channels');
+  revalidatePath('/brands', 'layout');
   return '';
 }
 
@@ -124,7 +207,7 @@ export async function saveMeta(_: { id: string; problem: string }, form: FormDat
     console.error('Could not save a Meta app:', (error as Error).message);
     return refuse('Could not save your app. Nothing was changed. Try again.');
   }
-  revalidatePath('/channels', 'layout');
+  revalidatePath('/brands', 'layout');
   return { id: '', problem: '' };
 }
 
@@ -142,7 +225,7 @@ export async function removeMeta(_: string) {
     console.error(error);
     return 'Could not remove your app. Nothing was changed. Try again.';
   }
-  revalidatePath('/channels', 'layout');
+  revalidatePath('/brands', 'layout');
   return '';
 }
 
@@ -159,6 +242,6 @@ export async function forget(_: string, form: FormData) {
     console.error(error);
     return DB_ERROR;
   }
-  revalidatePath('/channels');
+  revalidatePath('/brands', 'layout');
   return '';
 }

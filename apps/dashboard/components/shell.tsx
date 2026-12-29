@@ -13,6 +13,8 @@ export { PageHeader };
 type Props = {
   section: Section;
   title?: string;
+  /** The page this one is inside. */
+  back?: { href: string; label: string };
   count?: React.ReactNode;
   tabs?: React.ReactNode;
   header?: React.ReactNode;
@@ -30,10 +32,10 @@ export const Shell = ({ children, ...frame }: Props) => <Frame {...frame}><Live>
  */
 export const ShellLoading = (frame: Pick<Props, 'section' | 'title' | 'tabs' | 'flush'>) => <Frame {...frame}><Loading /></Frame>;
 
-function Frame({ title, section, count, tabs, header, flush, children }: Props) {
+function Frame({ title, back, section, count, tabs, header, flush, children }: Props) {
   const label = title ?? SECTIONS.find(item => item.href === section)?.label;
   return <>
-    <PageHeader title={label} count={count} tabs={tabs}>{header}</PageHeader>
+    <PageHeader title={label} back={back} count={count} tabs={tabs}>{header}</PageHeader>
     <div className={cn('@container/main flex flex-1 flex-col', !flush && 'gap-4 p-4 md:gap-6 lg:p-6')}>{children}</div>
   </>;
 }

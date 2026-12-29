@@ -1,23 +1,18 @@
 'use client';
 
-import { Archive, ArrowLeft, ArrowRight, Check, Clock, Pause, Play, Search, Undo2, X } from 'lucide-react';
+import { Archive, ArrowLeft, Clock, Pause, Play, Search, Settings, Undo2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createContext, useActionState, useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { Message } from '../../components/bits';
-import { LocalTime, Refresh } from '../../components/client';
+import { Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
-import { Checkbox } from '../../components/ui/checkbox';
 import { Input } from '../../components/ui/input';
-import { Label } from '../../components/ui/label';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '../../components/ui/native-select';
-import { RadioGroup, RadioGroupPill } from '../../components/ui/radio-group';
-import { Switch } from '../../components/ui/switch';
-import type { Account, Mode, State } from '../../lib/comments';
+import type { State } from '../../lib/comments';
 import { cn } from '../../lib/utils';
-import { ago, platform } from '../../lib/format';
-import { moderate, saveSettings, setCommentsPaused, type Result } from './actions';
+import { moderate, setCommentsPaused, type Result } from './actions';
 
 export function PauseComments({ paused }: { paused: boolean }) {
   const [result, run, pending] = useActionState(setCommentsPaused, null);
@@ -58,8 +53,7 @@ export function SearchComments({ q, keep, clear }: { q?: string; keep: Record<st
     setOpen(false);
     if (q) router.push(clear, { scroll: false });
   }
-  // On phones it needs the room of the settings link, which the sidebar has too.
-  return <form action="/comments" role="search" onKeyDown={e => { if (e.key === 'Escape') close(); }} className="relative w-60 max-md:w-[calc(100vw-10.5rem)] max-md:[&~a]:hidden">
+  return <form action="/comments" role="search" onKeyDown={e => { if (e.key === 'Escape') close(); }} className="relative w-60 max-md:w-[calc(100vw-10.5rem)]">
     <Button type="submit" variant="ghost" size="icon" aria-label="Search" className="absolute inset-y-0 left-0 my-auto"><Search /></Button>
     <Input key={q} type="search" name="q" defaultValue={q} autoFocus={open} maxLength={100} enterKeyHint="search" aria-label="Search comments or posts" placeholder="Search comments or posts"
       className="px-[calc(var(--control)+0.25rem)] [&::-webkit-search-cancel-button]:appearance-none" />
@@ -84,9 +78,9 @@ export function LoadMore({ href }: { href: string }) {
 }
 
 type Selection = {
-  id: string; state: State; draft: string; answered: boolean; account: string; brand: string; platform: string; channel: string; restore: string;
+  id: string; state: State; draft: string; answered: boolean; brand: string; brandId: string; platform: string; restore: string;
   /** What stops replies from going out. */
-  blocked: 'comments' | 'account' | 'brand' | null;
+  blocked: 'comments' | 'brand' | null;
 };
 type Notice = { text: string; error?: boolean; undo?: { id: string; version: string; restore: string } };
 type Saved = { topic: string; text: string };
@@ -136,10 +130,10 @@ export function CommentActions({ selected, open, editor, saved, back, label, adv
   /** Replies or ignores: moves on at once and tells the server in the background, so several can be on their way. */
   async function answer(data: FormData) {
     if (!selected || answered(selected.id)) return;
-    const { id, restore, account, draft } = selected;
+    const { id, restore, brand, draft } = selected;
     const { pathname } = location;
     const text = data.get('text');
-    const notice: Toast = { id, restore, text: data.get('move') === 'reply' ? `${account} reply queued` : 'Nothing will be sent.' };
+    const notice: Toast = { id, restore, text: data.get('move') === 'reply' ? `${brand} reply queued` : 'Nothing will be sent.' };
     mark([id, 'sent']);
     keep(id, typeof text === 'string' && text !== draft ? text : undefined);
     show(notice);
@@ -215,6 +209,8 @@ export function CommentActions({ selected, open, editor, saved, back, label, adv
         <div className="flex h-14 shrink-0 items-center gap-1 border-b px-3 @3xl/main:h-11 @3xl/main:px-6">
           <Link href={back} className="mr-auto flex min-w-0 items-center gap-2 py-2.5 font-medium @3xl/main:hidden"><ArrowLeft size={16} className="shrink-0" /><span className="truncate">{label}</span></Link>
           {editor && (state === 'review' || state === 'quarantined') && <Button type="submit" name="move" value="ignore" variant="ghost" className="@3xl/main:-ml-2.5" disabled={busy}><Archive />{selected.answered ? 'Discard draft' : 'Ignore'}</Button>}
+          <Button variant="ghost" aria-label={`${selected.brand} settings`} title={`${selected.brand} settings`} nativeButton={false} render={<Link href={`/brands/${selected.brandId}#comments`} />}
+            className="min-w-0 shrink"><Settings /><span className="truncate @max-3xl/main:hidden">{selected.brand} settings</span></Button>
           {pager}
         </div>
         <div key={id} className="flex-1 overflow-y-auto overscroll-y-none">{children}</div>
@@ -236,7 +232,7 @@ export function CommentActions({ selected, open, editor, saved, back, label, adv
   </>;
 }
 
-function Composer({ selected: { id, draft, answered, account, brand, platform, channel, blocked }, saved, pending, kept, typing }: { selected: Selection; saved: Saved[]; pending: boolean; kept?: string; typing: React.RefObject<Typing> }) {
+function Composer({ selected: { id, draft, answered, brand, brandId, platform, blocked }, saved, pending, kept, typing }: { selected: Selection; saved: Saved[]; pending: boolean; kept?: string; typing: React.RefObject<Typing> }) {
   // Until the operator types, the box follows the saved draft: a suggestion can arrive while it is open.
   const [typed, setTyped] = useState<string | null>(kept ?? null);
   const text = typed ?? draft;
@@ -253,12 +249,11 @@ function Composer({ selected: { id, draft, answered, account, brand, platform, c
   }
   return <div className="shrink-0 space-y-3 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] @3xl/main:px-6 @3xl/main:pb-6">
     {!typed && <Refresh />}
-    {blocked === 'comments' && <p className="text-muted-foreground">Comments are paused for every account. Resume them to reply. <Link className="text-primary" href="/settings?view=comments">Open settings</Link></p>}
-    {blocked === 'account' && <p className="text-muted-foreground">This account isn’t live. Set its sending mode to Live to reply. <Link className="text-primary" href={`/settings?view=comments&edit=${channel}`}>Open account</Link></p>}
-    {blocked === 'brand' && <p className="text-muted-foreground">Comment replies are paused for {brand}. Edit the brand in Channels to turn them on. <Link className="text-primary" href="/channels#brands">Open Channels</Link></p>}
+    {blocked === 'comments' && <p className="text-muted-foreground">Comments are paused for every brand. Resume them to reply.</p>}
+    {blocked === 'brand' && <p className="text-muted-foreground">{brand} isn’t live. Set Sending to Live to reply. <Link className="text-primary" href={`/brands/${brandId}#comments`}>Open {brand}</Link></p>}
     <div className="rounded-lg border border-input bg-card transition-colors has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-3 has-[textarea:focus-visible]:ring-ring/50">
       <p className="flex items-center gap-1.5 px-3.5 pt-3 text-xs text-muted-foreground"><span className="shrink-0">Reply as</span>
-        <PlatformIcon identifier={platform} size={14} /><span className="truncate font-medium text-foreground">{account}</span><span className="shrink-0">Public</span></p>
+        <PlatformIcon identifier={platform} size={14} /><span className="truncate font-medium text-foreground">{brand}</span><span className="shrink-0">Public</span></p>
       <textarea ref={box} form="moderate" name="text" value={text} onChange={e => setTyped(e.target.value)} maxLength={500}
         aria-label="Reply" placeholder={answered ? 'Write another public reply…' : 'Write a public reply…'} rows={3} disabled={!!blocked || pending}
         className={cn('block max-h-[24dvh] w-full resize-none px-3.5 pt-2 text-base outline-none placeholder:text-muted-foreground @3xl/main:field-sizing-content @3xl/main:min-h-15', typed === null && 'text-muted-foreground')} />
@@ -275,76 +270,4 @@ function Composer({ selected: { id, draft, answered, account, brand, platform, c
       </div>
     </div>
   </div>;
-}
-
-const setting = 'flex flex-wrap items-center justify-between gap-3 border-b py-4';
-export function AccountSettings({ account, name, defaults, modes, editor, children }: {
-  account: Account; name: string; defaults: string; modes: Record<Mode, string>; editor: boolean; children: React.ReactNode;
-}) {
-  const [result, run, pending] = useActionState(saveSettings, null);
-  const [mode, setMode] = useState(account.mode);
-  const [first, setFirst] = useState(account.first_enabled);
-  const [replies, setReplies] = useState(account.replies_enabled);
-  const [limit, setLimit] = useState(String(account.daily_limit));
-  const goingLive = mode === 'live' && account.mode !== 'live';
-  const dirty = mode !== account.mode || first !== account.first_enabled || replies !== account.replies_enabled || limit !== String(account.daily_limit);
-  return <form action={run}>
-    <input type="hidden" name="channel" value={account.channel_id} />
-    <input type="hidden" name="seen_account" value={account.account_id} />
-    <input type="hidden" name="seen_mode" value={account.mode} />
-    <input type="hidden" name="seen_first" value={String(account.first_enabled)} />
-    <input type="hidden" name="seen_replies" value={String(account.replies_enabled)} />
-    <input type="hidden" name="seen_limit" value={account.daily_limit} />
-    <div className={setting}>
-      <div><h2 className="text-xl font-semibold tracking-tight">{name}</h2>
-        <p className="mt-0.5 text-muted-foreground">{account.brand !== name && `${account.brand} · `}{platform(account.platform).name} · {account.account_id}</p></div>
-      <span className="text-muted-foreground">Currently {account.mode === 'shadow' ? 'in preview' : modes[account.mode].toLowerCase()}</span>
-    </div>
-    {!editor && <p className="border-b py-4 text-muted-foreground">Only an editor or the owner can change these.</p>}
-    <fieldset disabled={pending || !editor}>
-      <div className={setting}>
-        <div><h3 className="font-medium">Sending mode</h3><p className="mt-0.5 text-muted-foreground">Live posts publicly. Preview only records drafts.</p></div>
-        <RadioGroup variant="pills" name="mode" disabled={!editor} value={mode} onValueChange={value => setMode(value as Mode)} aria-label="Sending mode" className="w-fit">
-          {(['off', 'shadow', 'live'] as const).map(m => <RadioGroupPill key={m} value={m}>{modes[m]}</RadioGroupPill>)}
-        </RadioGroup>
-      </div>
-      <Label className={setting}><span className="min-w-0 flex-1 text-sm">First comment
-        <span className="mt-0.5 block font-normal text-muted-foreground">Post the approved opener on each new post.</span></span>
-        <Switch name="first" disabled={!editor} checked={first} onCheckedChange={setFirst} /></Label>
-      <Label className={setting}><span className="min-w-0 flex-1 text-sm">Automatic replies
-        <span className="mt-0.5 block font-normal text-muted-foreground">Use approved replies for new comments. When off, comments wait for you in the inbox.</span></span>
-        <Switch name="replies" disabled={!editor} checked={replies} onCheckedChange={setReplies} /></Label>
-      <Label className={setting}><span className="min-w-0 flex-1 text-sm">Daily limit
-        <span className="mt-0.5 block font-normal text-muted-foreground">{account.sent} used in the last 24 hours</span></span>
-        <Input type="number" name="limit" className="w-24" required min={1} max={500} step={1} value={limit} onChange={e => setLimit(e.target.value)} /></Label>
-      <div className={setting}>
-        <div><h3 className="font-medium">Brand defaults</h3>
-          {account.defaults_approved ? <p className="mt-0.5 flex items-center gap-1.5 text-muted-foreground"><Check size={14} />Approved for all {account.brand} accounts</p>
-            : <p className="mt-0.5 text-muted-foreground">No approved defaults for {account.brand}.</p>}
-        </div>
-        <Link className="flex items-center gap-1.5 font-medium text-primary" href={defaults}>{editor ? 'Edit' : 'See'} defaults <ArrowRight size={14} /></Link>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 py-4">
-        <div><h3 className="font-medium">Video overrides</h3>
-          <p className="mt-0.5 text-muted-foreground">Change the first comment or replies for one video.</p></div>
-        <div className="max-w-60 min-w-0 [&>div]:max-w-full">{children}</div>
-      </div>
-      {goingLive && <Label className="items-start rounded-lg border bg-card p-4"><Checkbox name="authorize" required value={account.account_id} />
-        <span className="text-sm">I authorize public comments from {name} on {platform(account.platform).name} ({account.account_id}).
-          <span className="mt-0.5 block font-normal text-muted-foreground">Only new comments and posts are eligible. Preview drafts will never be sent.</span></span>
-      </Label>}
-      {dirty && <div className="flex flex-wrap justify-end gap-2 py-4">
-        <Button type="button" variant="outline" onClick={() => {
-          setMode(account.mode); setFirst(account.first_enabled); setReplies(account.replies_enabled); setLimit(String(account.daily_limit));
-        }}>Discard changes</Button>
-        <Button type="submit" aria-busy={pending}>{pending ? 'Saving…' : goingLive ? 'Enable live replies' : 'Save changes'}</Button>
-      </div>}
-    </fieldset>
-    <Message ok={result?.ok}>{result?.text}</Message>
-    <Message>{account.error}</Message>
-    <p className="mt-2 text-xs text-muted-foreground" suppressHydrationWarning>
-      {account.platform === 'youtube' && (account.last_poll_at ? `Checked ${ago(account.last_poll_at)}. ` : 'Not checked yet. ')}
-      {account.enabled_at && account.mode !== 'off' && <>On since <LocalTime value={account.enabled_at} /></>}
-    </p>
-  </form>;
 }

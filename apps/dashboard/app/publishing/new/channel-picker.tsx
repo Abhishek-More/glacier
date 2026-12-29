@@ -25,7 +25,7 @@ export function ChannelPicker({ channels, posted, selected, onChange }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const ids = new Set(selected.map(d => d.id));
 
-  if (!channels.length) return <p className="text-muted-foreground">No matching channels. <Link href="/channels" className="text-primary">Connect a channel</Link> or change the brand.</p>;
+  if (!channels.length) return <p className="text-muted-foreground">No matching channels. <Link href="/brands" className="text-primary">Connect a channel</Link> or change the brand.</p>;
   return <div><Popover open={open} onOpenChange={setOpen}>
     <div className="mb-2.5 flex items-center justify-between gap-2">
       <h2 className="font-medium">Publish to</h2>

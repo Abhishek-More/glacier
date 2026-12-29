@@ -12,7 +12,7 @@ An owner, alone or with a team of editors, contributors and viewers, manages sev
 
 ## Product Purpose
 
-Glacier helps the operator keep each brand publishing on schedule. They should be able to identify a missing or failed post, see which account is affected, and act without disturbing successful posts.
+Glacier helps the operator keep each brand publishing on schedule. They should be able to identify a missing or failed post, see which channel is affected, and act without disturbing successful posts.
 
 ## Positioning
 
@@ -33,7 +33,11 @@ The operator checks the daily agenda, uploads videos and manages publishing. The
 
 ## Brand Commitments
 
-Glacier is the dashboard. The brands and channel accounts it manages are separate identities.
+Glacier is the dashboard. The brands it manages are separate identities.
+
+- A brand is one identity, such as Crux Lab. People make it first, with New brand. Glacier never makes or deletes one by itself.
+- A channel is that brand's place on YouTube, Instagram or Facebook, with at most one on each. Comment settings, posting times, caption and hashtags belong to the brand and count for all of its channels.
+- Never call a channel an account. Keep "account" for a Google, Facebook or Meta login, or a professional Instagram account.
 
 ## Evidence on Hand
 
@@ -43,5 +47,5 @@ Glacier is the dashboard. The brands and channel accounts it manages are separat
 
 - Lead with the day's publishing status and anything that needs action.
 - Keep the brand, channel and affected video clear before any change.
-- Make it easy to move from a summary to the underlying post and resolve only the affected account.
+- Make it easy to move from a summary to the underlying post and resolve only the affected channel.
 - Show what the platform confirmed and what is still unknown.

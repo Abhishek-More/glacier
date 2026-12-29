@@ -1,4 +1,5 @@
 import 'server-only';
+import type postgres from 'postgres';
 import { z } from 'zod';
 import { read } from './data';
 
@@ -10,7 +11,7 @@ export type Reply = { intent: string; description: string; keyword: string; text
 export type Comment = {
   id: string; channel_id: string; platform: string; integration: string; brand: string; brand_id: string; post_id: string;
   video_id: string | null; title: string | null; preview_url: string | null; external_id: string; body: string;
-  occurred_at: Date; state: State; response: string | null; manual: boolean; error: string | null; mode: Mode; brand_paused: boolean;
+  occurred_at: Date; state: State; response: string | null; manual: boolean; error: string | null; mode: Mode;
   thread_id: string | null; reply_id: string | null;
 };
 /** One bubble of a conversation. `state` is set only on a reply of ours that has no message of its own on the platform yet. */
@@ -72,7 +73,8 @@ export const waitingComments = (brand?: string) => read(async tx => {
 export const brands = () => read(tx => tx<{ id: string; name: string }[]>`
   select id, coalesce(nullif(n.brand_name, ''), n.name) as name from niches n order by 2`.then(rows => [...rows]));
 
-export const accounts = () => read(tx => tx<Account[]>`
+/** Every channel's comment settings, or only one brand's. */
+export const accounts = (brand?: string) => read(tx => tx<Account[]>`
   select s.channel_id, s.account_id, ch.platform, ch.integration_id as integration, n.id as brand_id, coalesce(nullif(n.brand_name, ''), n.name) as brand,
     s.mode, s.first_enabled, s.replies_enabled, s.daily_limit, s.enabled_at, s.last_poll_at, s.error,
     exists(select 1 from comment_templates where niche_id = n.id and video_id is null and approved_at is not null) as defaults_approved,
@@ -80,13 +82,57 @@ export const accounts = () => read(tx => tx<Account[]>`
       and (c.state in ('sending', 'sent', 'unknown') or (c.state = 'replied' and c.reply_id is null))
       and c.updated_at > now() - interval '24 hours') as sent
   from comment_settings s join channels ch on ch.id = s.channel_id join niches n on n.id = ch.niche_id
-  order by 6, ch.platform`.then(rows => [...rows]));
+  ${brand ? tx`where n.id = ${brand}` : tx``} order by 6, ch.platform`.then(rows => [...rows]));
+
+/** What people choose once for a brand. Each of its channels has its own copy, with its own start times. */
+export type CommentSettings = { mode: Mode; first: boolean; replies: boolean; limit: number };
+type SettingsRow = Pick<Account, 'channel_id' | 'account_id' | 'mode' | 'first_enabled' | 'replies_enabled' | 'daily_limit'>;
+
+/** The settings a brand's channels share. `same` is false while they still differ, and then these are the most careful of them. Null without any. */
+export function sharedSettings(rows: SettingsRow[]): CommentSettings & { same: boolean } | null {
+  const [first] = rows;
+  if (!first) return null;
+  const same = rows.every(r => r.mode === first.mode && r.first_enabled === first.first_enabled && r.replies_enabled === first.replies_enabled && r.daily_limit === first.daily_limit);
+  const mode = (['off', 'shadow', 'live'] as const).find(m => rows.some(r => r.mode === m))!;
+  return { same, mode, first: rows.every(r => r.first_enabled), replies: rows.every(r => r.replies_enabled), limit: Math.min(...rows.map(r => r.daily_limit)) };
+}
+
+/** Names exactly which channels and settings someone saw, so a save never lands on others. */
+export const seenSettings = (rows: SettingsRow[]) =>
+  JSON.stringify(rows.map(r => [r.channel_id, r.account_id, r.mode, r.first_enabled, r.replies_enabled, r.daily_limit]).sort());
+
+type Tx = postgres.TransactionSql;
+const settingsRows = (tx: Tx, where: postgres.Fragment) => tx<SettingsRow[]>`
+  select s.channel_id, s.account_id, s.mode, s.first_enabled, s.replies_enabled, s.daily_limit
+  from comment_settings s join channels c on c.id = s.channel_id where ${where} order by s.channel_id for update of s`;
+/** A brand's settings, locked. */
+export const lockSettings = (tx: Tx, brand: string) => settingsRows(tx, tx`c.niche_id = ${brand}`);
+
+/**
+ * Gives these channels the same settings. Turning comments on, or preview to live, starts a channel from now, so nothing
+ * earlier is ever answered automatically. So does turning on one of the two switches, for what it covers.
+ */
+export const applySettings = (tx: Tx, channels: string[], { mode, first, replies, limit }: CommentSettings) => tx`
+  update comment_settings s set mode = ${mode}, first_enabled = ${first}, replies_enabled = ${replies}, daily_limit = ${limit},
+    enabled_at = case when o.starts or (s.enabled_at is null and ${mode !== 'off'}) then now() else s.enabled_at end,
+    first_since = case when not ${first} then null when o.starts or not s.first_enabled then now() else coalesce(s.first_since, now()) end,
+    replies_since = case when not ${replies} then null when o.starts or not s.replies_enabled then now() else coalesce(s.replies_since, now()) end,
+    updated_at = now()
+  from (select channel_id, (mode = 'off' and ${mode !== 'off'}) or (mode = 'shadow' and ${mode === 'live'}) as starts
+    from comment_settings where channel_id = any(${channels}::uuid[])) o
+  where o.channel_id = s.channel_id`;
+
+/** Gives a channel that joined a brand the settings its others share. Without others, or while they differ, it keeps its own. */
+export async function adoptSettings(tx: Tx, channel: string, brand: string) {
+  const shared = sharedSettings(await settingsRows(tx, tx`c.niche_id = ${brand} and c.id <> ${channel}`));
+  if (shared?.same) await applySettings(tx, [channel], shared);
+}
 
 export const PAGE_SIZE = 20;
 export const QUEUES = {
   review: ['review'], issues: ['unknown', 'failed', 'quarantined'], queued: ['ready', 'sending', 'pending'], all: STATES,
 } satisfies Record<string, readonly State[]>;
-type Filter = { states: readonly State[]; id?: string; brand?: string; channel?: string; q?: string; page: number };
+type Filter = { states: readonly State[]; id?: string; brand?: string; platform?: string; q?: string; page: number };
 
 /** Viewer comments only: a null external_id is the first comment we post ourselves.
  *  Returns every page up to `page`, plus one more row so the last one knows what follows it. */
@@ -98,7 +144,7 @@ export const inbox = (filter: Filter) => read(async tx => {
     join niches n on n.id = ch.niche_id left join videos v on v.id = c.video_id
     join comment_settings s on s.channel_id = c.channel_id
     where c.external_id is not null ${filter.brand ? tx`and ch.niche_id = ${filter.brand}` : tx``}
-    ${filter.channel ? tx`and c.channel_id = ${filter.channel}` : tx``}
+    ${filter.platform ? tx`and ch.platform = ${filter.platform}` : tx``}
     ${filter.id ? tx`and c.id = ${filter.id}` : tx``}
     ${like ? tx`and (c.body ilike ${like} or c.post_id ilike ${like}
       or ${title} ilike ${like})` : tx``}`;
@@ -111,7 +157,7 @@ export const inbox = (filter: Filter) => read(async tx => {
     select c.id, c.channel_id, ch.platform, ch.integration_id as integration, n.id as brand_id,
       coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id, c.video_id,
       ${title} as title, coalesce(v.preview_url, c.post_preview) as preview_url, c.external_id, c.body, c.occurred_at,
-      c.state, c.response, c.manual, c.error, c.thread_id, c.reply_id, s.mode, n.status = 'paused' as brand_paused
+      c.state, c.response, c.manual, c.error, c.thread_id, c.reply_id, s.mode
     ${scope()} and c.state in ${tx([...filter.states])}
     order by c.occurred_at desc, c.id desc limit ${page * PAGE_SIZE + 1}`;
   return { rows, page, total, count };
@@ -130,8 +176,9 @@ export const conversation = ({ id, channel_id, external_id, thread_id }: Comment
     order by at`];
 });
 
-export const replyVideos = (brand: string) => read(tx => tx<{ id: string; title: string }[]>`
-  select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title
+/** A brand's library videos that can have replies of their own, and whether they do. */
+export const replyVideos = (brand: string) => read(tx => tx<{ id: string; title: string; has_bank: boolean }[]>`
+  select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, exists(select 1 from comment_templates ct where ct.video_id = v.id) as has_bank
   from videos v join tips t on t.id = v.tip_id
   where t.niche_id = ${brand} and (cardinality(v.post_ids) > 0
     or exists (select 1 from deliveries d where d.video_id = v.id and d.post_id is not null)

@@ -5,7 +5,7 @@ import { ALERTS, type AlertSettings } from './alerts';
 import { brandOf, state, text, tool, type Directory } from './assistant-tools';
 import { brandSettings, type Brand } from './brands';
 import { MAX_REPLY, type ChangeView, type Upload } from './chat';
-import { commentControl } from './comments';
+import { accounts, commentControl, seenSettings, sharedSettings } from './comments';
 import { alertSettings, read } from './data';
 import { platform, today, zoneLabel } from './format';
 import { captionLimit, postCopy, tagList } from './hashtags';
@@ -23,7 +23,7 @@ export type Action =
   | { type: 'comment'; id: string; move: 'reply' | 'ignore'; text?: string; version?: string }
   | { type: 'publish'; input: PublishInput; title: string }
   | { type: 'pause'; paused: boolean }
-  | { type: 'brand'; name: string; fields: Record<string, string> }
+  | { type: 'brand'; id: string; name: string; /** For saveBrand(). */ fields?: Record<string, string>; /** For saveComments(). */ comments?: Record<string, string> }
   | { type: 'alerts'; rules: Partial<Record<AlertKey, boolean>> };
 export type Offer = { targets: string[]; action: Action; view: ChangeView };
 
@@ -74,10 +74,9 @@ function step(action: keyof typeof POST_CARDS, post: Post, at: Date | null, { cl
   };
 }
 
-const commentRow = (id: string) => read(async tx => (await tx<{ state: string; response: string | null; live: boolean; active: boolean; paused: boolean }[]>`
-  select c.state, c.response, s.mode = 'live' as live, n.status = 'active' as active, p.comments_paused as paused
-  from comments c join comment_settings s on s.channel_id = c.channel_id join channels ch on ch.id = c.channel_id
-  join niches n on n.id = ch.niche_id cross join publication_control p where c.id = ${id}`)[0]);
+const commentRow = (id: string) => read(async tx => (await tx<{ state: string; response: string | null; live: boolean; paused: boolean }[]>`
+  select c.state, c.response, s.mode = 'live' as live, p.comments_paused as paused
+  from comments c join comment_settings s on s.channel_id = c.channel_id cross join publication_control p where c.id = ${id}`)[0]);
 
 type Render = {
   title: string; caption: string; brandId: string; preview: string; postedTo: string[];
@@ -104,11 +103,9 @@ async function nextSlot(brand: Brand, offered: Set<string>, zone: string) {
   return new Date(at);
 }
 
-function brandRows(brand: Brand, next: { replies: string | null; times: string[] | null; default_caption: string | null; hashtags: string | null }) {
+function brandRows(brand: Brand, next: { times: string[] | null; default_caption: string | null; hashtags: string | null }) {
   const times = (list: string[]) => list.map(daily).join(', ') || 'None';
-  const replies = (status: string) => status === 'active' ? 'On' : 'Paused';
   return [
-    { label: 'Comment replies', from: replies(brand.status), to: next.replies && replies(next.replies) },
     { label: 'Posting times', from: times(brand.times), to: next.times && times(next.times) },
     { label: 'Default caption', from: brand.default_caption || 'None', to: next.default_caption === null ? null : next.default_caption || 'None' },
     { label: 'Hashtags', from: brand.hashtags || 'None', to: next.hashtags === null ? null : next.hashtags || 'None' },
@@ -189,9 +186,8 @@ export const CHANGE_TOOLS = {
         offer({ targets, action: { type: 'comment', id: item.id, move: 'ignore' }, view: { comment, confirm: 'Ignore comment', dismiss: 'Keep it' } });
         return OFFERED;
       }
-      if (!row.live) return { error: "Replies are off for this account. The operator can turn them on in [Settings](/settings?view=comments)." };
+      if (!row.live) return { error: "Comments aren't live for this brand. The operator can set Sending to Live on the brand's page, from [Brands](/brands)." };
       if (row.paused) return { error: 'Comments are paused. Offer to resume them with pause first.' };
-      if (!row.active) return { error: 'This brand is paused. It has to be active before replies can go out.' };
       const reply = (words ?? row.response ?? '').trim();
       if (!reply) return { error: 'There is no suggested reply. Write one.' };
       if (reply.length > MAX_REPLY) return { error: `Keep the reply to ${MAX_REPLY} characters.` };
@@ -204,7 +200,7 @@ export const CHANGE_TOOLS = {
     needs: 'contributor',
     about: "Offers to post a finished video from list_videos that isn't scheduled yet, or a video the operator attached. For a contributor it is always a draft for approval. Null time picks the brand's next free time. Null title, caption and hashtags use the video's own with the brand's defaults. Call once per video.",
     input: z.object({
-      ref: z.string().describe('A video ref from list_videos, or an attached one, such as u1.'), brand: text('Brand or account name for an attached video, which needs one. Null for the others.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
+      ref: z.string().describe('A video ref from list_videos, or an attached one, such as u1.'), brand: text('Brand or channel name for an attached video, which needs one. Null for the others.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
       title: text('Up to 100 characters. An attached video needs one.'), caption: text('Without hashtags.'), hashtags: text('Separated by spaces.'),
       made_with_ai: z.boolean().nullable().describe("Whether AI made the video, which Instagram and YouTube may label. Only set it when the operator says so. Null repeats the brand's last Instagram post."),
     }),
@@ -227,8 +223,8 @@ export const CHANGE_TOOLS = {
         && !c.disabled && !c.reconnect && !render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier)).slice(0, MAX_CHANNELS);
       if (!targets.length) {
         const posted = live.filter(c => accounts.includes(c.id) && render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier));
-        return { error: posted.length ? `This video already has a post on ${posted.map(c => `${c.name}, ${platform(c.identifier).name}`).join(' and ')}. A video goes to each account once.`
-          : 'No connected account can take this video. The account may need reconnecting in [Channels](/channels).' };
+        return { error: posted.length ? `This video already has a post on ${posted.map(c => `${c.name}, ${platform(c.identifier).name}`).join(' and ')}. A video goes to each channel once.`
+          : 'No connected channel can take this video. It may need reconnecting in [Brands](/brands).' };
       }
       const at = when === 'now' ? new Date() : time ? parse(time) : await nextSlot(brand, slots, timeZone);
       if (!at) return { error: time ? 'Write the time as YYYY-MM-DDTHH:MM.' : 'There is no free time in the next two weeks. Ask for one.' };
@@ -285,12 +281,12 @@ export const CHANGE_TOOLS = {
   change_brand: tool({
     doing: 'Checking the brand', did: 'Checked the brand',
     needs: 'editor',
-    about: "Offers to change one brand's settings: whether its comment replies are on, its usual posting times in the workspace’s time zone, default caption and hashtags. The times are only suggested when scheduling; nothing posts by itself. Null leaves a setting as it is.",
+    about: "Offers to change one brand's settings: whether approved replies to comments go out automatically, its usual posting times in the workspace’s time zone, default caption and hashtags. The times are only suggested when scheduling; nothing posts by itself. Null leaves a setting as it is.",
     input: z.object({
-      brand: z.string(), replies: z.enum(['active', 'paused']).nullable(), times: z.array(z.string()).nullable().describe('Every time, HH:MM in 24 hours. Replaces the current list.'),
+      brand: z.string(), automatic_replies: z.boolean().nullable().describe('When off, comments wait for a person.'), times: z.array(z.string()).nullable().describe('Every time, HH:MM in 24 hours. Replaces the current list.'),
       default_caption: text('Up to 1,000 characters. Empty clears it.'), hashtags: text('Up to 300 characters. Empty clears them.'),
     }),
-    async run({ brand: name, ...next }, { brands, offer }) {
+    async run({ brand: name, automatic_replies: replies, ...next }, { brands, offer }) {
       const match = brandOf(brands, name);
       const brand = (await brandSettings()).find(b => b.id === match?.id);
       if (!match || !brand) return { error: `No brand called ${name}. Brands: ${names(brands)}.` };
@@ -298,15 +294,24 @@ export const CHANGE_TOOLS = {
       if ((next.default_caption?.length ?? 0) > 1000 || (next.hashtags?.length ?? 0) > 300) return { error: 'The default caption or hashtags are too long.' };
       const times = next.times && [...new Set(next.times)].sort();
       const rows = brandRows(brand, { ...next, times });
+      const settings = replies === null ? [] : await accounts(brand.id), shared = sharedSettings(settings);
+      if (replies !== null && !shared) return { error: 'This brand has no channel with comment settings yet. They appear within 15 minutes of connecting one.' };
+      if (replies !== null && !shared!.same) return { error: `The channels of ${brand.name} still have different comment settings. The operator has to save them once on [its page](/brands/${brand.id}).` };
+      const switched = replies !== null && shared!.replies !== replies;
+      const fields = rows.length > 0;
+      const word = (on: boolean) => on ? 'On' : 'Off';
+      if (switched) rows.unshift({ label: 'Automatic replies', from: word(!replies), to: word(replies) });
       if (!rows.length) return { error: 'It is already set that way.' };
       offer({
         targets: [`brand:${brand.id}`],
-        action: { type: 'brand', name: brand.name, fields: {
-          niche: brand.id, version: brand.version, brand_name: brand.name, status: next.replies ?? brand.status, times: (times ?? brand.times).join(','),
-          default_caption: next.default_caption ?? brand.default_caption, hashtags: next.hashtags ?? brand.hashtags,
-        } },
+        action: { type: 'brand', id: brand.id, name: brand.name,
+          ...(fields && { fields: { niche: brand.id, version: brand.version, times: (times ?? brand.times).join(','),
+            default_caption: next.default_caption ?? brand.default_caption, hashtags: next.hashtags ?? brand.hashtags } }),
+          ...(switched && { comments: { brand: brand.id, seen: seenSettings(settings), mode: shared!.mode, limit: String(shared!.limit), ...(shared!.first && { first: 'on' }), ...(replies && { replies: 'on' }) } }),
+        },
         view: { items: [{ title: brand.name, detail: [...new Set(match.accounts.map(a => a.name))].filter(n => n !== brand.name).join(', ') }], rows, confirm: 'Save changes', dismiss: 'Keep as is',
-          note: next.replies === 'paused' && brand.status === 'active' ? 'Scheduled posts still go out, with a first comment where that is on.' : undefined },
+          note: switched && !replies ? 'New comments wait in the inbox. First comments still go out where they are on.'
+            : switched && shared!.mode !== 'live' ? 'Nothing is sent until Sending is set to Live on the brand’s page.' : undefined },
       });
       return OFFERED;
     },

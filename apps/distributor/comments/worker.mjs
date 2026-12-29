@@ -149,8 +149,24 @@ async function connect(sql, account) {
 // The sealed sign-in that only changes when someone reconnects, unlike YouTube's hourly access token.
 const lasting = account => account.platform === 'youtube' ? account.refresh_token : account.access_token;
 
+// A brand's channels share their comment settings, so a new one gets those of the others, from now on. While they still
+// differ, or without others, it stays off until someone saves the brand's settings.
+async function joinBrand(sql, c) {
+  try {
+    await sql`update comment_settings s set mode = b.mode, first_enabled = b.first, replies_enabled = b.replies, daily_limit = b.daily_limit, updated_at = now(),
+        enabled_at = case when b.mode <> 'off' then now() end, first_since = case when b.first then now() end, replies_since = case when b.replies then now() end
+      from (select min(o.mode) as mode, bool_and(o.first_enabled) as first, bool_and(o.replies_enabled) as replies, min(o.daily_limit) as daily_limit
+        from comment_settings o join channels c on c.id = o.channel_id where c.niche_id = ${c.niche_id} and c.id <> ${c.id}
+        having count(*) > 0 and count(distinct (o.mode, o.first_enabled, o.replies_enabled, o.daily_limit)) = 1) b
+      where s.channel_id = ${c.id}`;
+  } catch (error) {
+    // Another workspace already answers this account's comments, so here it stays off.
+    if (error.constraint_name !== 'comment_settings_active') throw error;
+  }
+}
+
 async function registered(sql) {
-  const channels = await sql`select c.id, c.platform, c.integration_id, s.account_id, s.error
+  const channels = await sql`select c.id, c.niche_id, c.platform, c.integration_id, s.account_id, s.error
     from channels c left join comment_settings s on s.channel_id = c.id`;
   const connected = [];
   for (const c of channels) {
@@ -169,6 +185,7 @@ async function registered(sql) {
         continue;
       }
       await sql`insert into comment_settings (channel_id, account_id) values (${c.id}, ${account.external_id}) on conflict do nothing`;
+      await joinBrand(sql, c);
     }
     if (c.error === connectionError) {
       await sql`update comment_settings set error = null where channel_id = ${c.id} and error = ${c.error}`;
@@ -183,10 +200,9 @@ async function run(sql, until) {
   await sql`update comments set state = 'unknown', error = 'Interrupted send. Check the platform.', updated_at = now()
     where state = 'sending' and updated_at < now() - interval '10 minutes'`;
   await sql`delete from comments where created_at < now() - interval '30 days'`;
-  // A paused brand still loads comments and posts first comments; only replies need it active.
   // 10 minutes leaves room for jitter in the timer's 15, and stops the run after each post from reading everything again.
   // Longest waiting first, so running out of time doesn't always skip the same channels.
-  const channels = await sql`select s.*, n.status, n.workspace_id, c.integration_id, c.platform, c.niche_id,
+  const channels = await sql`select s.*, n.workspace_id, c.integration_id, c.platform, c.niche_id,
       (s.last_poll_at is null or s.last_poll_at <= now() - interval '10 minutes') as poll_due,
       exists (select 1 from comments j where j.channel_id = s.channel_id and j.state in ('pending','ready')) as queued
     from comment_settings s join channels c on c.id = s.channel_id join niches n on n.id = c.niche_id

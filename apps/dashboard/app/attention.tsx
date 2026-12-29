@@ -1,4 +1,4 @@
-import { CircleAlert, FileCheck, Link2Off, MessageSquare, RadioTower, type LucideIcon } from 'lucide-react';
+import { CircleAlert, FileCheck, Layers, Link2Off, MessageSquare, type LucideIcon } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { waitingComments } from '../lib/comments';
@@ -33,8 +33,8 @@ export async function Attention() {
   const blocked = broken.reduce((n, c) => n + (queued.get(c.id)?.length ?? 0), 0);
   const items: Item[] = [];
   if (owner && connected && !connected.length) items.push({
-    icon: RadioTower, title: 'Connect your first account',
-    detail: 'YouTube, Facebook or Instagram', action: 'Open channels', href: '/channels',
+    icon: Layers, title: 'Connect your first channel',
+    detail: 'YouTube, Instagram or Facebook, inside a brand', action: 'Open brands', href: '/brands',
   });
   if (failures.length) {
     const [latest] = failures;
@@ -60,10 +60,10 @@ export async function Attention() {
     const [first] = broken;
     items.push({
       icon: Link2Off, color: 'text-warning',
-      title: broken.length > 1 ? `${broken.length} accounts are disconnected`
+      title: broken.length > 1 ? `${broken.length} channels are disconnected`
         : `${first.name} is ${first.disabled ? 'turned off for' : 'disconnected from'} ${platform(first.identifier).name}`,
       detail: blocked ? `${count(blocked, 'scheduled post')} can’t go out` : 'New posts can’t go out',
-      action: owner && broken.length === 1 && !first.disabled ? 'Reconnect' : 'Open channels', href: '/channels',
+      action: owner && broken.length === 1 && !first.disabled ? 'Reconnect' : 'Open brands', href: '/brands',
     });
   }
   if (!items.length) return null;

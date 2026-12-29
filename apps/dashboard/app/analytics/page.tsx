@@ -35,7 +35,7 @@ async function Loaded({ searchParams }: Search) {
 async function Actions({ searchParams }: Search) {
   const { day, report } = await load(searchParams);
   if (!report) return null;
-  return <><FilterMenu options={report.options} today={day} shown={report.accounts.length} /><ExportMenu disabled={!report.accounts.length} /></>;
+  return <><FilterMenu options={report.options} today={day} shown={report.brands.length} /><ExportMenu disabled={!report.accounts.length} /></>;
 }
 
 async function Analytics({ searchParams }: Search) {

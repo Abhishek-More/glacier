@@ -18,8 +18,11 @@ export default {
     return [
       { source: '/system', destination: '/settings', permanent: false },
       { source: '/analytics/more', destination: '/analytics', permanent: false },
-      { source: '/comments', has: [{ type: 'query', key: 'view', value: 'accounts' }], destination: '/settings?view=comments', permanent: false },
-      { source: '/automation', destination: '/channels', permanent: false },
+      { source: '/comments', has: [{ type: 'query', key: 'view', value: 'accounts' }], destination: '/brands', permanent: false },
+      { source: '/settings', has: [{ type: 'query', key: 'view', value: 'comments' }], destination: '/brands', permanent: false },
+      { source: '/channels', destination: '/brands', permanent: false },
+      { source: '/channels/meta', destination: '/brands/meta', permanent: false },
+      { source: '/automation', destination: '/brands', permanent: false },
       { source: '/pipelines/:path*', destination: '/videos/:path*', permanent: false },
     ];
   },

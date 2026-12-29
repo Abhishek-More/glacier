@@ -1,8 +1,9 @@
 import 'server-only';
 import type postgres from 'postgres';
-import { currentLinks, savedChannels } from './channel-mapping';
+import { savedChannels } from './channel-mapping';
+import { adoptSettings } from './comments';
 import { read } from './data';
-import { currentChannels } from './posts';
+import { chartColor, platform } from './format';
 import { zone } from './zone';
 
 type Tx = postgres.TransactionSql;
@@ -12,10 +13,9 @@ export type Brand = {
   /** Changes with every save, so one editor can't overwrite another's. */
   version: string;
   name: string;
+  color: string;
   /** Its first name, which people may still use in chat. */
   niche: string;
-  /** Paused holds comment replies, not posts or first comments. */
-  status: 'active' | 'paused';
   /** Usual 'HH:MM' posting times in the workspace's zone, which Compose suggests. */
   times: string[];
   default_caption: string;
@@ -44,45 +44,52 @@ export const lastMadeWithAi = (tx: Tx) => tx`coalesce((select p.made_with_ai fro
 
 export async function brandSettings() {
   const local = await zone();
-  return read(async tx => [...await tx<Brand[]>`
-    select n.id, n.xmin::text as version, coalesce(nullif(n.brand_name, ''), n.name) as name, n.name as niche, n.status,
+  const rows = await read(async tx => [...await tx<Omit<Brand, 'color'>[]>`
+    select n.id, n.xmin::text as version, coalesce(nullif(n.brand_name, ''), n.name) as name, n.name as niche,
       ${localTimes(tx, local)} as times, n.default_caption, n.hashtags, ${lastMadeWithAi(tx)} as made_with_ai, ${savedChannels(tx)} as channels
-    from niches n order by 3`]);
+    from niches n order by lower(coalesce(nullif(n.brand_name, ''), n.name))`]);
+  // The same order and colors as in Publishing.
+  return rows.map((row, i): Brand => ({ ...row, color: chartColor(i % 6 + 1) }));
 }
 
-/** The brand with this name, made if there is none. */
-async function named(tx: Tx, name: string) {
-  const [known] = await tx<{ id: string }[]>`select id from niches where lower(coalesce(nullif(brand_name, ''), name)) = ${name.toLowerCase()} order by created_at limit 1`;
-  if (known) return known.id;
+/** What is scheduled on each channel that has something: how many posts, and when the first goes out. */
+export const upcoming = () => read(async tx => new Map((await tx<{ id: string; queued: number; next: Date }[]>`
+  select account_id as id, count(*)::int as queued, min(publish_at) as next from posts where state = 'queued' and publish_at > now() group by 1`)
+  .map(({ id, ...row }) => [id, row])));
+
+/** Makes a brand. Null when there already is one with this name. */
+export async function addBrand(tx: Tx, name: string) {
+  if (await nameTaken(tx, name)) return null;
   const [made] = await tx<{ id: string }[]>`insert into niches (slug, name, brand_name, voice) values (gen_random_uuid()::text, ${name}, ${name}, '') returning id`;
   return made.id;
 }
 
-/** Gives newly connected accounts a brand: the one that matches by name, or a new one. Accounts that have one keep it. */
-export async function giveBrands(tx: Tx, ids: string[]) {
-  const live = await currentChannels(tx);
-  for (const { id, identifier, name } of live.filter(c => ids.includes(c.id))) {
-    // Again each time, so a Page and its Instagram account connected together share the brand the first one made.
-    const brand = (await currentLinks(tx, live)).get(id)?.brandId ?? await named(tx, name.trim().slice(0, 80) || 'My brand');
-    await tx`insert into channels (niche_id, platform, integration_id, automated) values (${brand}, ${identifier}, ${id}, false)
-      on conflict (integration_id) do nothing`;
-  }
+export async function nameTaken(tx: Tx, name: string, except: string | null = null) {
+  const [taken] = await tx`select 1 from niches where lower(coalesce(nullif(brand_name, ''), name)) = lower(${name}) and id is distinct from ${except}::uuid`;
+  return !!taken;
+}
+export const taken = (name: string) => `You already have a brand called ${name}.`;
+
+/** Why a brand can't take a channel on this platform, or ''. Keeps it from getting another one until this transaction ends. */
+export async function noRoom(tx: Tx, brand: string, network: string) {
+  const [row] = await tx<{ name: string }[]>`select coalesce(nullif(brand_name, ''), name) as name from niches where id = ${brand} for update`;
+  if (!row) return 'This brand no longer exists. Reload the page.';
+  const [other] = await tx`select 1 from channels where niche_id = ${brand} and platform = ${network}`;
+  return other ? `${row.name} already has a channel on ${platform(network).name}.` : '';
 }
 
-/** Moves an account to a brand, by id or by name. Returns a problem to show, or ''. */
+/** Puts a connected channel in a brand, by id or in a new one by name. Its posts and comments come along. Returns a problem to show, or ''. */
 export async function moveToBrand(tx: Tx, id: string, to: { id: string } | { name: string }) {
   const [account] = await tx<{ platform: string }[]>`select platform from accounts where id = ${id} and disconnected_at is null for update`;
-  if (!account) return 'This account is no longer connected.';
-  const brand = 'name' in to ? await named(tx, to.name) : (await tx<{ id: string }[]>`select id from niches where id = ${to.id}`)[0]?.id;
-  if (!brand) return 'This brand no longer exists. Reload the page.';
+  if (!account) return 'This channel is no longer connected.';
   const [old] = await tx<{ niche_id: string }[]>`select niche_id from channels where integration_id = ${id}`;
-  if (old?.niche_id === brand) return '';
-  await tx`insert into channels (niche_id, platform, integration_id, automated) values (${brand}, ${account.platform}, ${id}, false)
-    on conflict (integration_id) do update set niche_id = excluded.niche_id, automated = false`;
-  // Nothing is lost: a brand with settings, replies, topics or products of its own stays.
-  if (old) await tx`delete from niches n where id = ${old.niche_id} and default_caption = '' and hashtags = '' and publish_times = '{}'
-    and not exists (select 1 from channels where niche_id = n.id)
-    and not exists (select 1 from tips where niche_id = n.id) and not exists (select 1 from products where niche_id = n.id)
-    and not exists (select 1 from comment_templates where niche_id = n.id)`;
+  if ('id' in to && old?.niche_id === to.id) return '';
+  const brand = 'name' in to ? await addBrand(tx, to.name) : to.id;
+  if (!brand) return taken((to as { name: string }).name);
+  const problem = await noRoom(tx, brand, account.platform);
+  if (problem) return problem;
+  const [channel] = await tx<{ id: string }[]>`insert into channels (niche_id, platform, integration_id, automated) values (${brand}, ${account.platform}, ${id}, false)
+    on conflict (integration_id) do update set niche_id = excluded.niche_id, automated = false returning id`;
+  await adoptSettings(tx, channel.id, brand);
   return '';
 }

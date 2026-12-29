@@ -9,7 +9,7 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
 import type { Bank, Reply } from '../../lib/comments';
-import { approveBank, revokeBank, saveBank, type Result } from './actions';
+import { approveBank, revokeBank, saveBank, type Result } from '../comments/actions';
 
 type Topic = { name: string; description: string; keyword: string; variations: string[] };
 function groupTopics(replies: Reply[]) {
@@ -61,22 +61,22 @@ export function BankEditor({ brand, brandId, video, bank, editor }: {
   return <form action={run}>
     {bank ? <><input type="hidden" name="id" value={bank.id} /><input type="hidden" name="version" value={bank.version} /></>
       : video ? <input type="hidden" name="video" value={video.id} /> : <input type="hidden" name="brand" value={brandId} />}
-    <div className="space-y-2 border-b py-6">
+    <div className="space-y-2 border-b pb-6">
       <div className="flex items-center gap-3 text-muted-foreground">{brand}
         <Status tone={bank?.approved_at ? 'neutral' : 'warning'}>{bank?.approved_at ? 'Approved' : bank ? 'Draft' : 'New set'}</Status>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">{video?.title ?? 'Brand default'}</h2>
+        <h2 className="text-xl font-semibold tracking-tight">{video?.title ?? 'First comment and replies'}</h2>
         {video && <Link className="flex items-center gap-1 font-medium text-primary" href={`/videos/${video.id}`}>Open video <ArrowUpRight size={14} /></Link>}
       </div>
-      <p className="text-muted-foreground">{video ? `Once approved, these replies take priority over ${brand} defaults for this video.` : 'Used for manual posts and topics not covered by a video’s approved replies.'}</p>
+      <p className="text-muted-foreground">{video ? `Once approved, these come first for this video. ${brand}’s own cover the rest.` : `What Glacier may post on all of ${brand}’s channels.`}</p>
     </div>
     <fieldset disabled={pending}>
       <div className="space-y-2 border-b py-5">
         <div className="flex items-center justify-between"><h3 className="text-base font-semibold">First comment</h3>{editButton('first')}</div>
         {editing === 'first' ? <Textarea aria-label="First comment" maxLength={500} value={first} onChange={e => { setFirst(e.target.value); setDirty(true); }}
-          placeholder={video ? 'Leave empty to use the approved brand default.' : 'Posted once on each new post. Leave empty for none.'} />
-          : <p className="whitespace-pre-wrap">{first || (video ? 'Use the approved brand default.' : 'No first comment.')}</p>}
+          placeholder={video ? 'Leave empty to use the brand’s.' : 'Posted once on each new post. Leave empty for none.'} />
+          : <p className="whitespace-pre-wrap">{first || (video ? 'The brand’s own is used.' : 'No first comment.')}</p>}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 pt-5 pb-2">
         <h3 className="text-base font-semibold">Replies by topic</h3>

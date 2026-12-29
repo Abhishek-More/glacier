@@ -1,4 +1,5 @@
-import { CalendarDays, ChartLine, Clapperboard, LayoutGrid, MessageSquare, RadioTower, Settings, Wallet } from 'lucide-react';
+import { CalendarDays, ChartLine, ChevronRight, Clapperboard, Layers, LayoutGrid, MessageSquare, Settings, Wallet } from 'lucide-react';
+import Link from 'next/link';
 import { cn } from '../lib/utils';
 import { SidebarTrigger } from './ui/sidebar';
 
@@ -10,7 +11,7 @@ export const NAV = {
   ],
   Social: [
     { href: '/publishing', label: 'Publishing', icon: CalendarDays },
-    { href: '/channels', label: 'Channels', icon: RadioTower },
+    { href: '/brands', label: 'Brands', icon: Layers },
     { href: '/comments', label: 'Comments', icon: MessageSquare },
   ],
   Insights: [
@@ -43,12 +44,14 @@ export function Logo({ className }: { className?: string }) {
  * The bar at the top of every page. On phones `tabs` move to their own row below it, which scrolls sideways.
  * It lives here because shell.tsx only works on the server, and Overview draws its header in the browser.
  */
-export function PageHeader({ title, count, tabs, children }: { title?: string; count?: React.ReactNode; tabs?: React.ReactNode; children?: React.ReactNode }) {
+export function PageHeader({ title, back, count, tabs, children }: { title?: string; back?: { href: string; label: string }; count?: React.ReactNode; tabs?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="flex shrink-0 items-center border-b max-md:flex-wrap">
       {/* The header's height includes its 1px line. */}
       <div className={cn('flex h-[calc(var(--header-height)-1px)] min-w-0 items-center gap-1.5 pr-3 pl-2.5 max-md:flex-1', tabs && 'md:shrink-0')}>
         <SidebarTrigger />
+        {back && <><Link href={back.href} className="shrink-0 truncate rounded-sm font-medium text-muted-foreground hover:text-foreground focus-ring max-md:max-w-32">{back.label}</Link>
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden /></>}
         <h1 className="truncate text-sm font-medium">{title}</h1>
         {count !== undefined && <span className="ml-0.5 text-muted-foreground tabular-nums">{count}</span>}
       </div>

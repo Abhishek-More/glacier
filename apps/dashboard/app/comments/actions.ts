@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import postgres from 'postgres';
 import { z } from 'zod';
-import { BankContent, isId, type Mode, type Reply, type State } from '../../lib/comments';
+import { applySettings, BankContent, isId, lockSettings, seenSettings, type Mode, type Reply, type State } from '../../lib/comments';
 import { write } from '../../lib/data';
 import { requireWrite } from '../../lib/studio';
 
@@ -18,13 +18,13 @@ async function guarded(run: () => Promise<Result>): Promise<Result> {
     return await run();
   } catch (error) {
     if (error instanceof postgres.PostgresError && error.constraint_name === 'comment_settings_active') {
-      return { ok: false, text: 'Someone else on Glacier already handles comments for this account. They have to turn it off or disconnect it first.' };
+      return { ok: false, text: 'Someone else on Glacier already handles comments for one of these channels. They have to turn it off or disconnect it first.' };
     }
     console.error(error);
     return { ok: false, text: SAVE_FAILED };
   } finally {
     revalidatePath('/comments');
-    revalidatePath('/settings');
+    revalidatePath('/brands', 'layout');
   }
 }
 
@@ -39,55 +39,30 @@ export async function setCommentsPaused(_: Result, form: FormData): Promise<Resu
 }
 
 const MODES = ['off', 'shadow', 'live'] as const;
-const flag = z.enum(['true', 'false']).transform(v => v === 'true');
 const Settings = z.object({
-  channel: z.uuid(),
+  brand: z.uuid(),
   mode: z.enum(MODES),
   first: z.literal('on').optional(),
   replies: z.literal('on').optional(),
   limit: z.coerce.number().int('Use a whole number for the daily limit.').min(1, 'Allow at least 1 reply a day.').max(500, 'The daily limit is at most 500.'),
-  authorize: z.string().optional(),
-  // What the operator saw; any change since then is refused so nobody overwrites a newer setting.
-  seen_account: z.string(),
-  seen_mode: z.enum(MODES),
-  seen_first: flag,
-  seen_replies: flag,
-  seen_limit: z.coerce.number().int(),
+  authorize: z.literal('on').optional(),
+  // The channels and settings the operator saw. If any changed since then, the save is refused so nobody overwrites a newer one.
+  seen: z.string(),
 });
 
-/**
- * Saves one account's comment automation under a row lock. Going live needs explicit authorization of this exact native
- * account. Turning automation on, or shadow to live, moves the activation cutoff so nothing earlier (shadow included) is
- * ever answered automatically; enabling a feature moves its own cutoff. Comments load whenever the mode isn't off.
- */
-export async function saveSettings(_: Result, form: FormData): Promise<Result> {
+/** Saves the comment settings of all of a brand's channels under a row lock. Going live needs authorization for exactly the channels that were shown. */
+export async function saveComments(_: Result, form: FormData): Promise<Result> {
   return guarded(async () => {
     const parsed = Settings.safeParse(Object.fromEntries(form));
     if (!parsed.success) return { ok: false, text: parsed.error.issues[0].message };
-    const s = parsed.data;
-    const first = !!s.first;
-    const replies = !!s.replies;
+    const { brand, seen, authorize, mode, first, replies, limit } = parsed.data;
     return write(async tx => {
-      const [row] = await tx<{ account_id: string; mode: Mode; first_enabled: boolean; replies_enabled: boolean; daily_limit: number }[]>`
-        select account_id, mode, first_enabled, replies_enabled, daily_limit from comment_settings where channel_id = ${s.channel} for update`;
-      if (!row) return { ok: false, text: 'This account is no longer registered. Reload the page.' };
-      if (row.account_id !== s.seen_account || row.mode !== s.seen_mode || row.first_enabled !== s.seen_first
-        || row.replies_enabled !== s.seen_replies || row.daily_limit !== s.seen_limit) {
-        return { ok: false, text: 'These settings changed since you opened them. Reload and check them again.' };
-      }
-      if (s.mode === 'live' && row.mode !== 'live' && s.authorize !== row.account_id) {
-        return { ok: false, text: 'Authorize live replies for this account before going live.' };
-      }
-      const activate = (row.mode === 'off' && s.mode !== 'off') || (row.mode === 'shadow' && s.mode === 'live');
-      const firstOn = activate || !row.first_enabled;
-      const repliesOn = activate || !row.replies_enabled;
-      await tx`update comment_settings set mode = ${s.mode}, first_enabled = ${first}, replies_enabled = ${replies}, daily_limit = ${s.limit},
-          enabled_at = case when ${activate} or (enabled_at is null and ${s.mode !== 'off'}) then now() else enabled_at end,
-          first_since = case when not ${first} then null when ${firstOn} then now() else coalesce(first_since, now()) end,
-          replies_since = case when not ${replies} then null when ${repliesOn} then now() else coalesce(replies_since, now()) end,
-          updated_at = now()
-        where channel_id = ${s.channel}`;
-      return { ok: true, text: s.mode === 'live' && row.mode !== 'live' ? 'Live. New comments from now on can get approved replies.' : 'Settings saved.' };
+      const rows = await lockSettings(tx, brand);
+      if (!rows.length || seenSettings(rows) !== seen) return { ok: false, text: 'These settings changed since you opened them. Reload and check them again.' };
+      const live = mode === 'live' && rows.some(r => r.mode !== 'live');
+      if (live && !authorize) return { ok: false, text: 'Authorize public comments before going live.' };
+      await applySettings(tx, rows.map(r => r.channel_id), { mode, first: !!first, replies: !!replies, limit });
+      return { ok: true, text: live ? 'Live. New comments from now on can get approved replies.' : 'Settings saved.' };
     });
   });
 }
@@ -202,16 +177,15 @@ export async function moderate(form: FormData): Promise<Result> {
     if (!text) return { ok: false, text: 'Write the reply first.' };
     if (text.length > 500) return { ok: false, text: 'Keep replies to 500 characters.' };
     return write(async tx => {
-      // Settings and pause are read under lock: a manual reply is only queued while this account is live and nothing is paused.
-      const [row] = await tx<{ mode: Mode; paused: boolean; active: boolean }[]>`
-        select s.mode, p.comments_paused as paused, n.status = 'active' as active
+      // Settings and pause are read under lock: a manual reply is only queued while this channel is live and nothing is paused.
+      const [row] = await tx<{ mode: Mode; paused: boolean }[]>`
+        select s.mode, p.comments_paused as paused
         from comments c join comment_settings s on s.channel_id = c.channel_id
-        join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id cross join publication_control p
-        where c.id = ${id} and c.state = ${seen} for update of c, s for share of p, n`;
+        cross join publication_control p
+        where c.id = ${id} and c.state = ${seen} for update of c, s for share of p`;
       if (!row) return stale;
-      if (row.mode !== 'live') return { ok: false, text: 'This account isn’t live. Turn on live replies in Settings first.' };
+      if (row.mode !== 'live') return { ok: false, text: 'This brand isn’t live. Set Sending to Live in its settings first.' };
       if (row.paused) return { ok: false, text: 'Comments are paused. Resume them before replying.' };
-      if (!row.active) return { ok: false, text: 'Replies are paused for this brand. Turn them on in Channels first.' };
       const [queued] = await tx<{ version: string }[]>`update comments set state = 'ready', manual = true, response = ${text},
         error = null, updated_at = now() where id = ${id} returning xmin::text as version`;
       return { ok: true, text: move.done, version: queued.version };

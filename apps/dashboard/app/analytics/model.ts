@@ -25,7 +25,7 @@ export type Account = Summary & {
   /** Daily views over the last 14 whole days, up to the end of the range. */
   spark: Series;
 };
-export type Brand = Summary & { id: string; name: string; color: string; channelIds: string[] };
+export type Brand = Summary & Pick<Account, 'momentum' | 'spark'> & { id: string; name: string; color: string; channelIds: string[]; platforms: string[] };
 
 export type Series = (number | null)[];
 export type Metric = 'views' | 'followers' | 'posts' | 'engagement';
@@ -36,7 +36,7 @@ export type Chart = {
   points: Span[]; weekly: boolean;
   /** Lifetime views of posts by the day they went out, because no channel here has daily views. */
   byPost: boolean;
-  stacks: Stack[]; by: 'brand' | 'channel';
+  stacks: Stack[]; by: 'brand' | 'platform';
   lines: { followers: Series; engagement: Series };
   /** The comparison, point for point. Empty spots are days some channel has no number for. */
   before: Record<Metric, Series> | null;
@@ -79,7 +79,7 @@ export type Report = {
   gaps: string[];
   days: number;
   filter: Filter;
-  options: { brands: { id: string; name: string; color: string }[]; channels: { id: string; name: string; identifier: string }[]; platforms: string[]; tags: Tag[] };
+  options: { brands: { id: string; name: string; color: string }[]; platforms: string[]; tags: Tag[] };
   accounts: Account[]; brands: Brand[];
   total: Summary; previous: Values & { net: number | null };
   /** Numbers only YouTube gives per day, kept apart from the totals. */
@@ -132,7 +132,6 @@ export const kept = ({ followers, lost }: Pick<Values, 'followers' | 'lost'>) =>
 export function filterText({ filter, options }: Pick<Report, 'filter' | 'options'>) {
   return [
     words.format(options.brands.filter(b => filter.brands.includes(b.id)).map(b => b.name)),
-    words.format(options.channels.filter(c => filter.channels.includes(c.id)).map(c => `${c.name} on ${platform(c.identifier).name}`)),
     words.format(filter.platforms.map(p => platform(p).name)),
   ].filter(Boolean).join(', ');
 }

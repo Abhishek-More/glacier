@@ -86,7 +86,7 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   }));
   if (!destinations.length) return <UnavailableComposer>
     <Panel title="No channels">
-      <Empty>Connect a YouTube, Instagram or Facebook account on <Link href="/channels" className="text-primary">Channels</Link> first.</Empty>
+      <Empty>Create a brand and connect its channels on <Link href="/brands" className="text-primary">Brands</Link> first.</Empty>
     </Panel>
   </UnavailableComposer>;
 

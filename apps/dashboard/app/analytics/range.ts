@@ -76,13 +76,13 @@ export function toQuery(params: string | URLSearchParams): Query {
 }
 
 /** Ids as the URL has them. An empty list means all. The report drops ones it doesn't know. `tag` narrows posts, for the assistant. */
-export type Filter = { brands: string[]; channels: string[]; platforms: string[]; tag: string | null };
-export const EVERYTHING: Filter = { brands: [], channels: [], platforms: [], tag: null };
+export type Filter = { brands: string[]; platforms: string[]; tag: string | null };
+export const EVERYTHING: Filter = { brands: [], platforms: [], tag: null };
 
-/** Reads any number of ?brand=, ?channel= and ?platform=. */
+/** Reads any number of ?brand= and ?platform=. */
 export function parseFilter(query: Query): Filter {
   const all = (value: Query[string]) => [value ?? []].flat();
-  return { brands: all(query.brand), channels: all(query.channel), platforms: all(query.platform), tag: null };
+  return { brands: all(query.brand), platforms: all(query.platform), tag: null };
 }
 
 /** Parameters to set. Null removes one. */

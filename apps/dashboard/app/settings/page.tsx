@@ -1,4 +1,4 @@
-import { CalendarDays, ChartLine, Database, MessageSquare, RadioTower, Wallet, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ChartLine, Database, Layers, MessageSquare, Wallet, type LucideIcon } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import { headers } from 'next/headers';
 import Link from 'next/link';
@@ -6,6 +6,7 @@ import { Suspense } from 'react';
 import { Status, type Tone } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
+import { Column, Row } from '../../components/settings';
 import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
@@ -21,14 +22,14 @@ import { isDemo } from '../../lib/session';
 import { can, publicOrigin, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { zone, ZONES } from '../../lib/zone';
+import { connectHref } from '../brands/connection';
 import { Alerts } from './alerts';
 import { Checked } from './client';
-import { CommentSettings } from './comments';
 import { People } from './people';
 import { Team } from './team';
 import { TimeZone } from './time-zone';
 
-type View = 'general' | 'team' | 'comments' | 'health' | 'people';
+type View = 'general' | 'team' | 'health' | 'people';
 type Issue = { id: string; name: string; reason: string; platform?: string; action?: React.ReactNode };
 type Check = { now: string; last?: Date | number | null; status: string; tone: Tone; issues?: Issue[] };
 type Result<T extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<T>> | null;
@@ -60,7 +61,6 @@ async function Tabs({ view }: { view: View }) {
   const all = [
     { key: 'general', label: 'General', href: '/settings' },
     { key: 'team', label: 'Team', href: '/settings?view=team' },
-    { key: 'comments', label: 'Comments', href: '/settings?view=comments' },
     { key: 'health', label: 'System health', href: '/settings?view=health' },
     { key: 'people', label: 'People', href: '/settings?view=people' },
   ];
@@ -71,28 +71,11 @@ async function Tabs({ view }: { view: View }) {
 const Frame = ({ view, header, children }: { view: View; header?: React.ReactNode; children: React.ReactNode }) =>
   <Shell section="/settings" tabs={<Tabs view={view} />} header={header} flush>{children}</Shell>;
 
-/** The centered column of a view that isn't a list. `wide` leaves room for a table. */
-const Column = ({ wide, children }: { wide?: boolean; children: React.ReactNode }) => <div className="px-4 pt-6 pb-10 md:px-5 md:pt-10">
-  <div className={cn('mx-auto flex flex-col', wide ? 'max-w-220 gap-6' : 'max-w-170 gap-9')}>{children}</div>
-</div>;
-
-/** A setting with its control at the right, or below when a phone has no room for it. */
-const Row = ({ title, detail, children }: { title: string; detail: React.ReactNode; children?: React.ReactNode }) =>
-  <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-3.5 py-3 @xl/main:flex-nowrap">
-    <div className="min-w-0 flex-1 basis-60">
-      <h3 className="font-medium">{title}</h3>
-      <p className="mt-0.5 text-muted-foreground">{detail}</p>
-    </div>
-    {children}
-  </div>;
-
 async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchParams'>) {
   'use cache: private';
   cacheLife('page');
-  const raw = await searchParams;
-  const { view } = raw;
+  const { view } = await searchParams;
   if (view === 'health') return <Health />;
-  if (view === 'comments') return <Frame view="comments"><CommentSettings raw={raw} /></Frame>;
   const list = view === 'people' && await settle(people());
   if (list) return <Frame view="people"><Column wide><People list={list} address={publicOrigin(await headers())} /></Column></Frame>;
   const members = view === 'team' && await settle(team());
@@ -124,7 +107,7 @@ async function Health() {
   ]);
   const services: [string, LucideIcon, string | null, Check][] = [
     ['Publishing', CalendarDays, '/publishing', publishing(clock, feed)],
-    ['Channels', RadioTower, '/channels', social(connected, access === 'open' && !!manages)],
+    ['Channels', Layers, '/brands', social(connected, access === 'open' && !!manages)],
     ['Comments', MessageSquare, '/comments', comments(replies, control)],
     ['Analytics', ChartLine, '/analytics', analytics(synced, connected)],
     ['Costs', Wallet, '/costs', billing(bills)],
@@ -183,23 +166,23 @@ function social(connected: Result<typeof channels>, open: boolean): Check {
   const issues = connected.filter(c => c.disabled || c.reconnect).map((c): Issue => ({
     id: c.id, name: c.name, platform: c.identifier, reason: c.disabled ? 'Turned off' : 'The sign-in ended, so nothing can be posted',
     // Signing in again also turns a channel back on.
-    action: open && <a href={`/channels/connect/${c.identifier}`} aria-label={`Reconnect ${c.name}`} className={cn(buttonVariants({ variant: 'outline' }))}>Reconnect</a>,
+    action: open && <a href={connectHref(platform(c.identifier).key, { channel: c.id })} aria-label={`Reconnect ${c.name}`} className={cn(buttonVariants({ variant: 'outline' }))}>Reconnect</a>,
   }));
-  if (issues.length) return { now: `Posts to ${issues.length} of ${count(connected.length, 'account')} will not go out`, status: attention(issues), tone: 'warning', issues };
-  return working(`${count(connected.length, 'account')} connected`);
+  if (issues.length) return { now: `Posts to ${issues.length} of ${count(connected.length, 'channel')} will not go out`, status: attention(issues), tone: 'warning', issues };
+  return working(`${count(connected.length, 'channel')} connected`);
 }
 
 function comments(all: Result<typeof accounts>, control: Result<typeof commentControl>): Check {
   if (!all || !control) return unknown(NO_DATABASE);
   const on = all.filter(a => a.mode !== 'off');
   const last = latest(on.map(a => a.last_poll_at));
-  if (!on.length) return { now: 'Replies are turned off for every account', status: 'Off', tone: 'neutral' };
+  if (!on.length) return { now: 'Comments are turned off for every brand', status: 'Off', tone: 'neutral' };
   if (control.paused) return { now: 'No comments are checked or answered', last, status: 'Paused', tone: 'neutral' };
   const issues = on.filter(a => a.error).map((a): Issue => ({ id: a.channel_id, name: a.brand, platform: a.platform, reason: a.error! }));
-  if (issues.length) return { now: `Problems on ${issues.length} of ${count(on.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
+  if (issues.length) return { now: `Problems on ${issues.length} of ${count(on.length, 'channel')}`, last, status: attention(issues), tone: 'warning', issues };
   // The worker checks every 15 minutes.
   if (Date.now() - (last ?? 0) > HOUR) return { now: 'New comments are not being checked', last, status: 'Behind', tone: 'warning' };
-  return working(`Checking ${count(on.length, 'account')} for new comments`, last);
+  return working(`Checking ${count(on.length, 'channel')} for new comments`, last);
 }
 
 function analytics(synced: Result<typeof nativeSyncs>, connected: Result<typeof channels>): Check {
@@ -211,7 +194,7 @@ function analytics(synced: Result<typeof nativeSyncs>, connected: Result<typeof 
     id: a.id, platform: a.platform, name: connected?.find(c => c.id === a.id)?.name ?? platform(a.platform).name,
     reason: `Views last updated ${ago(a.synced)}`,
   }));
-  if (issues.length) return { now: `Views are out of date for ${issues.length} of ${count(synced.accounts.length, 'account')}`, last, status: attention(issues), tone: 'warning', issues };
+  if (issues.length) return { now: `Views are out of date for ${issues.length} of ${count(synced.accounts.length, 'channel')}`, last, status: attention(issues), tone: 'warning', issues };
   return working(`Views from ${names.format(new Set(synced.accounts.map(a => platform(a.platform).name)))}`, last);
 }
 

@@ -1,9 +1,10 @@
 import 'server-only';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { googleClient, metaApp, saveAccount, saveMetaApp, type Platform } from '@glacier/accounts';
+import { googleClient, metaApp, saveAccount, saveMetaApp, seal, unseal, type Platform } from '@glacier/accounts';
+import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
-import { giveBrands } from './brands';
-import { isStudio, write } from './data';
+import { moveToBrand, noRoom } from './brands';
+import { isStudio, UUID, write } from './data';
 import { systemDb } from './db';
 import { session } from './session';
 import { cookie, publicOrigin } from './studio';
@@ -11,10 +12,16 @@ import { cookie, publicOrigin } from './studio';
 type Provider = 'google' | 'meta';
 type Keys = { id: string; secret: string };
 type Found = Omit<Parameters<typeof saveAccount>[1], 'workspace_id' | 'platform'>;
-type Result = 'saved' | 'cancelled' | 'expired' | 'owner' | 'permissions' | 'none' | 'setup' | 'failed';
+type Result = 'saved' | 'cancelled' | 'expired' | 'owner' | 'permissions' | 'none' | 'setup' | 'used' | 'other' | 'full' | 'failed';
+/** What a sign-in is for: a brand's first channel on a platform, or a channel that has to sign in again. */
+type Target = { kind: 'brand' | 'channel'; id: string };
+/** How it ended. `brand` is the page to return to, and `pick` the sealed sign-in while someone still has to choose one of its accounts. */
+type Outcome = { result: Result; brand?: string; pick?: string };
 
 const CONNECT = 'glacier-connect';
+/** The addresses saved in Google's and Meta's settings, so they stay. */
 const CALLBACK = '/channels/callback';
+const PICK = 'glacier-pick';
 const GRAPH = 'https://graph.facebook.com/v27.0';
 const SIGN_IN: Record<Platform, { provider: Provider; scopes: string[] }> = {
   youtube: { provider: 'google', scopes: [
@@ -58,18 +65,23 @@ export async function addMetaApp(workspace_id: string, { id, secret }: Keys): Pr
   return '';
 }
 
-/** GET /channels/connect/[platform]: sends the owner to Google or Meta with a one-time state cookie. */
+/** GET /channels/connect/[platform]?brand= or ?channel=: sends the owner to Google or Meta with a one-time state cookie. */
 export async function startConnection(request: NextRequest, platform: string) {
   if (!isPlatform(platform)) return new Response('Not found', { status: 404 });
   const origin = publicOrigin(request.headers);
+  const { searchParams } = request.nextUrl;
+  const [brand, channel] = [searchParams.get('brand') ?? '', searchParams.get('channel') ?? ''];
+  const target = UUID.test(brand) ? `brand.${brand}` : /^[\w-]{1,100}$/.test(channel) ? `channel.${channel}` : null;
+  const back = UUID.test(brand) ? `/brands/${brand}` : '/brands';
   const who = await session();
-  if (!who) return NextResponse.redirect(new URL('/auth/login?next=/channels', origin));
-  if (who.role !== 'owner') return NextResponse.redirect(new URL('/channels?connection=owner', origin));
+  if (!who) return NextResponse.redirect(new URL(`/auth/login?${new URLSearchParams({ next: back })}`, origin));
+  if (!target) return NextResponse.redirect(new URL('/brands', origin));
+  if (who.role !== 'owner') return NextResponse.redirect(new URL(`${back}?connection=owner`, origin));
   const { workspace } = who;
   const { provider, scopes } = SIGN_IN[platform];
   const keys = await appKeys(provider, workspace);
   // Customers bring their own Meta app, so they get the guide.
-  if (!keys) return NextResponse.redirect(new URL(provider === 'meta' && !await isStudio() ? '/channels/meta' : '/channels?connection=setup', origin));
+  if (!keys) return NextResponse.redirect(new URL(provider === 'meta' && !await isStudio() ? `/brands/meta${UUID.test(brand) ? `?brand=${brand}` : ''}` : `${back}?connection=setup`, origin));
 
   const state = randomBytes(16).toString('hex');
   const options: Record<string, string> = provider === 'google'
@@ -81,55 +93,122 @@ export async function startConnection(request: NextRequest, platform: string) {
     client_id: keys.id, redirect_uri: `${origin}${CALLBACK}/${provider}`, response_type: 'code', state, ...options,
   }).toString();
   const response = NextResponse.redirect(dialog);
-  response.cookies.set(CONNECT, `${state}:${platform}:${workspace}`, { ...cookie(origin), path: CALLBACK, maxAge: 600 });
+  response.cookies.set(CONNECT, `${state}:${platform}:${workspace}:${target}`, { ...cookie(origin), path: CALLBACK, maxAge: 600 });
   return response;
 }
 
-/** GET /channels/callback/[provider]: stores the accounts that came back, then returns to Channels with the outcome. */
+/** GET /channels/callback/[provider]: stores the channel that came back, then returns to its brand with the outcome. */
 export async function finishConnection(request: NextRequest, provider: string) {
   if (provider !== 'google' && provider !== 'meta') return new Response('Not found', { status: 404 });
   const origin = publicOrigin(request.headers);
-  const response = NextResponse.redirect(new URL(`/channels?connection=${await connect(request, provider, origin)}`, origin));
+  // The state cookie is the CSRF check: the provider's redirect carries no Origin header.
+  const [state = '', platform = '', workspace = '', target = ''] = (request.cookies.get(CONNECT)?.value ?? '').split(':');
+  const [kind, id] = [target.slice(0, target.indexOf('.')), target.slice(target.indexOf('.') + 1)];
+  const { result, brand = kind === 'brand' ? id : undefined, pick } = isPlatform(platform) && SIGN_IN[platform].provider === provider && (kind === 'brand' || kind === 'channel')
+    ? await connect(request, origin, { state, platform, workspace, target: { kind, id } }) : { result: 'expired' } as Outcome;
+  const page = brand && UUID.test(brand) ? `/brands/${brand}` : '/brands';
+  const response = NextResponse.redirect(new URL(`${page}?${pick ? `pick=${platform}` : `connection=${result}`}`, origin));
   response.cookies.set(CONNECT, '', { ...cookie(origin), path: CALLBACK, maxAge: 0 });
+  if (pick) response.cookies.set(PICK, pick, { ...cookie(origin), path: '/brands', maxAge: 600 });
   return response;
 }
 
-async function connect(request: NextRequest, provider: Provider, origin: string): Promise<Result> {
+async function connect(request: NextRequest, origin: string, started: { state: string; platform: Platform; workspace: string; target: Target }): Promise<Outcome> {
+  const { platform, target } = started;
   const who = await session();
-  if (!who) return 'expired';
-  if (who.role !== 'owner') return 'owner';
-  const workspace_id = who.workspace;
+  if (!who) return { result: 'expired' };
+  if (who.role !== 'owner') return { result: 'owner' };
+  const workspace = who.workspace;
   const { searchParams } = request.nextUrl;
-  // The state cookie is the CSRF check: the provider's redirect carries no Origin header.
-  const [state = '', platform = '', started] = (request.cookies.get(CONNECT)?.value ?? '').split(':');
   // Someone else may have signed in on this browser since: their workspace must not get these accounts.
-  if (started !== workspace_id) return 'expired';
-  if (!/^[0-9a-f]{32}$/.test(state) || !isPlatform(platform) || SIGN_IN[platform].provider !== provider) return 'expired';
-  const expected = Buffer.from(state);
+  if (started.workspace !== workspace || !/^[0-9a-f]{32}$/.test(started.state)) return { result: 'expired' };
+  const expected = Buffer.from(started.state);
   const received = Buffer.from(searchParams.get('state') ?? '');
-  if (received.length !== expected.length || !timingSafeEqual(received, expected)) return 'expired';
+  if (received.length !== expected.length || !timingSafeEqual(received, expected)) return { result: 'expired' };
   const code = searchParams.get('code');
-  if (searchParams.has('error') || !code) return 'cancelled';
-  const keys = await appKeys(provider, workspace_id);
-  if (!keys) return 'setup';
+  if (searchParams.has('error') || !code) return { result: 'cancelled' };
+  const { provider } = SIGN_IN[platform];
+  const keys = await appKeys(provider, workspace);
+  if (!keys) return { result: 'setup' };
 
   try {
     const grant = { code, client_id: keys.id, client_secret: keys.secret, redirect_uri: `${origin}${CALLBACK}/${provider}` };
-    const found = provider === 'google' ? await youtubeChannels(grant) : await metaAccounts(grant, platform, keys);
-    if (!found) return 'permissions';
-    if (!found.length) return 'none';
-    // As the system, because a workspace can't read back the sealed tokens saveAccount compares. Not one transaction: each
-    // saved account is complete by itself, and signing in again updates it.
-    const ids: string[] = [];
-    for (const account of found) ids.push(await saveAccount(systemDb(), { ...account, workspace_id, platform }));
-    await write(tx => giveBrands(tx, ids));
-    return 'saved';
+    const token = provider === 'meta' ? await metaSignIn(grant, platform, keys) : '';
+    const found = token === null ? null : provider === 'meta' ? await metaAccounts(token, platform, keys) : await youtubeChannels(grant);
+    if (!found) return { result: 'permissions' };
+    if (!found.length) return { result: 'none' };
+
+    const known = await knownAccounts(workspace, platform);
+    // One sign-in often covers several connected channels, so it renews all of them. As the system, because a workspace can't
+    // read back the sealed tokens saveAccount compares. Not one transaction: each saved account is complete by itself.
+    for (const account of found) if (known.has(account.external_id)) await saveAccount(systemDb(), { ...account, workspace_id: workspace, platform });
+    if (target.kind === 'channel') {
+      const wanted = [...known].find(([, { id }]) => id === target.id);
+      return { result: wanted && found.some(a => a.external_id === wanted[0]) ? 'saved' : 'other', brand: wanted?.[1].brand ?? undefined };
+    }
+    const free = found.filter(a => !known.get(a.external_id)?.brand);
+    if (!free.length) return { result: 'used' };
+    // Google's own dialog already asked which channel.
+    if (found.length === 1 || !token) return { result: await place(workspace, platform, target.id, free[0]) };
+    return { result: 'saved', pick: seal(token, pickOwner(workspace, platform, target.id), 'access') };
   } catch (error) {
     // Only the status or the kind of error: messages can quote the response, which holds tokens.
     const { name, cause } = error as Error;
     console.error(`Connecting ${platform} failed:`, typeof cause === 'number' ? cause : name);
-    return 'failed';
+    return { result: 'failed' };
   }
+}
+
+/** The workspace's connected accounts on a platform by their id there, each with the brand it is in. */
+const knownAccounts = async (workspace: string, platform: Platform) => new Map((await systemDb()<{ external_id: string; id: string; brand: string | null; name: string | null }[]>`
+  select a.external_id, a.id, n.id as brand, coalesce(nullif(n.brand_name, ''), n.name) as name
+  from accounts a left join channels c on c.integration_id = a.id left join niches n on n.id = c.niche_id
+  where a.workspace_id = ${workspace} and a.platform = ${platform} and a.disconnected_at is null`).map(({ external_id, ...row }) => [external_id, row]));
+
+/** Connects one account to a brand. */
+async function place(workspace: string, platform: Platform, brand: string, account: Found): Promise<Result> {
+  // Asked first, so an account that has nowhere to go isn't stored.
+  if (await write(tx => noRoom(tx, brand, platform))) return 'full';
+  const id = await saveAccount(systemDb(), { ...account, workspace_id: workspace, platform });
+  return await write(tx => moveToBrand(tx, id, { id: brand })) ? 'full' : 'saved';
+}
+
+// Only opens for the workspace, platform and brand the sign-in was for.
+const pickOwner = (workspace_id: string, platform: Platform, brand: string) => ({ workspace_id, platform, external_id: `pick:${brand}` });
+
+/** The accounts of a Meta sign-in that is waiting for a choice, or null once it is over. */
+async function waiting(platform: string, brand: string) {
+  const who = await session();
+  const sealed = (await cookies()).get(PICK)?.value;
+  if (!who || who.role !== 'owner' || !sealed || !isPlatform(platform)) return null;
+  const keys = await appKeys(SIGN_IN[platform].provider, who.workspace);
+  if (!keys) return null;
+  try {
+    const found = await metaAccounts(unseal(sealed, pickOwner(who.workspace, platform, brand), 'access'), platform, keys);
+    return { found, platform, workspace: who.workspace, known: await knownAccounts(who.workspace, platform) };
+  } catch (error) {
+    const { name, cause } = error as Error;
+    console.error(`Choosing on ${platform} failed:`, typeof cause === 'number' ? cause : name);
+    return null;
+  }
+}
+
+export type Choice = { id: string; name: string; handle: string; /** The brand that has it. */ usedBy: string | null };
+export async function choices(platform: string, brand: string): Promise<Choice[] | null> {
+  const open = await waiting(platform, brand);
+  return open && open.found.map(a => ({ id: a.external_id, name: a.name, handle: a.username, usedBy: open.known.get(a.external_id)?.name ?? null }))
+    .sort((a, b) => Number(!!a.usedBy) - Number(!!b.usedBy) || a.name.localeCompare(b.name));
+}
+
+/** Connects the chosen account of a waiting sign-in. The browser only says which one: what it can be is read from Meta again. */
+export async function choose(platform: string, brand: string, id: string): Promise<Result> {
+  const open = await waiting(platform, brand);
+  if (!open) return 'expired';
+  const account = open.found.find(a => a.external_id === id);
+  if (!account) return 'other';
+  if (open.known.get(id)?.brand) return 'used';
+  // The cookie stays until it expires: without it, the page behind the window would report an expired sign-in.
+  return place(open.workspace, open.platform, brand, account);
 }
 
 async function json<T>(url: string, init: RequestInit): Promise<T> {
@@ -161,8 +240,12 @@ type Page = {
   instagram_business_account?: { id: string; name?: string; username?: string; profile_picture_url?: string };
 };
 
-/** The Pages, or their linked Instagram accounts, picked in Meta's dialog. Null if a permission was left off. */
-async function metaAccounts(grant: Record<string, string>, platform: Platform, keys: Keys): Promise<Found[] | null> {
+const proofOf = (token: string, keys: Keys) => createHmac('sha256', keys.secret).update(token).digest('hex');
+const graph = <T>(path: string, token: string, keys: Keys, params: Record<string, string> = {}) =>
+  json<T>(`${GRAPH}${path}?${new URLSearchParams({ ...params, appsecret_proof: proofOf(token, keys) })}`, { headers: { Authorization: `Bearer ${token}` } });
+
+/** A token for everything picked in Meta's dialog, or null if a permission was left off. */
+async function metaSignIn(grant: Record<string, string>, platform: Platform, keys: Keys): Promise<string | null> {
   const exchange = (body: Record<string, string>) =>
     json<{ access_token: string }>(`${GRAPH}/oauth/access_token`, { method: 'POST', body: new URLSearchParams(body) });
   const short = await exchange(grant);
@@ -170,14 +253,13 @@ async function metaAccounts(grant: Record<string, string>, platform: Platform, k
   const { access_token: token } = await exchange({
     grant_type: 'fb_exchange_token', client_id: keys.id, client_secret: keys.secret, fb_exchange_token: short.access_token,
   });
-  const appsecret_proof = createHmac('sha256', keys.secret).update(token).digest('hex');
-  const graph = <T>(path: string, params: Record<string, string> = {}) =>
-    json<T>(`${GRAPH}${path}?${new URLSearchParams({ ...params, appsecret_proof })}`, { headers: { Authorization: `Bearer ${token}` } });
-
-  const permissions = await graph<{ data: { permission: string; status: string }[] }>('/me/permissions');
+  const permissions = await graph<{ data: { permission: string; status: string }[] }>('/me/permissions', token, keys);
   const granted = new Set(permissions.data.filter(p => p.status === 'granted').map(p => p.permission));
-  if (!SIGN_IN[platform].scopes.every(scope => granted.has(scope))) return null;
+  return SIGN_IN[platform].scopes.every(scope => granted.has(scope)) ? token : null;
+}
 
+/** The Pages, or their linked Instagram accounts, that a Meta sign-in covers. */
+async function metaAccounts(token: string, platform: Platform, keys: Keys): Promise<Found[]> {
   // Facebook sign-in doesn't ask for instagram_basic, which the Instagram fields need.
   const fields = platform === 'instagram'
     ? 'name,access_token,instagram_business_account{id,name,username,profile_picture_url}'
@@ -186,13 +268,12 @@ async function metaAccounts(grant: Record<string, string>, platform: Platform, k
   let after: string | undefined;
   do {
     const batch = await graph<{ data: Page[]; paging?: { cursors?: { after?: string }; next?: string } }>(
-      '/me/accounts', { fields, limit: '100', ...(after && { after }) });
+      '/me/accounts', token, keys, { fields, limit: '100', ...(after && { after }) });
     pages.push(...batch.data);
     // `next` only says there is more. Its URL carries the token, so build the request from the cursor instead.
     after = batch.paging?.next && batch.paging.cursors?.after;
   } while (after);
 
-  // ponytail: saves everything Meta returned, since its dialog is where the Pages are picked. Add a picker here if some should stay out.
   return pages.flatMap(({ access_token: accessToken, instagram_business_account: instagram, ...page }): Found[] => {
     if (!accessToken) return []; // Meta leaves it out when this person can't manage the Page.
     const tokens = { accessToken, expiresAt: null, refreshToken: null };

@@ -33,10 +33,10 @@ export function People({ list, address }: { list: Person[]; address: string }) {
           <TableCell className="hidden text-right tabular-nums lg:table-cell">${p.spent.toFixed(2)} of ${p.budget}</TableCell>
           <TableCell className="hidden text-right tabular-nums lg:table-cell">{(p.stored / GB).toFixed(1)} of {(p.limit / GB).toFixed(1)} GB</TableCell>
           <TableCell className="w-12 text-right"><Manage email={p.email}><Remove id={p.id} joined={!!p.joined} action={removePerson} label="Remove and delete everything"
-            warning="Removing them signs their accounts out of Glacier and deletes their scheduled posts, comments, analytics, chats and uploaded videos. Posts that are already out stay on the platforms." /></Manage></TableCell>
+            warning="Removing them disconnects their channels and deletes their scheduled posts, comments, analytics, chats and uploaded videos. Posts that are already out stay on the platforms." /></Manage></TableCell>
         </TableRow>)}</TableBody>
       </Table>}
     </div>
-    <SignInNote address={address}> To connect Facebook or Instagram, they each make their own free Meta app by following <Link href="/channels/meta" className="text-primary underline underline-offset-2">this guide</Link>.</SignInNote>
+    <SignInNote address={address}> To connect Facebook or Instagram, they each make their own free Meta app by following <Link href="/brands/meta" className="text-primary underline underline-offset-2">this guide</Link>.</SignInNote>
   </>;
 }

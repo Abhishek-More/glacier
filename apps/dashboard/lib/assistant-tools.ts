@@ -8,7 +8,7 @@ import { brandSettings } from './brands';
 import { channelLinks } from './channel-mapping';
 import { ALERTS } from './alerts';
 import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
-import { accounts, commentControl, inbox, QUEUES, type Comment } from './comments';
+import { accounts, commentControl, inbox, QUEUES, sharedSettings, type Comment } from './comments';
 import { costs } from './costs';
 import { alertSettings, library, postVideos, video, type Video } from './data';
 import { platform, today } from './format';
@@ -65,7 +65,7 @@ export async function directory() {
   const live = connected ?? [];
   const links = channelLinks(live, setup);
   return setup.map(b => ({
-    id: b.id, name: b.name, niche: b.niche, status: b.status,
+    id: b.id, name: b.name, niche: b.niche,
     accounts: live.filter(c => links.get(c.id)?.brandId === b.id).map(c => ({ id: c.id, name: c.name, platform: platform(c.identifier).name })),
   }));
 }
@@ -102,7 +102,7 @@ export const commentItem = (c: Comment) => ({
 });
 
 export const text = (description: string) => z.string().nullable().describe(description);
-const BRAND = text('Brand, niche or account name. Null for all.');
+const BRAND = text('Brand, niche or channel name. Null for all.');
 
 /** `slots` are the free times already offered in this reply, so several videos don't land on the same one. */
 export type Context = { refs: Refs; uploads: Map<string, Upload>; slots: Set<string>; brands: Directory; offer: (offer: Offer) => void };
@@ -199,7 +199,7 @@ export const TOOLS = {
       const label = known.find(t => t.name.toLowerCase() === tag?.trim().toLowerCase());
       if (tag && !label) return { error: `No tag called ${tag}.${known.length ? ` There are: ${known.map(t => t.name).join(', ')}.` : ''}` };
       const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today()), today(),
-        { brands: match ? [match.id] : [], channels: [], platforms: network ? [network] : [], tag: label?.id ?? null });
+        { brands: match ? [match.id] : [], platforms: network ? [network] : [], tag: label?.id ?? null });
       if (!report) return { error: "The numbers can't be loaded right now." };
       // The report ignores a filter that names no connected account, which would pass off everything as the answer.
       if ((match && !report.filter.brands.length) || (network && !report.filter.platforms.length) || !report.accounts.length) return { error: 'No connected accounts match that.' };
@@ -247,13 +247,18 @@ export const TOOLS = {
     },
   }),
   read_brands: tool({
-    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual posting times in the workspace’s time zone and whether its comment replies are on, plus whether comments are paused everywhere, which stops both loading and sending them, and which email alerts are on.",
+    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual posting times in the workspace’s time zone and comment settings, which all of its channels share, plus whether comments are paused everywhere, which stops both loading and sending them, and which email alerts are on.",
     input: z.object({}),
     async run(_, { brands }) {
-      const [setup, control, alerts] = await Promise.all([brandSettings(), commentControl(), alertSettings()]);
+      const [setup, control, alerts, comments] = await Promise.all([brandSettings(), commentControl(), alertSettings(), accounts()]);
+      const settingsOf = (id: string) => {
+        const shared = sharedSettings(comments.filter(a => a.brand_id === id));
+        if (!shared) return 'not set up yet';
+        return shared.same ? { sending: shared.mode === 'shadow' ? 'preview' : shared.mode, first_comment: shared.first, automatic_replies: shared.replies, daily_limit: shared.limit } : 'its channels still differ';
+      };
       return { comment_sending_paused: control.paused,
         email_alerts: Object.fromEntries(ALERTS.map(a => [a.key, !!alerts?.[a.key]])), brands: setup.map(b => ({
-        brand: b.name, comment_replies: b.status === 'active' ? 'on' : 'paused', times: b.times, default_caption: b.default_caption, hashtags: b.hashtags,
+        brand: b.name, comments: settingsOf(b.id), link: `/brands/${b.id}`, times: b.times, default_caption: b.default_caption, hashtags: b.hashtags,
         accounts: brands.find(d => d.id === b.id)?.accounts.map(a => ({ account: a.name, platform: a.platform })),
       })) };
     },

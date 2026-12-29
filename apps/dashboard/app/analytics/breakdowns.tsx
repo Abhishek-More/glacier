@@ -3,14 +3,14 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useContext } from 'react';
-import { Empty } from '../../components/bits';
+import { BrandMark, Empty } from '../../components/bits';
 import { PlatformIcon } from '../../components/platform-icon';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { compact, platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
-import type { Account, PageReport } from './model';
+import type { Brand, PageReport } from './model';
 import { address } from './range';
 import { int, LG, MAIN, More, Note, NUM, Pager, pct, Printing, ROW, useMore, usePage, useSort } from './table';
 import { Videos } from './videos';
@@ -23,13 +23,13 @@ export function Breakdowns({ report, videoCount, compose }: { report: PageReport
   const params = useSearchParams();
   const printing = useContext(Printing);
   const tabs = [
-    { key: 'channels', label: 'Channels', count: report.accounts.length, panel: <Channels report={report} /> },
+    { key: 'brands', label: 'Brands', count: report.brands.length, panel: <Brands report={report} /> },
     { key: 'videos', label: 'Videos', count: videoCount, panel: <Videos key={address(params, { view: null })} report={report} videoCount={videoCount} compose={compose} /> },
   ];
   if (printing) return <div className="@container grid min-w-0 gap-6 pt-2">
     {tabs.map(t => <section key={t.key} className="min-w-0"><h2 className="mb-2 text-base font-semibold">{t.label}</h2><div className="border-t">{t.panel}</div></section>)}
   </div>;
-  const tab = params.get('view') === 'videos' ? 'videos' : 'channels';
+  const tab = params.get('view') === 'videos' ? 'videos' : 'brands';
 
   return (
     // In the address without a trip to the server, so a bookmark opens the right one.
@@ -51,14 +51,14 @@ export function Breakdowns({ report, videoCount, compose }: { report: PageReport
   );
 }
 
-function Channels({ report }: { report: PageReport }) {
+function Brands({ report }: { report: PageReport }) {
   const params = useSearchParams();
   const sort = useSort<Key>('views');
-  const rows = sort.sort(report.accounts);
+  const rows = sort.sort(report.brands);
   const pages = usePage(rows, `${sort.key}|${sort.dir}`);
   const more = useMore(rows);
-  if (!rows.length) return <Empty>No channel analytics {report.period}.</Empty>;
-  const name = (a: Account) => <Link data-nav-row href={address(params, { channel: a.id })} title={a.name} className={cn(MAIN, 'hover:underline')}>{a.name}</Link>;
+  if (!rows.length) return <Empty>No analytics {report.period}.</Empty>;
+  const name = (b: Brand) => <Link data-nav-row href={address(params, { brand: b.id })} title={b.name} className={cn(MAIN, 'hover:underline')}>{b.name}</Link>;
   const legend = 'Green: more views in the last 7 days than the 7 before. Red: fewer. Gray: about the same.';
 
   return (
@@ -67,7 +67,7 @@ function Channels({ report }: { report: PageReport }) {
         <Table>
           <TableHeader>
             <TableRow className={ROW}>
-              <TableHead>Channel</TableHead>
+              <TableHead>Brand</TableHead>
               {sort.th('views', 'Views')}
               {sort.th('total', 'Followers')}
               {sort.th('engagement', 'Engagement')}
@@ -76,60 +76,64 @@ function Channels({ report }: { report: PageReport }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {pages.shown.map(a => (
-              <TableRow key={a.id} className={ROW}>
+            {pages.shown.map(b => (
+              <TableRow key={b.id} className={ROW}>
                 <TableCell className="w-full max-w-0">
                   <div className="flex items-center gap-2.5">
-                    <PlatformIcon identifier={a.identifier} size={16} />{name(a)}
-                    <span className="shrink-0 text-muted-foreground">{platform(a.identifier).name}</span>
+                    <BrandMark brand={b} />{name(b)}
+                    <Platforms keys={b.platforms} />
                   </div>
                 </TableCell>
-                <TableCell className={cn(NUM, 'font-medium')}>{int(a.views)}</TableCell>
-                <TableCell className={NUM}>{int(a.total)}</TableCell>
-                <TableCell className={NUM}>{pct(a.engagement)}</TableCell>
-                <TableCell className={cn(NUM, LG)}>{int(a.posts)}</TableCell>
-                <TableCell><Spark account={a} width={96} height={24} className="ml-auto" /></TableCell>
+                <TableCell className={cn(NUM, 'font-medium')}>{int(b.views)}</TableCell>
+                <TableCell className={NUM}>{int(b.total)}</TableCell>
+                <TableCell className={NUM}>{pct(b.engagement)}</TableCell>
+                <TableCell className={cn(NUM, LG)}>{int(b.posts)}</TableCell>
+                <TableCell><Spark brand={b} width={96} height={24} className="ml-auto" /></TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
         <Note>
           <p>{legend}</p>
-          <Pager pages={pages} noun="channels" />
+          <Pager pages={pages} noun="brands" />
         </Note>
       </div>
 
       <div className="@2xl:hidden">
         <div className="flex items-center justify-between gap-3 px-(--edge) py-2 text-muted-foreground print:hidden">
           <span>Views and engagement</span>
-          <NativeSelect aria-label="Sort channels" value={sort.key} onChange={e => sort.set([e.target.value as Key, 1])} className="shrink-0 text-foreground">
+          <NativeSelect aria-label="Sort brands" value={sort.key} onChange={e => sort.set([e.target.value as Key, 1])} className="shrink-0 text-foreground">
             {Object.entries(SORTS).map(([key, label]) => <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>)}
           </NativeSelect>
         </div>
         <ul className="divide-y border-t">
-          {more.shown.map(a => (
-            <li key={a.id} className="flex items-center gap-3 px-(--edge) py-3">
-              <PlatformIcon identifier={a.identifier} size={16} />
+          {more.shown.map(b => (
+            <li key={b.id} className="flex items-center gap-3 px-(--edge) py-3">
+              <BrandMark brand={b} />
               <div className="min-w-0 flex-1">
-                <div className="flex">{name(a)}</div>
-                <p className="truncate text-xs text-muted-foreground">{sort.key === 'posts' ? `${int(a.posts)} posts` : `${compact(a.total)} followers`}</p>
+                <div className="flex items-center gap-2">{name(b)}<Platforms keys={b.platforms} /></div>
+                <p className="truncate text-xs text-muted-foreground">{sort.key === 'posts' ? `${int(b.posts)} posts` : `${compact(b.total)} followers`}</p>
               </div>
-              <Spark account={a} width={72} height={28} />
+              <Spark brand={b} width={72} height={28} />
               <div className="w-16 shrink-0 text-right tabular-nums">
-                <div className="font-medium">{compact(a.views)}</div>
-                <div className="text-xs text-muted-foreground">{pct(a.engagement)}</div>
+                <div className="font-medium">{compact(b.views)}</div>
+                <div className="text-xs text-muted-foreground">{pct(b.engagement)}</div>
               </div>
             </li>
           ))}
         </ul>
-        <More more={more} noun="channels" />
+        <More more={more} noun="brands" />
         <Note><p>Lines show daily views over 14 days. {legend}</p></Note>
       </div>
     </>
   );
 }
 
-function Spark({ account: { spark: values, momentum }, width, height, className }: { account: Account; width: number; height: number; className?: string }) {
+const Platforms = ({ keys }: { keys: string[] }) => <span className="flex shrink-0 items-center gap-1">
+  {keys.map(key => <PlatformIcon key={key} identifier={key} size={14} />)}<span className="sr-only">{keys.map(key => platform(key).name).join(', ')}</span>
+</span>;
+
+function Spark({ brand: { spark: values, momentum }, width, height, className }: { brand: Brand; width: number; height: number; className?: string }) {
   const nums = values.filter(v => v != null);
   if (!nums.length) return <span className="block text-right text-muted-foreground">–</span>;
   const min = Math.min(...nums), max = Math.max(...nums);

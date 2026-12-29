@@ -9,7 +9,6 @@ import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu';
-import { SearchInput } from '../../components/ui/input';
 import { platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { Dates } from './dates';
@@ -20,7 +19,7 @@ import { parseFilter, parseRange, toQuery } from './range';
 type Options = Report['options'];
 /** Brands listed before the rest are asked for. */
 const FEW = 5;
-const NONE = { brand: null, channel: null, platform: null };
+const NONE = { brand: null, platform: null };
 
 function useFilters(options: Options) {
   const [query, go, pending] = useGo();
@@ -28,19 +27,16 @@ function useFilters(options: Options) {
   const flip = (list: string[], id: string) => list.includes(id) ? list.filter(one => one !== id) : [...list, id];
   // The address can name things that are gone.
   const brands = options.brands.filter(b => wanted.brands.includes(b.id)), platforms = options.platforms.filter(p => wanted.platforms.includes(p));
-  const channels = options.channels.filter(c => wanted.channels.includes(c.id));
   return {
-    query, go, pending, brands, platforms, channels, count: brands.length + platforms.length + channels.length,
-    // Which channels there are to choose from depends on the other two.
-    toggleBrand: (id: string) => go({ brand: flip(brands.map(b => b.id), id), channel: null }),
-    togglePlatform: (key: string) => go({ platform: flip(platforms, key), channel: null }),
-    toggleChannel: (id: string) => go({ channel: flip(channels.map(c => c.id), id) }),
+    query, go, pending, brands, platforms, count: brands.length + platforms.length,
+    toggleBrand: (id: string) => go({ brand: flip(brands.map(b => b.id), id) }),
+    togglePlatform: (key: string) => go({ platform: flip(platforms, key) }),
   };
 }
 
 /** What the page is narrowed to, each with a way to undo it. */
 export function ActiveFilters({ options }: { options: Options }) {
-  const { count, pending, brands, platforms, channels, toggleBrand, togglePlatform, toggleChannel } = useFilters(options);
+  const { count, pending, brands, platforms, toggleBrand, togglePlatform } = useFilters(options);
   if (!count) return null;
   const chip = (id: string, mark: ReactNode, name: string, remove: () => void) => (
     <li key={id} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-muted pl-2.5 text-sm font-medium">
@@ -51,13 +47,12 @@ export function ActiveFilters({ options }: { options: Options }) {
   return <ul aria-label="Filters" className={cn('flex flex-wrap gap-2 transition-opacity print:hidden', pending && 'opacity-60')}>
     {platforms.map(key => chip(key, <PlatformIcon identifier={key} size={16} />, platform(key).name, () => togglePlatform(key)))}
     {brands.map(b => chip(b.id, <Dot color={b.color} />, b.name, () => toggleBrand(b.id)))}
-    {channels.map(c => chip(c.id, <PlatformIcon identifier={c.identifier} size={16} />, c.name, () => toggleChannel(c.id)))}
   </ul>;
 }
 
 export function FilterMenu({ options, today, shown }: { options: Options; today: string; shown: number }) {
   const filters = useFilters(options);
-  return <FilterFrame count={filters.count} busy={filters.pending} clear={() => filters.go(NONE)} done={`Show ${shown} ${shown === 1 ? 'channel' : 'channels'}`}>
+  return <FilterFrame count={filters.count} busy={filters.pending} clear={() => filters.go(NONE)} done={`Show ${shown} ${shown === 1 ? 'brand' : 'brands'}`}>
     <Choices options={options} today={today} filters={filters} />
   </FilterFrame>;
 }
@@ -65,13 +60,10 @@ export function FilterMenu({ options, today, shown }: { options: Options; today:
 /** Each kind of filter shows once there is something to choose between. */
 function Choices({ options, today, filters }: { options: Options; today: string; filters: ReturnType<typeof useFilters> }) {
   const [every, setEvery] = useState(false);
-  const [search, setSearch] = useState('');
-  const { query, go, brands, platforms, channels, toggleBrand, togglePlatform, toggleChannel } = filters;
+  const { query, go, brands, platforms, toggleBrand, togglePlatform } = filters;
   // One left over isn't worth a button.
   const folded = !every && options.brands.length > FEW + 1;
   const listed = folded ? options.brands.filter((b, i) => i < FEW || brands.includes(b)) : options.brands;
-  const text = search.trim().toLowerCase();
-  const found = options.channels.filter(c => `${c.name} ${platform(c.identifier).name}`.toLowerCase().includes(text));
   const row = (id: string, checked: boolean, toggle: () => void, children: ReactNode) => <li key={id}>
     <label className="flex h-(--row) cursor-pointer items-center gap-2.5">
       <Checkbox checked={checked} onCheckedChange={toggle} />{children}
@@ -93,17 +85,6 @@ function Choices({ options, today, filters }: { options: Options; today: string;
       <h3 id="filter-brand" className={heading}>Brand</h3>
       <ul>{listed.map(b => row(b.id, brands.includes(b), () => toggleBrand(b.id), <><Dot color={b.color} /><span className="truncate">{b.name}</span></>))}</ul>
       {listed.length < options.brands.length && <Button variant="link" onClick={() => setEvery(true)} className="ml-6.5 px-0">Show {options.brands.length - listed.length} more</Button>}
-    </section>}
-    {options.channels.length > 1 && <section aria-labelledby="filter-channel">
-      <h3 id="filter-channel" className={heading}>Channel</h3>
-      <SearchInput aria-label="Find a channel" placeholder="Find a channel" value={search} onChange={e => setSearch(e.target.value)} className="h-(--row)" />
-      <ul className="mt-1.5 max-h-[calc(var(--row)*4.5)] overflow-y-auto">
-        {found.map(c => row(c.id, channels.includes(c), () => toggleChannel(c.id), <>
-          <PlatformIcon identifier={c.identifier} size={16} /><span className="truncate">{c.name}</span>
-          <span className="shrink-0 text-muted-foreground">{platform(c.identifier).name}</span>
-        </>))}
-      </ul>
-      {!found.length && <p className="text-muted-foreground">No channel matches.</p>}
     </section>}
   </div>;
 }

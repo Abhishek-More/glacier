@@ -17,7 +17,7 @@ import { disconnect } from './connect-actions';
 export type Connection = { ids: string[]; name: string; since: string; used: string | null };
 const TITLE = 'Use Glacier in your AI app';
 const KNOWN: Record<App, true> = { claude: true, 'claude-code': true, chatgpt: true };
-const QUESTIONS = ['What’s going out tomorrow?', 'Which account grew the most this month?', 'Go through my comments with me'];
+const QUESTIONS = ['What’s going out tomorrow?', 'Which channel grew the most this month?', 'Go through my comments with me'];
 const GUIDE = 'https://github.com/Abhishek-More/glacier#use-it-from-claude-chatgpt-or-another-ai-app';
 const PANEL = 'flex min-w-0 flex-col gap-4 pt-4 sm:gap-6';
 /** The usual gray of an active tab barely shows on a dark dialog. */

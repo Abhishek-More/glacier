@@ -131,7 +131,7 @@ export function Board(props: BoardProps) {
   if (list) body = videos.length ? <ul className="divide-y border-b">{(view === 'failed' ? videos.toReversed() : videos).map(v => <li key={v.key}>
     <VideoRow video={v} brand={brands.find(b => b.id === v.brandId)} dated onOpen={() => show({ brandId: v.brandId, day: v.day, post: v.posts[0].id })} /></li>)}</ul>
     : <Empty>{none ?? (view === 'drafts' ? 'No drafts.' : 'No failed posts.')}</Empty>;
-  else if (!brands.length) body = <Empty>Connect a YouTube, Instagram or Facebook account on <Link href="/channels" className="text-primary">Channels</Link> to start posting.</Empty>;
+  else if (!brands.length) body = <Empty>Create a brand and connect its channels on <Link href="/brands" className="text-primary">Brands</Link> to start posting.</Empty>;
   else if (view === 'day') body = videos.length ? <div className="grid grid-cols-1 gap-2 p-4 md:grid-cols-[repeat(auto-fill,minmax(270px,1fr))] md:gap-3 md:p-5">{rows.filter(b => byCell.has(`${b.id} ${day}`)).map(b => card(b, day))}</div>
     : <Empty>{none ?? 'No videos this day.'}</Empty>;
   // One grid for the whole week, so a brand's cards are equally tall every day.

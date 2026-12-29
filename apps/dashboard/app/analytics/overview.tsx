@@ -36,9 +36,9 @@ function Delta({ rate, now, prior, against }: { rate: boolean; now: number | nul
 }
 
 /** The change in words, next to the big number. */
-function difference({ total, previous, period, range, accounts }: PageReport, metric: Metric) {
+function difference({ total, previous, period, range, brands }: PageReport, metric: Metric) {
   const against = range.compare && span(range.compare);
-  const whole = `Across ${accounts.length} ${accounts.length === 1 ? 'channel' : 'channels'}`;
+  const whole = `Across ${brands.length} ${brands.length === 1 ? 'brand' : 'brands'}`;
   if (metric === 'followers') {
     if (total.net == null) return whole;
     const before = against && previous.net != null ? `, against ${plus(previous.net, previous.net.toLocaleString('en-US'))} in ${against}` : '';

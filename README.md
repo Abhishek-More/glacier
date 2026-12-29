@@ -20,9 +20,9 @@
 
 Schedule your posts, reply to comments and track performance across all your brands in one dashboard.
 
-In **Overview**, ask Glacier “What's going out tomorrow?” or “Which accounts did best this month?” The chat shows scheduled videos and compares views and engagement across brands.
+In **Overview**, ask Glacier “What's going out tomorrow?” or “Which channels did best this month?” The chat shows scheduled videos and compares views and engagement across brands.
 
-[![Glacier Overview chat showing tomorrow's Crux Lab video and a table of account performance](docs/dashboard.png)](https://dashboard.glaciersocials.com)
+[![Glacier Overview chat showing tomorrow's Crux Lab video and a table of channel performance](docs/dashboard.png)](https://dashboard.glaciersocials.com)
 
 <table>
   <tr>
@@ -50,7 +50,7 @@ The script asks a few questions, generates the passwords, then builds and starts
 
 ### Schedule and publish posts
 
-Upload your own video in **Compose**, choose your channels and tailor the caption for each platform. Pick a cover, save a draft, publish now or schedule it for the brand's next free time. Glacier publishes to YouTube Shorts, Instagram Reels and Facebook Reels itself, with no other service in between.
+Upload your own video in **Compose**, choose a brand and tailor the caption for each platform. Pick a cover, save a draft, publish now or schedule it for the brand's next free time. Glacier publishes to YouTube Shorts, Instagram Reels and Facebook Reels itself, with no other service in between.
 
 You can also attach a video in **Overview** or ask Glacier to reschedule a post. The chat shows you the proposed change and waits for confirmation.
 
@@ -60,13 +60,13 @@ Check **Publishing** to see which posts are scheduled, which went live and which
 
 ### Reply to comments
 
-Review comments across accounts in one inbox. Reply yourself, edit a suggested response or turn on automatic replies. Glacier holds suspicious comments for review.
+Review comments across all your brands in one inbox. Reply yourself, edit a suggested response or turn on automatic replies. Glacier holds suspicious comments for review.
 
 ![The comments inbox, with a viewer's question open and a reply box](docs/comments.webp)
 
 ### Compare performance
 
-Compare views, followers and engagement by brand, channel and video, including videos you posted without Glacier. See where viewers stop watching, then export it all as a spreadsheet or PDF.
+Compare views, followers and engagement by brand, platform and video, including videos you posted without Glacier. See where viewers stop watching, then export it all as a spreadsheet or PDF.
 
 ![Analytics: total views, daily views by brand and growth](docs/analytics.webp)
 
@@ -82,19 +82,19 @@ Compare views, followers and engagement by brand, channel and video, including v
 
 The setup script prints the redirect addresses to paste into Google and Meta. You can skip any key and add it to `deploy/.env` later. Then:
 
-1. Sign in and connect your accounts in **Channels**.
-2. Open **Compose**, upload a video and select the channels you want to post to.
+1. Sign in, open **Brands** and press **New brand**. Then connect its YouTube, Instagram and Facebook, with up to one channel on each.
+2. Open **Compose**, upload a video and choose the brand you want to post to.
 3. Add your captions and choose **Save as draft**, **Schedule** or **Publish now**.
 
-Comments are off until you turn them on. In **Settings**, open **Comments** and set the account to **Live**. It can take 15 minutes to show up there.
+Comments are off until you turn them on. Open the brand in **Brands** and, under **Comments**, set **Sending** to **Live**. That covers all of the brand's channels.
 
 Comments work for YouTube, Facebook and Instagram accounts linked to a Facebook Page.
 
 ### Invite other people
 
-To work on the same channels together, add teammates in **Settings → Team**. They can be editors, contributors whose posts need approval, or viewers.
+To work on the same brands together, add teammates in **Settings → Team**. They can be editors, contributors whose posts need approval, or viewers.
 
-To give someone a workspace of their own, add their Google account in **Settings → People**. They get their own channels, posts and analytics.
+To give someone a workspace of their own, add their Google account in **Settings → People**. They get their own brands, channels, posts and analytics.
 
 To connect Facebook or Instagram, each person makes their own free Meta app, and Glacier walks them through it. Meta asks them for a privacy policy and a data deletion page, so first set `PRIVACY_URL` and `DATA_DELETION_URL` in `deploy/.env` to your own. Meta lets an app work for its owner without business verification or App Review, so you don't need either. YouTube needs no setup from them.
 
@@ -131,7 +131,7 @@ On Vercel you add it yourself. Set `CRON_SECRET` on the dashboard first (`openss
 - **Stop:** run `docker compose down` in `deploy/`. Your data is kept.
 
 > [!IMPORTANT]
-> Back up `deploy/.env`. The database and connected accounts depend on the secrets in it.
+> Back up `deploy/.env`. The database and connected channels depend on the secrets in it.
 
 ## License
 

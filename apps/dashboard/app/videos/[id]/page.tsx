@@ -42,9 +42,10 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const v = await getVideo(id);
   if (!v) notFound();
-  const [scheduled, [{ eligible }], access, contributor] = await Promise.all([
+  const [scheduled, [{ eligible, brand }], access, contributor] = await Promise.all([
     v.post_ids.length ? settle(postsById(v.post_ids)) : null,
-    read(tx => tx<{ eligible: boolean }[]>`select exists(select 1 from ${publishableRenders(tx)} and v.id = ${id}) as eligible`),
+    read(tx => tx<{ eligible: boolean; brand: string }[]>`select exists(select 1 from ${publishableRenders(tx)} and v.id = ${id}) as eligible,
+      (select t.niche_id from videos v join tips t on t.id = v.tip_id where v.id = ${id}) as brand`),
     studioAccess(), can('contributor'),
   ]);
   const publishable = eligible && access !== 'disabled' && contributor;
@@ -61,8 +62,8 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         <ArrowLeft size={16} aria-hidden />All videos
       </Link>
       {access === 'open' && (
-        <Button variant="outline" nativeButton={false} render={<Link href={`/settings?view=comments&override=${v.id}`} />}>
-          <MessageSquareText aria-hidden />Video overrides
+        <Button variant="outline" nativeButton={false} render={<Link href={`/brands/${brand}/replies?video=${v.id}`} />}>
+          <MessageSquareText aria-hidden />Comment replies
         </Button>
       )}
       {publishable && (

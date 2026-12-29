@@ -138,7 +138,7 @@ export function problemOf(row: Row, brand: Brand | undefined, destinations: Dest
   if (row.pending) return null;
   if (!brand) return row.notes.brand ?? 'Choose a brand.';
   const channels = channelsOf(destinations, brand.id);
-  if (!channels.length) return `${brand.name} has no channel that can post. Connect one in Channels.`;
+  if (!channels.length) return `${brand.name} has no channel that can post. Connect one in Brands.`;
   const chosen = channels.filter(d => !row.off.includes(d.id));
   if (!chosen.length) return 'Choose at least one channel.';
   if (row.notes.time) return row.notes.time;

@@ -366,7 +366,7 @@ function Form({
               <OptionRow icon={<MessageCircle size={16} />} name="First comment" summary={firstComment.trim() || 'None'} muted={!firstComment.trim()}>
                 <Textarea aria-label="First comment" rows={2} maxLength={MAX_FIRST_COMMENT} placeholder="Write the first comment…" className="bg-background" value={firstComment} onChange={e => setFirstComment(e.target.value)} />
                 <p className={cn(hint, 'mt-2 flex justify-between gap-4')}>
-                  <span>Posted from your account once the video is out. Comments have to be turned on for the account, in Live mode.</span>
+                  <span>Posted from your channel once the video is out. The brand’s comments have to be set to Live.</span>
                   <span className="shrink-0 tabular-nums">{firstComment.length} / {MAX_FIRST_COMMENT}</span>
                 </p>
               </OptionRow>

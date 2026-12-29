@@ -112,7 +112,7 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
         });
         await cleared('channel:', broken);
         await alert(broken, {
-          subject: items => items.length === 1 ? `Reconnect ${items[0].title}` : `Reconnect ${items.length} channels`, action: 'Open Channels', path: () => '/channels',
+          subject: items => items.length === 1 ? `Reconnect ${items[0].title}` : `Reconnect ${items.length} channels`, action: 'Open Brands', path: () => '/brands',
         });
       }
       if (settings.queue_low) {

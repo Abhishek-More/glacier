@@ -34,7 +34,7 @@ function eligible(s, job, own) {
 
 // Every viewer comment reaches the inbox. Only these may be answered without a person.
 // Without an author, the limit per viewer can't be checked. A reply in a thread needs someone who read the rest of it.
-const automatic = (s, job) => !!job.author_id && !job.thread_id && s.status === 'active' && s.replies_enabled &&
+const automatic = (s, job) => !!job.author_id && !job.thread_id && s.replies_enabled &&
   since(job, s.enabled_at) && since(job, s.replies_since);
 
 async function decide(sql, channel, job, post, own) {
@@ -69,14 +69,11 @@ async function send(sql, channel, api, job, own) {
   await sql.begin(async tx => {
     const [control] = await tx`select comments_paused from publication_control
       where workspace_id = (select workspace_id from niches where id = ${channel.niche_id}) for share`;
-    const [s] = await tx`select s.*, n.status from comment_settings s join channels c on c.id = s.channel_id
-      join niches n on n.id = c.niche_id where s.channel_id = ${channel.channel_id}
-      and c.niche_id = ${channel.niche_id} and s.account_id = ${channel.account_id} for update of s for share of c, n`;
+    const [s] = await tx`select s.* from comment_settings s join channels c on c.id = s.channel_id where s.channel_id = ${channel.channel_id}
+      and c.niche_id = ${channel.niche_id} and s.account_id = ${channel.account_id} for update of s for share of c`;
     if (!eligible(s, job, own) || s.mode !== 'live') return finish(tx, job, 'ignored', 'Channel settings changed.');
     if (job.external_id && !job.manual && !automatic(s, job)) return finish(tx, job, 'review');
-    // Pausing a brand holds replies, not first comments.
-    const held = job.external_id && s.status !== 'active';
-    if (!control || control.comments_paused || held || s.limited_until > new Date()) {
+    if (!control || control.comments_paused || s.limited_until > new Date()) {
       return finish(tx, job, job.manual ? 'ready' : 'pending');
     }
     // Whoever scheduled the post wrote its own first comment, so there is no template to approve.
