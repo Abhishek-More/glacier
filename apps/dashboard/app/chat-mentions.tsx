@@ -61,17 +61,17 @@ export function useMentions(area: RefObject<HTMLTextAreaElement | null>, text: s
     return true;
   }
 
-  const menu = showing && <div className="fade absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 overflow-y-auto overscroll-contain rounded-2xl border bg-popover p-1.5 shadow-lg">
-    {!list ? failed ? <p role="alert" className="px-3 py-2.5 text-muted-foreground">The list couldn’t be loaded. You can still type the name.</p> : <Loading className="min-h-28" />
+  const menu = showing && <div className="fade absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-input bg-popover p-1 shadow-md">
+    {!list ? failed ? <p role="alert" className="px-2 py-1.75 text-muted-foreground">The list couldn’t be loaded. You can still type the name.</p> : <Loading className="min-h-28" />
       : <ul role="listbox" id={LIST} aria-label="Brands, channels and videos">{shown.map((m, i) => <li key={`${m.kind} ${m.id}`} id={`${LIST}-${i}`} role="option" aria-selected={i === at}
         ref={i === at ? el => el?.scrollIntoView({ block: 'nearest' }) : undefined}
         // Pressing must not take the cursor out of the message box.
         onMouseDown={event => event.preventDefault()} onMouseMove={() => { if (i !== at) setRow(i); }} onClick={() => pick(m)}
-        className={cn('flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-1.5', i === at && 'bg-accent')}>
-        <span aria-hidden className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-md bg-muted text-muted-foreground">
-          {m.kind === 'channel' ? <PlatformIcon identifier={m.platform!} size={18} /> : m.preview ? <Still src={m.preview} /> : <Layers size={16} />}</span>
+        className={cn('flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1 max-md:py-2.5', i === at && 'bg-accent')}>
+        <span aria-hidden className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-muted text-muted-foreground">
+          {m.kind === 'channel' ? <PlatformIcon identifier={m.platform!} size={16} /> : m.preview ? <Still src={m.preview} /> : <Layers size={14} />}</span>
         <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
-        <span className="shrink-0 text-[13px] text-muted-foreground">{m.detail || KINDS[m.kind].slice(0, -1)}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{m.detail || KINDS[m.kind].slice(0, -1)}</span>
       </li>)}</ul>}
   </div>;
 
@@ -102,5 +102,5 @@ export function Named({ text, mentions = [] }: { text: string; mentions?: Mentio
   // The longest first, as in stillNamed().
   const names = mentions.map(m => `@${m.name}`).sort((a, b) => b.length - a.length);
   const split = new RegExp(`(${names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
-  return text.split(split).map((part, i) => i % 2 ? <span key={i} className="font-medium text-primary">{part}</span> : part);
+  return text.split(split).map((part, i) => i % 2 ? <span key={i} className="font-semibold">{part}</span> : part);
 }

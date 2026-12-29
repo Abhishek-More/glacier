@@ -39,8 +39,8 @@ export function ManageTags({ tags: saved }: { tags: TagUse[] }) {
   }
 
   return <Dialog open={open} onOpenChange={next => { setOpen(next); if (!next) setEdits([]); }}>
-    <DialogTrigger render={<Button variant="ghost" className="text-xs text-muted-foreground" aria-label="Manage tags" />}>
-      <TagIcon size={15} aria-hidden /><span className="hidden md:inline">Tags</span>
+    <DialogTrigger render={<Button variant="ghost" aria-label="Manage tags" />}>
+      <TagIcon aria-hidden /><span className="hidden md:inline">Tags</span>
     </DialogTrigger>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[480px]">
       <DialogHeader>
@@ -101,7 +101,7 @@ function Change({ tag, edit: { remove, failed }, focus, onSave, onDone }: {
         </label>)}
       </fieldset>
     </>}
-    {error && <p role="alert" className="text-[13px] text-destructive">{error}</p>}
+    {error && <p role="alert" className="text-destructive">{error}</p>}
     <div className="flex justify-end gap-2">
       <Button variant="outline" disabled={pending} onClick={onDone}>{remove ? 'Keep it' : 'Cancel'}</Button>
       <Button type="submit" variant={remove ? 'destructive' : 'default'} disabled={pending} aria-busy={pending}>

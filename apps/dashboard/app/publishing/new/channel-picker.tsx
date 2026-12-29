@@ -28,20 +28,20 @@ export function ChannelPicker({ channels, posted, selected, onChange }: Props) {
   if (!channels.length) return <p className="text-muted-foreground">No matching channels. <Link href="/channels" className="text-primary">Connect a channel</Link> or change the brand.</p>;
   return <div><Popover open={open} onOpenChange={setOpen}>
     <div className="mb-2.5 flex items-center justify-between gap-2">
-      <h2 className="font-[570]">Publish to</h2>
-      <span aria-live="polite" className="text-sm text-muted-foreground">{ids.size} of {channels.length} selected</span>
+      <h2 className="font-medium">Publish to</h2>
+      <span aria-live="polite" className="text-muted-foreground">{ids.size} of {channels.length} selected</span>
     </div>
-    <div ref={box} className={cn('relative flex min-h-[54px] items-center gap-2 rounded-lg border border-input bg-background px-2.5', open && 'border-ring ring-3 ring-ring/50')}>
+    <div ref={box} className={cn('relative flex min-h-10 items-center gap-2 rounded-lg border border-input px-1.5 max-md:min-h-12', open && 'border-ring ring-3 ring-ring/50')}>
       {!ids.size && <span className="pl-1 text-muted-foreground">Choose channels</span>}
       {selected.slice(0, 2).map((d, i) => {
         const name = `${platform(d.identifier).name} ${account(d)}`;
         return <Button key={d.id} variant="secondary" aria-label={`Remove ${name}`} title={name} onClick={() => onChange([...ids].filter(id => id !== d.id))}
           className={cn('relative z-10 min-w-0', i && 'hidden sm:inline-flex')}>
-          <PlatformIcon identifier={d.identifier} size={20} /><span className="max-w-[150px] truncate">{account(d)}</span><X className="text-muted-foreground" />
+          <PlatformIcon identifier={d.identifier} size={16} /><span className="max-w-[150px] truncate">{account(d)}</span><X className="text-muted-foreground" />
         </Button>;
       })}
-      {ids.size > 1 && <span className="shrink-0 rounded-lg bg-tint px-2.5 py-1.5 text-sm font-medium text-primary sm:hidden">+{ids.size - 1}</span>}
-      {ids.size > 2 && <span className="hidden shrink-0 rounded-lg bg-tint px-2.5 py-1.5 text-sm font-medium text-primary sm:block">+{ids.size - 2}</span>}
+      {ids.size > 1 && <span className="flex h-(--control) shrink-0 items-center rounded-md bg-muted px-2 font-medium sm:hidden">+{ids.size - 1}</span>}
+      {ids.size > 2 && <span className="hidden h-(--control) shrink-0 items-center rounded-md bg-muted px-2 font-medium sm:flex">+{ids.size - 2}</span>}
       <PopoverTrigger aria-label={open ? 'Done choosing channels' : 'Edit channels'} render={<Button variant="link" className="ml-auto after:absolute after:inset-0" />}>
         <span className="hidden sm:inline">{open ? 'Done' : ids.size ? 'Edit channels' : 'Select'}</span><ChevronDown className={open ? 'rotate-180' : ''} />
       </PopoverTrigger>
@@ -84,15 +84,15 @@ function Options({ channels, posted, ids, onChange }: Omit<Props, 'selected'> & 
       </Button>
       <Button variant="link" size="sm" className="px-0" disabled={!ids.size} onClick={() => onChange([])}>Clear selection</Button>
     </div>
-    {(overflow || ids.size === MAX_CHANNELS) && <p role="status" className="px-3 pb-2 text-[13px] text-muted-foreground">Select up to {MAX_CHANNELS} channels per post. Filter to narrow the list.</p>}
+    {(overflow || ids.size === MAX_CHANNELS) && <p role="status" className="px-3 pb-2 text-muted-foreground">Select up to {MAX_CHANNELS} channels per post. Filter to narrow the list.</p>}
     {!matches.length && <p className="p-6 text-center text-muted-foreground">No matching channels</p>}
     {matches.slice(start, start + size).map(d => {
       const checked = ids.has(d.id);
       const sent = posted.includes(d.id);
       const disabled = sent || d.disabled || (!checked && ids.size >= MAX_CHANNELS);
       const provider = platform(d.identifier).name;
-      return <label key={d.id} className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-muted sm:gap-3 sm:px-3', checked && 'bg-tint/50', disabled && 'cursor-not-allowed opacity-65')}>
-        <PlatformIcon identifier={d.identifier} size={20} />
+      return <label key={d.id} className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 hover:bg-muted/50 sm:gap-3 sm:px-3', checked && 'bg-muted hover:bg-muted', disabled && 'cursor-not-allowed opacity-65')}>
+        <PlatformIcon identifier={d.identifier} size={16} />
         <span className="sr-only shrink-0 font-medium sm:not-sr-only sm:w-28">{provider}</span>
         <span className="min-w-0 flex-1 truncate" title={`${d.name} · ${account(d)}`}>{account(d)}</span>
         {sent ? <Status tone="success">Already posted</Status> : d.disabled ? <Status tone="neutral">Disabled</Status> : d.reconnect && <Status tone="warning">Reconnect</Status>}

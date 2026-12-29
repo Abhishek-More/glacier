@@ -44,8 +44,9 @@ function usePrinting({ from, to }: PageReport['range']) {
 
 export function Dashboard({ report, videoCount, compose }: { report: PageReport; videoCount: number; compose: boolean }) {
   return <Printing value={usePrinting(report.range)}>
-    <div data-report className="flex min-w-0 flex-col gap-4 md:gap-6">
-      <ActiveFilters options={report.options} />
+    {/* `--edge` is the padding at the sides of everything in the report. Paper has its own margins; see print.css. */}
+    <div data-report className="flex min-w-0 flex-col [--edge:1rem] md:[--edge:1.25rem]">
+      <div className="px-(--edge) pt-4 empty:hidden print:hidden"><ActiveFilters options={report.options} /></div>
       <Overview report={report} />
       <Breakdowns report={report} videoCount={videoCount} compose={compose} />
     </div>

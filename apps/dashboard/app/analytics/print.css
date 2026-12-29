@@ -7,6 +7,7 @@
     &, & body { height: auto !important; overflow: visible !important; }
     & :is([data-slot='sidebar'], [data-slot='sidebar-inset'] > header, [data-demo], [data-slot$='-overlay'], [data-slot$='-content']:is([role='menu'], [role='dialog'])) { display: none; }
     & [data-slot='sidebar-inset'] { margin: 0; box-shadow: none; }
+    & [data-report] { --edge: 0px; }
     & [data-slot='table-container'] { overflow: visible; }
     & :is(tr, li, figure, dl) { break-inside: avoid; }
     & :is(h2, h3) { break-after: avoid; }

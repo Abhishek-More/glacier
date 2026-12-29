@@ -57,7 +57,7 @@ const hashtagCount = (text: string) => text.match(/#[\p{L}\p{N}_]+/gu)?.length ?
 const MODES = [
   ['schedule', 'Schedule', CalendarDays], ['now', 'Publish now', Send], ['draft', 'Save as draft', Bookmark],
 ] as const;
-const hint = 'text-sm font-normal text-muted-foreground';
+const hint = 'text-muted-foreground';
 const DAY: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' };
 const TIME: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
 const LEAD_MS = 5 * 60_000;
@@ -84,13 +84,13 @@ export function Composer({ copy, ...props }: Props & { copy: Start | null }) {
     window.scrollTo(0, 0);
   }
   return <Form key={round} {...props} start={start} preselect={round ? null : props.preselect} restart={() => { open(null); router.refresh(); }}
-    offer={unfinished && <section aria-label="Unfinished post" className="flex flex-wrap items-center gap-3 rounded-xl border bg-tint/50 px-4 py-3">
+    offer={unfinished && <section aria-label="Unfinished post" className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3">
       <div className="min-w-48 flex-1">
-        <p className="truncate font-[570]" title={unfinished.name}>{unfinished.name}</p>
+        <p className="truncate font-medium" title={unfinished.name}>{unfinished.name}</p>
         <p className={hint}>Unfinished post from {ago(unfinished.at)}. Starting another one replaces it.</p>
       </div>
       <Button variant="ghost" onClick={() => { clear(saveKey!); setUnfinished(null); }}>Discard</Button>
-      <Button onClick={() => open(unfinished.start)}>Resume unfinished post</Button>
+      <Button variant="outline" onClick={() => open(unfinished.start)}>Resume unfinished post</Button>
     </section>} />;
 }
 
@@ -295,17 +295,17 @@ function Form({
   const rewritten = rewrites[current]?.after === fields.body;
   const preview = active ?? platforms.find(p => p.key === shown) ?? platforms[0];
   const issue = step === 0 ? videoProblem : videoProblem || problems.join(' ');
-  return <div className="min-h-[calc(100dvh-var(--demo-banner,0px))] text-[15px] leading-[21px] tracking-[-0.01em]">
-    <header className="flex h-16 items-center justify-between gap-3 border-b bg-background px-4 lg:sticky lg:top-0 lg:z-40 lg:h-[76px] lg:px-[42px]">
+  return <div className="min-h-[calc(100dvh-var(--demo-banner,0px))]">
+    <header className="flex h-14 items-center justify-between gap-3 border-b bg-background px-4 lg:sticky lg:top-0 lg:z-40 lg:h-(--header-height) lg:px-5">
       <Link className="hidden w-[200px] sm:block" href="/">{logo}</Link>
       <ol aria-label="New post" className="flex items-center gap-2 sm:gap-4">
         {['Video', 'Compose', 'Review'].map((text, i) => <li key={text} aria-current={!done && step === i ? 'step' : undefined} className="flex items-center gap-2">
-          {i > 0 && <span className={cn('mr-2 hidden h-px w-12 bg-border lg:block', step >= i && 'bg-primary')} />}
-          <span className={cn('grid size-[26px] place-items-center rounded-full bg-muted text-[13px] font-semibold text-muted-foreground', step >= i && 'bg-primary text-white')}>{step > i || done ? <Check size={16} /> : i + 1}</span>
-          <span className={cn('text-sm font-medium text-muted-foreground sm:text-[15px]', step !== i && 'sr-only md:not-sr-only', step === i && 'font-semibold text-foreground')}>{text}</span>
+          {i > 0 && <span className="mr-2 hidden h-px w-12 bg-border lg:block" />}
+          <span className={cn('grid size-5 place-items-center rounded-full bg-muted text-xs font-medium text-muted-foreground', !done && step === i && 'bg-primary text-primary-foreground')}>{step > i || done ? <Check size={12} /> : i + 1}</span>
+          <span className={cn('font-medium', step === i ? 'text-foreground' : 'sr-only text-muted-foreground md:not-sr-only')}>{text}</span>
         </li>)}
       </ol>
-      <div className="flex items-center justify-end gap-4 text-sm font-medium text-muted-foreground sm:w-[200px]">
+      <div className="flex items-center justify-end gap-2 sm:w-[200px]">
         {lockable && <form action={signOut}><Button type="submit" variant="ghost" disabled={sending} aria-label="Sign out"><LogOut /><span className="hidden lg:inline">Sign out</span></Button></form>}
         <Button variant="ghost" nativeButton={false} aria-label="Close" render={<Link href="/publishing" />}><span className="hidden sm:inline">Close</span><X /></Button>
       </div>
@@ -319,13 +319,13 @@ function Form({
           if (active) setTab(key);
         },
       } : undefined} />
-      <div className="mx-auto flex min-w-0 w-full max-w-[744px] flex-col px-5 sm:px-8 lg:min-h-[calc(100dvh-76px)]">
-        <div className={cn('flex flex-1 flex-col gap-[22px] py-6 lg:pt-[46px]', done && 'gap-8 lg:pt-[110px]')}>
+      <div className="mx-auto flex min-w-0 w-full max-w-[744px] flex-col px-5 sm:px-8 lg:min-h-[calc(100dvh-var(--header-height))]">
+        <div className={cn('flex flex-1 flex-col gap-5 py-6 lg:pt-10', done && 'gap-8 lg:pt-24')}>
           {timerStopped && <TimerStopped />}
           {step < 2 && offer}
-          {done && <span className="grid size-[54px] place-items-center rounded-full bg-success/10 text-success"><Check size={30} /></span>}
+          {done && <span className="grid size-10 place-items-center rounded-lg bg-muted"><Check size={20} aria-hidden /></span>}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 tabIndex={-1} ref={heading} className="text-[27px] leading-10 font-[650] tracking-[-0.04em] outline-none sm:text-[32px]">{done ? receipt : ['Choose a video', 'Compose post', canPublish ? 'Review and schedule' : 'Review and send'][step]}</h1>
+            <h1 tabIndex={-1} ref={heading} className="text-xl font-semibold tracking-tight outline-none">{done ? receipt : ['Choose a video', 'Compose post', canPublish ? 'Review and schedule' : 'Review and send'][step]}</h1>
             {/* Text written before there was a brand stays. */}
             {step === 1 && <NativeSelect aria-label="Brand" className="max-w-full" value={brandKey} onChange={e => changeBrand(e.target.value, !brandKey)}>
               <NativeSelectOption value="" disabled>Choose a brand</NativeSelectOption>
@@ -335,15 +335,15 @@ function Form({
           </div>
           {start?.note && step === (start.source ? 1 : 0) && <p role="status" className="rounded-lg bg-muted px-4 py-3">{start.note}</p>}
           {step === 0 && <>
-            <p className="-mt-4 text-base text-muted-foreground">{renders.length ? 'Pick a video from your library or upload a finished MP4.' : 'Upload a finished MP4.'}</p>
+            <p className="-mt-4 text-muted-foreground">{renders.length ? 'Pick a video from your library or upload a finished MP4.' : 'Upload a finished MP4.'}</p>
             <Library brands={brands} renders={renders} source={source} onPick={pick} uploading={uploading} onUploading={setUploading} />
           </>}
           {step === 1 && <>
             {brandKey && <ChannelPicker channels={channels} selected={chosen} posted={render?.postedTo ?? []} onChange={setSelected} />}
             <Tabs value={current} onValueChange={value => setTab(String(value))}>
-              <TabsList variant="line" aria-label="Post text" className="w-full flex-wrap justify-start border-b">
+              <TabsList aria-label="Post text" className="w-full flex-wrap justify-start">
                 {[SHARED, ...platforms.map(p => p.key)].map(key => <TabsTrigger key={key} value={key} className="flex-none">
-                  {key === SHARED ? 'Shared copy' : <><PlatformIcon identifier={key} size={18} />{platform(key).name}{edits[key] && <span className="size-1.5 rounded-full bg-primary" title="Customized" />}</>}
+                  {key === SHARED ? 'Shared copy' : <><PlatformIcon identifier={key} size={16} />{platform(key).name}{edits[key] && <span className="size-1.5 rounded-full bg-muted-foreground" title="Customized" />}</>}
                 </TabsTrigger>)}
               </TabsList>
             </Tabs>
@@ -365,7 +365,7 @@ function Form({
                 setOptions(next.options);
                 if (next.madeWithAi !== extras.madeWithAi) setAi(next.madeWithAi);
               }} />)}
-              <OptionRow icon={<MessageCircle size={18} />} name="First comment" summary={firstComment.trim() || 'None'} muted={!firstComment.trim()}>
+              <OptionRow icon={<MessageCircle size={16} />} name="First comment" summary={firstComment.trim() || 'None'} muted={!firstComment.trim()}>
                 <Textarea aria-label="First comment" rows={2} maxLength={MAX_FIRST_COMMENT} placeholder="Write the first comment…" className="bg-background" value={firstComment} onChange={e => setFirstComment(e.target.value)} />
                 <p className={cn(hint, 'mt-2 flex justify-between gap-4')}>
                   <span>Posted from your account once the video is out. Comments have to be turned on for the account, in Live mode.</span>
@@ -375,7 +375,7 @@ function Form({
             </div>
             {video && <CoverPicker key={source!.id} video={video} value={cover} onChange={setCover} onBusy={setCoverBusy} />}
             <section className="flex flex-col gap-2 border-t pt-5">
-              <h2 className="font-[570]">Tags</h2>
+              <h2 className="font-medium">Tags</h2>
               <TagPicker tags={tags} value={tagIds} onChange={setTagIds} />
               <p className={hint}>Only you and your team see these. Use them to compare posts in Analytics.</p>
             </section>
@@ -387,7 +387,7 @@ function Form({
               <legend className="sr-only">When to post</legend>
               {canPublish && <RadioGroup variant="pills" disabled={locked} aria-label="When to post"
                 value={mode} onValueChange={next => { setMode(next as Mode); setTimingError(''); }}>
-                {MODES.map(([id, text, Icon]) => <RadioGroupPill key={id} value={id} className="min-h-10">
+                {MODES.map(([id, text, Icon]) => <RadioGroupPill key={id} value={id} className="max-md:min-h-10">
                   <Icon className="hidden sm:block" />{text}
                 </RadioGroupPill>)}
               </RadioGroup>}
@@ -414,32 +414,32 @@ function Form({
               </>}
             </fieldset>
             <div className="flex items-center justify-between gap-2 border-t pt-5">
-              <h2 className="text-xl font-semibold tracking-tight">{n} post{plural} {brand && `for ${brand.name}`}</h2>
+              <h2 className="text-base font-semibold">{n} post{plural} {brand && `for ${brand.name}`}</h2>
               {!locked && <Button variant="link" className="shrink-0" onClick={() => go(1)}><Pencil />Edit posts</Button>}
             </div>
           </>}
           {done && <>
-            <p role="status" className="-mt-6 text-base text-muted-foreground">{result.message}</p>
+            <p role="status" className="-mt-6 text-muted-foreground">{result.message}</p>
             <div className="flex flex-wrap items-center justify-between gap-3 border-y py-5">
-              <div className="min-w-0"><h2 className="truncate text-lg font-semibold">{title}</h2><p className={hint}>{brand?.name ?? 'No brand'}</p></div>
+              <div className="min-w-0"><h2 className="truncate text-base font-semibold">{title}</h2><p className={hint}>{brand?.name ?? 'No brand'}</p></div>
               {scheduled && <time className="font-medium" dateTime={scheduled.toISOString()}>{scheduled.toLocaleString('en-US', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' })} · {zoneLabel(zone)}</time>}
             </div>
           </>}
           {step === 2 && <ul className="-mt-5 divide-y">
             {posts.map(({ channel, key, fields, text }) => <li key={channel.id} className="flex flex-col gap-2.5 py-5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <PlatformIcon identifier={key} size={26} /><span className="w-[90px] text-base font-semibold">{platform(key).name}</span>
+                <PlatformIcon identifier={key} size={16} /><span className="w-20 font-medium">{platform(key).name}</span>
                 <span className="min-w-28 flex-1 truncate text-muted-foreground" title={channel.name}>{account(channel)}</span>
-                <span className={done ? 'font-medium text-success' : hint}>{done ? { schedule: 'Scheduled', draft: canPublish ? 'Draft' : 'Waiting for approval', now: 'Publishing' }[mode] : optionSummary(key, extras)}</span>
+                <span className={hint}>{done ? { schedule: 'Scheduled', draft: canPublish ? 'Draft' : 'Waiting for approval', now: 'Publishing' }[mode] : optionSummary(key, extras)}</span>
               </div>
-              {!done && <div className="space-y-2 leading-[23px] wrap-anywhere sm:pl-[38px]">
-                {key !== 'instagram' && fields.title.trim() && <p className="font-semibold">{fields.title.trim()}</p>}
+              {!done && <div className="space-y-2 text-base wrap-anywhere sm:pl-7">
+                {key !== 'instagram' && fields.title.trim() && <p className="font-medium">{fields.title.trim()}</p>}
                 <p className="whitespace-pre-wrap">{text}</p>
               </div>}
             </li>)}
             {!done && firstComment.trim() && <li className="flex flex-col gap-2.5 py-5">
-              <h3 className="flex items-center gap-3 text-base font-semibold"><MessageCircle size={20} className="mx-[3px] text-muted-foreground" />First comment</h3>
-              <p className="leading-[23px] whitespace-pre-wrap wrap-anywhere sm:pl-[38px]">{firstComment.trim()}</p>
+              <h3 className="flex items-center gap-3 font-medium"><MessageCircle size={16} className="text-muted-foreground" />First comment</h3>
+              <p className="text-base whitespace-pre-wrap wrap-anywhere sm:pl-7">{firstComment.trim()}</p>
             </li>}
           </ul>}
           {done && <div className="flex flex-wrap gap-3">
@@ -451,9 +451,9 @@ function Form({
             <p className="mt-2 text-foreground">Retry keeps this request intact. Check <Link className="underline" href="/publishing">Publishing</Link> before creating another post.</p>
           </div>}
         </div>
-        {!done && <footer className="sticky bottom-0 z-20 border-t bg-background py-4 sm:py-[26px]">
-          {issue && <p role="status" className="mb-3 text-sm text-muted-foreground">{issue}</p>}
-          {timingError && <p role="alert" className="mb-3 text-sm text-destructive">{timingError}</p>}
+        {!done && <footer className="sticky bottom-0 z-20 border-t bg-background py-4">
+          {issue && <p role="status" className="mb-3 text-muted-foreground">{issue}</p>}
+          {timingError && <p role="alert" className="mb-3 text-destructive">{timingError}</p>}
           <div className="flex flex-wrap items-center justify-between gap-3">
             {step === 0 ? <Button variant="ghost" size="lg" nativeButton={false} render={<Link href="/publishing" />}>Cancel</Button>
               : result ? <Button variant="link" size="lg" disabled={sending} onClick={restart}>Create another post</Button>
@@ -495,7 +495,7 @@ function Editor({ fields, active, platforms, customized, onChange, reset, rewrit
         <FieldLabel htmlFor="title">{key === 'instagram' ? 'Opening line (optional)' : 'Title'}</FieldLabel>
         <span className={hint}>{!active && titled.length > 0 && `${titled.join(' and ')} · `}{fields.title.trim().length} / 100</span>
       </div>
-      <Input id="title" value={fields.title} onChange={e => onChange({ title: e.target.value })} />
+      <Input id="title" className="h-(--control-lg) md:text-base" value={fields.title} onChange={e => onChange({ title: e.target.value })} />
     </Field>}
     <Field>
       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -508,7 +508,7 @@ function Editor({ fields, active, platforms, customized, onChange, reset, rewrit
           }} />}</span>
       </div>
       <InputGroup>
-        <InputGroupTextarea id="caption" rows={4} placeholder="Write a caption…" readOnly={busy} value={fields.body} onChange={e => onChange({ body: e.target.value })} />
+        <InputGroupTextarea id="caption" rows={4} className="md:text-base" placeholder="Write a caption…" readOnly={busy} value={fields.body} onChange={e => onChange({ body: e.target.value })} />
         <InputGroupAddon align="block-end" className="border-t max-sm:flex-wrap">
           <Hashtags key={key ?? SHARED} value={fields.hashtags} onChange={hashtags => onChange({ hashtags })} />
           <span className="flex justify-between gap-3 max-sm:w-full">
@@ -517,7 +517,7 @@ function Editor({ fields, active, platforms, customized, onChange, reset, rewrit
           </span>
         </InputGroupAddon>
       </InputGroup>
-      {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+      {problem && <p role="alert" className="text-destructive">{problem}</p>}
     </Field>
     {customized && <Button variant="link" className="self-start px-0" onClick={reset}>{active ? 'Use shared copy' : 'Reset to defaults'}</Button>}
   </>;
@@ -530,15 +530,15 @@ function Products({ products, tipId, selected, onToggle }: {
   if (!products.length) return null;
   return <section className="border-t pt-5">
     <div className="flex items-center gap-3">
-      <Tag size={21} className="hidden text-muted-foreground sm:block" />
-      <div className="flex-1"><h2 className="font-[570]">Product links</h2><p className={hint}>Affiliate links include your brand disclosure.</p></div>
+      <Tag size={16} className="hidden text-muted-foreground sm:block" />
+      <div className="flex-1"><h2 className="font-medium">Product links</h2><p className={hint}>Affiliate links include your brand disclosure.</p></div>
       <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : selected.length ? `${selected.length} linked` : <>Add products <Plus /></>}</Button>
     </div>
     {open && <ul className="mt-3 max-h-60 divide-y overflow-y-auto">
       {products.map(p => <li key={p.id} className="flex items-center gap-3 py-3">
         <Checkbox id={p.id} checked={selected.includes(p.id)} onCheckedChange={() => onToggle(p.id)} />
         <div className="min-w-0 flex-1"><Label htmlFor={p.id} className="block cursor-pointer truncate">{p.name}</Label>
-          <a className="block truncate text-sm text-primary" href={p.link} target="_blank" rel="noreferrer">{p.link}</a></div>
+          <a className="block truncate text-primary" href={p.link} target="_blank" rel="noreferrer">{p.link}</a></div>
         <span className={hint}>{tipId && p.tipIds.includes(tipId) ? 'In this video' : p.category}</span>
       </li>)}
     </ul>}

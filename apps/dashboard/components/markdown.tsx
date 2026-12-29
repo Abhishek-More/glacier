@@ -19,7 +19,7 @@ function inline(text: string): ReactNode[] {
     out.push(<Fragment key={from}>{words(text.slice(from, match.index))}</Fragment>);
     const key = `m${match.index}`;
     if (bold) out.push(<strong key={key} className="font-semibold text-foreground">{words(bold)}</strong>);
-    else if (code) out.push(<code key={key} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.88em]">{code}</code>);
+    else if (code) out.push(<code key={key} className="rounded-sm bg-muted px-1 py-0.5 font-mono text-sm">{code}</code>);
     else if (italic) out.push(<em key={key}>{words(italic)}</em>);
     else if (/^\/(?![/\\])/.test(href)) out.push(<Link key={key} href={href} className={LINK}>{words(label)}</Link>);
     else if (HOSTS.test(href)) out.push(<a key={key} href={href} target="_blank" rel="noreferrer noopener" className={LINK}>{words(label)}</a>);
@@ -63,9 +63,9 @@ export function Markdown({ text, live = false }: { text: string; live?: boolean 
       if (!head || !rest.length) continue;
       // Numbers line up on the right; a word such as "Unreported" doesn't change that.
       const right = head.map((_, n) => n > 0 && body.some(row => numeric(row[n] ?? '')) && body.every(row => !/\d/.test(row[n] ?? '') || numeric(row[n])));
-      blocks.push(<div key={start} className="overflow-x-auto overflow-y-hidden"><table className="w-full text-left text-[15px] tabular-nums">
-        <thead><tr className="border-b">{head.map((cell, n) => <th key={n} className={`py-2 pr-4 text-sm font-medium text-muted-foreground last:pr-0 ${right[n] ? 'text-right' : ''}`}>{cell}</th>)}</tr></thead>
-        <tbody>{body.map((row, r) => <tr key={r} className="rise border-b">{head.map((_, n) => <td key={n} className={`py-2.5 pr-4 last:pr-0 ${right[n] ? 'text-right' : ''}`}>{inline(row[n] ?? '')}</td>)}</tr>)}</tbody>
+      blocks.push(<div key={start} className="overflow-x-auto overflow-y-hidden"><table className="w-full text-left text-sm tabular-nums">
+        <thead><tr className="border-b">{head.map((cell, n) => <th key={n} className={`h-9 pr-4 text-xs font-medium text-muted-foreground last:pr-0 ${right[n] ? 'text-right' : ''}`}>{cell}</th>)}</tr></thead>
+        <tbody>{body.map((row, r) => <tr key={r} className="rise border-b">{head.map((_, n) => <td key={n} className={`h-11 py-2 pr-4 last:pr-0 ${right[n] ? 'text-right' : ''}`}>{inline(row[n] ?? '')}</td>)}</tr>)}</tbody>
       </table></div>);
       continue;
     }

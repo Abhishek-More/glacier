@@ -43,12 +43,12 @@ export function RewriteMenu({ request, busy, onBusy, onText, onError, onUndo }: 
         {busy ? <><LoaderCircle className="animate-spin" />Rewriting…</> : <><Sparkles />Rewrite</>}
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Rewrite with AI" className="gap-1 p-2">
-        {CHOICES.map(([how, text]) => <Button key={how} variant="ghost" className="min-h-10 justify-start sm:min-h-8" onClick={() => void run(how)}>{text}</Button>)}
+        {CHOICES.map(([how, text]) => <Button key={how} variant="ghost" className="justify-start text-foreground max-sm:min-h-10" onClick={() => void run(how)}>{text}</Button>)}
         <form className="mt-1 flex gap-2 border-t pt-3" onSubmit={e => { e.preventDefault(); void run('custom'); }}>
           <Input aria-label="What to change" placeholder="Or say what to change" maxLength={300} required value={ask} onChange={e => setAsk(e.target.value)} />
           <Button type="submit" disabled={!ask.trim()}>Rewrite</Button>
         </form>
-        <p className="px-1 pt-1 text-[13px] text-muted-foreground">Links, hashtags and disclosures stay as they are.</p>
+        <p className="px-1 pt-1 text-muted-foreground">Links, hashtags and disclosures stay as they are.</p>
       </PopoverContent>
     </Popover>
   </span>;

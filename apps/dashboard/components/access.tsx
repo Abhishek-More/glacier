@@ -6,7 +6,7 @@ export async function Access() {
   if (await studioAccess() !== 'disabled') return null;
   return (
     <p className="flex items-center gap-2 text-muted-foreground">
-      <LockKeyhole size={15} aria-hidden className="shrink-0" />
+      <LockKeyhole size={14} aria-hidden className="shrink-0" />
       Read-only. Set DATABASE_URL in the dashboard environment to make changes here.
     </p>
   );

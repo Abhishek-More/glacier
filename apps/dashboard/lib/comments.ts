@@ -10,7 +10,7 @@ export type Reply = { intent: string; description: string; keyword: string; text
 export type Comment = {
   id: string; channel_id: string; platform: string; integration: string; brand: string; brand_id: string; post_id: string;
   video_id: string | null; title: string | null; preview_url: string | null; external_id: string; body: string;
-  occurred_at: Date; state: State; response: string | null; manual: boolean; error: string | null; eligible: boolean;
+  occurred_at: Date; state: State; response: string | null; manual: boolean; error: string | null; mode: Mode; brand_paused: boolean;
   thread_id: string | null; reply_id: string | null;
 };
 /** One bubble of a conversation. `state` is set only on a reply of ours that has no message of its own on the platform yet. */
@@ -111,7 +111,7 @@ export const inbox = (filter: Filter) => read(async tx => {
     select c.id, c.channel_id, ch.platform, ch.integration_id as integration, n.id as brand_id,
       coalesce(nullif(n.brand_name, ''), n.name) as brand, c.post_id, c.video_id,
       ${title} as title, coalesce(v.preview_url, c.post_preview) as preview_url, c.external_id, c.body, c.occurred_at,
-      c.state, c.response, c.manual, c.error, c.thread_id, c.reply_id, n.status = 'active' and s.mode = 'live' as eligible
+      c.state, c.response, c.manual, c.error, c.thread_id, c.reply_id, s.mode, n.status = 'paused' as brand_paused
     ${scope()} and c.state in ${tx([...filter.states])}
     order by c.occurred_at desc, c.id desc limit ${page * PAGE_SIZE + 1}`;
   return { rows, page, total, count };

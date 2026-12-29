@@ -17,7 +17,7 @@ export function Keys() {
     <Label className="flex-col items-stretch gap-1.5">App secret
       <Input name="app_secret" type="password" required autoComplete="new-password" placeholder="32 letters and numbers" className="font-normal" />
     </Label>
-    <p className="text-[13px] text-muted-foreground">
+    <p className="text-muted-foreground">
       By saving, you ask Glacier to run this app for you as your service provider. Glacier agrees to use it only for your accounts, to follow{' '}
       <a href="https://developers.facebook.com/terms/" target="_blank" rel="noreferrer" className="underline">Meta’s Platform Terms</a> and to delete the secret when you remove the app.
       The secret is encrypted before it’s stored.

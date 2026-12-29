@@ -1,10 +1,9 @@
 'use client';
 
-import { Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useSyncExternalStore } from 'react';
 import { RadioGroup, RadioGroupPill } from './ui/radio-group';
 
-const OPTIONS = [['light', 'Light', Sun], ['dark', 'Dark', Moon], ['system', 'System', Monitor]] as const;
+const OPTIONS = [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']] as const;
 const CHANGED = 'glacier-theme';
 
 // Same key and rule as the inline script in app/layout.tsx, which sets the first paint.
@@ -38,10 +37,10 @@ export function ThemeSync() {
 
 export function ThemeToggle() {
   const theme = useSyncExternalStore(subscribe, saved, () => 'system');
-  return <RadioGroup variant="pills" aria-label="Theme" className="sm:w-80" value={theme} onValueChange={next => {
+  return <RadioGroup variant="pills" aria-label="Theme" className="sm:w-fit" value={theme} onValueChange={next => {
     localStorage.setItem('theme', String(next));
     dispatchEvent(new Event(CHANGED));
   }}>
-    {OPTIONS.map(([value, label, Icon]) => <RadioGroupPill key={value} value={value}><Icon aria-hidden />{label}</RadioGroupPill>)}
+    {OPTIONS.map(([value, label]) => <RadioGroupPill key={value} value={value}>{label}</RadioGroupPill>)}
   </RadioGroup>;
 }

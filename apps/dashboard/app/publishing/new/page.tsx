@@ -35,7 +35,7 @@ const SUPPORTED: Record<string, true> = { youtube: true, instagram: true, facebo
 
 function UnavailableComposer({ children }: { children?: React.ReactNode }) {
   return <Shell title="New post" section="/publishing">
-    <Link href="/publishing" className="flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-primary">
+    <Link href="/publishing" className="flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground">
       <ArrowLeft size={15} aria-hidden /> Publishing
     </Link>
     <Access />
@@ -86,9 +86,7 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   }));
   if (!destinations.length) return <UnavailableComposer>
     <Panel title="No channels">
-      <p className="px-5 py-10 text-center text-muted-foreground">
-        Connect a YouTube, Instagram or Facebook account on <Link href="/channels" className="text-primary">Channels</Link> first.
-      </p>
+      <Empty>Connect a YouTube, Instagram or Facebook account on <Link href="/channels" className="text-primary">Channels</Link> first.</Empty>
     </Panel>
   </UnavailableComposer>;
 
@@ -101,5 +99,5 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
     preselect={preselect} copy={original && copyOf(original, data.renders, destinations, links.get(original.account)?.brandId)} initialDate={initialDate}
     // Per person, because they may share a browser. Visitors to the demo can't save anything, so there is nothing to finish.
     saveKey={who && `glacier-unfinished:${who.workspace}:${who.member ?? ''}`}
-    canPublish={canPublish} canRewrite={!!process.env.OPENAI_API_KEY} logo={<Logo />} timerStopped={!!clock?.stopped} lockable={studioNeedsLogin() && !!who} />;
+    canPublish={canPublish} canRewrite={!!process.env.OPENAI_API_KEY} logo={<Logo className="text-sm [&_svg]:size-4" />} timerStopped={!!clock?.stopped} lockable={studioNeedsLogin() && !!who} />;
 }

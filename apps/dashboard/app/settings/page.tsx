@@ -3,11 +3,13 @@ import { cacheLife } from 'next/cache';
 import { headers } from 'next/headers';
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { Status, type Tone } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
+import { Views } from '../../components/views';
 import { accounts, commentControl } from '../../lib/comments';
 import { costs } from '../../lib/costs';
 import { alertSettings, health, isStudio, owner } from '../../lib/data';
@@ -26,14 +28,13 @@ import { People } from './people';
 import { Team } from './team';
 import { TimeZone } from './time-zone';
 
-type Tone = 'success' | 'warning' | 'danger' | 'neutral';
+type View = 'general' | 'team' | 'comments' | 'health' | 'people';
 type Issue = { id: string; name: string; reason: string; platform?: string; action?: React.ReactNode };
 type Check = { now: string; last?: Date | number | null; status: string; tone: Tone; issues?: Issue[] };
 type Result<T extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<T>> | null;
 
 const HOUR = 3_600_000;
-const DOTS: Record<Tone, string> = { success: 'bg-success', warning: 'bg-warning', danger: 'bg-destructive', neutral: 'bg-muted-foreground' };
-const GRID = 'flex items-center gap-3 @4xl/main:grid @4xl/main:grid-cols-[minmax(0,1.6fr)_minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1.05fr)]';
+const GRID = 'flex items-center gap-3 px-4 md:px-5 @4xl/main:grid @4xl/main:grid-cols-[minmax(0,1.6fr)_minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1.05fr)]';
 
 const working = (now: string, last?: Check['last']): Check => ({ now, last, status: 'Working', tone: 'success' });
 const unknown = (now: string): Check => ({ now, status: 'Unknown', tone: 'neutral' });
@@ -45,7 +46,7 @@ const NO_DATABASE = "Unknown while the database can't be reached";
 
 export default function Page({ searchParams }: PageProps<'/settings'>) {
   return <>
-    <Suspense fallback={<ShellLoading section="/settings" />}><Settings searchParams={searchParams} /></Suspense>
+    <Suspense fallback={<ShellLoading section="/settings" tabs={<></>} flush />}><Settings searchParams={searchParams} /></Suspense>
     <Suspense><Update searchParams={searchParams} /></Suspense>
   </>;
 }
@@ -55,18 +56,36 @@ async function Update({ searchParams }: Pick<PageProps<'/settings'>, 'searchPara
   return (await searchParams).view === 'health' && <Fresh />;
 }
 
-async function Views({ view }: { view: 'general' | 'team' | 'comments' | 'health' | 'people' }) {
+async function Tabs({ view }: { view: View }) {
   const [demo, operator] = await Promise.all([settle(isDemo()), settle(managesPeople())]);
-  const all = [['general', 'General', '/settings'], ['team', 'Team', '/settings?view=team'], ['comments', 'Comments', '/settings?view=comments'],
-    ['health', 'System health', '/settings?view=health'], ['people', 'People', '/settings?view=people']] as const;
+  const all = [
+    { key: 'general', label: 'General', href: '/settings' },
+    { key: 'team', label: 'Team', href: '/settings?view=team' },
+    { key: 'comments', label: 'Comments', href: '/settings?view=comments' },
+    { key: 'health', label: 'System health', href: '/settings?view=health' },
+    { key: 'people', label: 'People', href: '/settings?view=people' },
+  ];
   // The demo has no team, and only the operator has customers.
-  const shown = all.filter(([key]) => key === 'team' ? !demo : key !== 'people' || operator);
-  return <nav aria-label="Settings" className="-mt-2 flex gap-6 border-b">
-    {shown.map(([key, label, href]) =>
-      <Link key={key} href={href} aria-current={view === key ? 'page' : undefined}
-        className="-mb-px border-b-2 border-transparent py-2.5 font-medium text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-primary">{label}</Link>)}
-  </nav>;
+  return <Views label="Settings" value={view} items={all.filter(({ key }) => key === 'team' ? !demo : key !== 'people' || operator)} />;
 }
+
+const Frame = ({ view, header, children }: { view: View; header?: React.ReactNode; children: React.ReactNode }) =>
+  <Shell section="/settings" tabs={<Tabs view={view} />} header={header} flush>{children}</Shell>;
+
+/** The centered column of a view that isn't a list. `wide` leaves room for a table. */
+const Column = ({ wide, children }: { wide?: boolean; children: React.ReactNode }) => <div className="px-4 pt-6 pb-10 md:px-5 md:pt-10">
+  <div className={cn('mx-auto flex flex-col', wide ? 'max-w-220 gap-6' : 'max-w-170 gap-9')}>{children}</div>
+</div>;
+
+/** A setting with its control at the right, or below when a phone has no room for it. */
+const Row = ({ title, detail, children }: { title: string; detail: React.ReactNode; children?: React.ReactNode }) =>
+  <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-3.5 py-3 @xl/main:flex-nowrap">
+    <div className="min-w-0 flex-1 basis-60">
+      <h3 className="font-medium">{title}</h3>
+      <p className="mt-0.5 text-muted-foreground">{detail}</p>
+    </div>
+    {children}
+  </div>;
 
 async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchParams'>) {
   'use cache: private';
@@ -74,35 +93,29 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
   const raw = await searchParams;
   const { view } = raw;
   if (view === 'health') return <Health />;
-  if (view === 'comments') return <Shell section="/settings"><Views view="comments" /><CommentSettings raw={raw} /></Shell>;
+  if (view === 'comments') return <Frame view="comments"><CommentSettings raw={raw} /></Frame>;
   const list = view === 'people' && await settle(people());
-  if (list) return <Shell section="/settings"><Views view="people" /><People list={list} address={publicOrigin(await headers())} /></Shell>;
+  if (list) return <Frame view="people"><Column wide><People list={list} address={publicOrigin(await headers())} /></Column></Frame>;
   const members = view === 'team' && await settle(team());
-  if (members) return <Shell section="/settings"><Views view="team" /><Team list={members} owner={await can('owner')} address={publicOrigin(await headers())} /></Shell>;
+  if (members) return <Frame view="team"><Column wide><Team list={members} owner={await can('owner')} address={publicOrigin(await headers())} /></Column></Frame>;
   // Signed-out visitors never see a real address.
   const [alerts, email, studio, local, manages] = await Promise.all([
     settle(alertSettings()), await isDemo() ? null : settle(owner()), settle(isStudio()), zone(), can('owner'),
   ]);
-  return <Shell section="/settings">
-    <Views view="general" />
-    <section className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-2xl border bg-card px-5 py-4 @xl/main:px-6">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight">Appearance</h2>
-        <p className="text-muted-foreground">Saved in this browser.</p>
+  return <Frame view="general"><Column>
+    <section>
+      <h2 className="text-base font-semibold">Preferences</h2>
+      <div className="mt-3 divide-y rounded-lg border bg-card">
+        <Row title="Appearance" detail="Saved in this browser."><ThemeToggle /></Row>
+        <Row title="Time zone" detail={<>Everyone here sees and picks times in {zoneLabel(local)}.{manages
+          ? ' If you change it, posts already scheduled still go out at the same moment, and brands keep their usual posting times.' : ' Only the owner can change it.'}</>}>
+          {manages && <TimeZone zone={local} zones={ZONES} />}
+        </Row>
       </div>
-      <ThemeToggle />
-    </section>
-    <section className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3 rounded-2xl border bg-card px-5 py-4 @xl/main:px-6">
-      <div className="min-w-0 flex-1 basis-72">
-        <h2 className="text-lg font-semibold tracking-tight">Time zone</h2>
-        <p className="text-muted-foreground">Everyone here sees and picks times in {zoneLabel(local)}.{manages
-          ? ' If you change it, posts already scheduled still go out at the same moment, and brands keep their usual posting times.' : ' Only the owner can change it.'}</p>
-      </div>
-      {manages && <TimeZone zone={local} zones={ZONES} />}
     </section>
     {/* The emails go to the owner. */}
     {manages && <Alerts settings={alerts} email={email ?? ''} studio={studio !== false} />}
-  </Shell>;
+  </Column></Frame>;
 }
 
 async function Health() {
@@ -121,48 +134,42 @@ async function Health() {
   ];
   // Customers only see what their own posts depend on.
   const shown = studio !== false ? services : services.filter(([name]) => name !== 'Costs' && name !== 'Database');
-  return <Shell section="/settings" header={<Checked at={Date.now()} />}>
+  return <Frame view="health" header={<Checked at={Date.now()} />}>
     <Refresh />
-    <Views view="health" />
-    <div>
-      <div aria-hidden className={cn(GRID, 'hidden border-b pb-2.5 font-medium text-muted-foreground')}>
-        <span>Service</span><span>Right now</span><span>Last update</span><span>Status</span>
-      </div>
-      <ul>
-        {shown.map(([name, Icon, href, check]) => <li key={name} className="border-b">
-          <div className={cn(GRID, 'min-h-17.5 py-3')}>
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
-              <span aria-hidden className="grid size-9.5 shrink-0 place-items-center rounded-lg border bg-card"><Icon className="size-4.5" /></span>
-              <div className="min-w-0">
-                <p className="text-[15px] font-semibold">{href ? <Link href={href} className="hover:text-primary">{name}</Link> : name}</p>
-                <p className="text-[13px] text-muted-foreground @4xl/main:hidden">{check.now}</p>
-              </div>
-            </div>
-            <p className="hidden pr-4 @4xl/main:block">{check.now}</p>
-            <p className="hidden text-muted-foreground @4xl/main:block">{check.last ? ago(check.last) : '–'}</p>
-            <p className={cn('flex shrink-0 items-center gap-2', check.tone === 'warning' && 'font-semibold text-warning', check.tone === 'danger' && 'font-semibold text-destructive')}>
-              <span aria-hidden className={cn('size-2 shrink-0 rounded-full', DOTS[check.tone])} />
-              <span className={cn(check.tone === 'success' && 'sr-only @4xl/main:not-sr-only')}>{check.status}</span>
-            </p>
-          </div>
-          {!!check.issues?.length && <ul className="pb-3.5">
-            {check.issues.map(issue => <li key={issue.id} className={cn(GRID, 'min-h-11.5 py-1.5')}>
-              <div className="min-w-0 flex-1 pl-13">
-                <p className="flex items-center gap-2.5 font-medium">
-                  {issue.platform && <PlatformIcon identifier={issue.platform} size={20} />}
-                  <span className="truncate">{issue.name}</span>
-                  {issue.platform && <span className="sr-only">on {platform(issue.platform).name}</span>}
-                </p>
-                <p className="text-[13px] text-muted-foreground @4xl/main:hidden">{issue.reason}</p>
-              </div>
-              <p className="hidden pr-4 @4xl/main:col-span-2 @4xl/main:block">{issue.reason}</p>
-              {issue.action && <div className="shrink-0">{issue.action}</div>}
-            </li>)}
-          </ul>}
-        </li>)}
-      </ul>
+    <div aria-hidden className={cn(GRID, 'hidden h-9 border-b text-xs text-muted-foreground')}>
+      <span>Service</span><span>Right now</span><span>Last update</span><span>Status</span>
     </div>
-  </Shell>;
+    <ul>
+      {shown.map(([name, Icon, href, check]) => <li key={name} className="border-b">
+        <div className={cn(GRID, 'min-h-11 py-2')}>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <div className="min-w-0">
+              <p className="font-medium">{href ? <Link href={href} className="hover:underline">{name}</Link> : name}</p>
+              <p className="text-muted-foreground @4xl/main:hidden">{check.now}</p>
+            </div>
+          </div>
+          <p className="hidden pr-4 @4xl/main:block">{check.now}</p>
+          <p className="hidden text-muted-foreground @4xl/main:block">{check.last ? ago(check.last) : '–'}</p>
+          <div className="shrink-0"><Status tone={check.tone}>{check.status}</Status></div>
+        </div>
+        {!!check.issues?.length && <ul className="pb-2">
+          {check.issues.map(issue => <li key={issue.id} className={cn(GRID, 'min-h-9 py-1')}>
+            <div className="min-w-0 flex-1 pl-7">
+              <p className="flex items-center gap-2 font-medium">
+                {issue.platform && <PlatformIcon identifier={issue.platform} size={16} />}
+                <span className="truncate">{issue.name}</span>
+                {issue.platform && <span className="sr-only">on {platform(issue.platform).name}</span>}
+              </p>
+              <p className="text-muted-foreground @4xl/main:hidden">{issue.reason}</p>
+            </div>
+            <p className="hidden pr-4 text-muted-foreground @4xl/main:col-span-2 @4xl/main:block">{issue.reason}</p>
+            {issue.action && <div className="shrink-0">{issue.action}</div>}
+          </li>)}
+        </ul>}
+      </li>)}
+    </ul>
+  </Frame>;
 }
 
 function publishing(clock: Result<typeof timer>, feed: Result<typeof posts>): Check {

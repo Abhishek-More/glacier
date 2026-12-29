@@ -17,7 +17,7 @@ import { cn } from '../../lib/utils';
 import { sortVideos, type PageReport, type PostDetail, type PostNumber, type VideoOrder, type VideoRow } from './model';
 import { address, span } from './range';
 import { RetentionChart } from './retention';
-import { HEAD, int, More, Note, NUM, Pager, pct, Printing, ROW, useMore, usePage, useSort } from './table';
+import { int, MAIN, More, Note, NUM, Pager, pct, Printing, ROW, useMore, usePage, useSort } from './table';
 
 const seconds = (n: number | null) => n == null ? '–' : n < 60 ? `${n.toFixed(1)} s` : clock(n);
 const watched = (n: number | null) => n == null ? '–' : n < 36_000 ? clock(n) : `${compact(n / 3600)} h`;
@@ -98,7 +98,7 @@ export function Videos({ report, videoCount, compose }: { report: PageReport; vi
       <div className="hidden @2xl:block">
         <Table>
           <TableHeader>
-            <TableRow className={HEAD}>
+            <TableRow className={ROW}>
               <TableHead>Video</TableHead>
               {sort.th('at', 'Published')}
               {sort.th('views', 'Views')}
@@ -107,15 +107,16 @@ export function Videos({ report, videoCount, compose }: { report: PageReport; vi
           </TableHeader>
           <TableBody>
             {pages.shown.map(v => (
-              <TableRow key={v.id} className={cn(ROW, '[&_td]:py-2')}>
+              <TableRow key={v.id} className={ROW}>
                 <TableCell className="w-full max-w-0">
-                  <div className="flex items-center gap-3">
-                    <Thumb video={v} />
-                    <div className="min-w-0"><Title video={v} onOpen={setOpen} /><p className="truncate text-[13px] text-muted-foreground">{v.brand}</p></div>
+                  <div className="flex items-center gap-2.5">
+                    <Thumb video={v} className="h-8 w-6 rounded-sm" />
+                    <Title video={v} onOpen={setOpen} />
+                    <span className="max-w-1/3 shrink-0 truncate text-muted-foreground">{v.brand}</span>
                   </div>
                 </TableCell>
                 <TableCell className={NUM}>{day(v.at)}</TableCell>
-                <TableCell className={cn(NUM, 'font-semibold')}>{int(v.views)}</TableCell>
+                <TableCell className={cn(NUM, 'font-medium')}>{int(v.views)}</TableCell>
                 <TableCell className={NUM}>{pct(v.engagement)}</TableCell>
               </TableRow>
             ))}
@@ -123,7 +124,7 @@ export function Videos({ report, videoCount, compose }: { report: PageReport; vi
         </Table>
       </div>
       <div className="@2xl:hidden">
-        <div className="flex items-center justify-between gap-3 py-2 text-[13px] text-muted-foreground print:hidden">
+        <div className="flex items-center justify-between gap-3 px-(--edge) py-2 text-muted-foreground print:hidden">
           <span>Views and engagement</span>
           <NativeSelect aria-label="Sort videos" value={sig} onChange={e => { const [key, dir] = e.target.value.split('|'); sort.set([key as Key, Number(dir)]); }} className="text-foreground">
             {Object.entries(SORTS).map(([key, label]) => <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>)}
@@ -131,20 +132,20 @@ export function Videos({ report, videoCount, compose }: { report: PageReport; vi
         </div>
         <ul className="divide-y border-t">
           {more.shown.map(v => (
-            <li key={v.id} className="relative flex items-center gap-3 py-2.5">
+            <li key={v.id} className="relative flex items-center gap-3 px-(--edge) py-2.5">
               <Thumb video={v} />
-              <div className="min-w-0 flex-1"><Title video={v} onOpen={setOpen} /><p className="truncate text-[13px] text-muted-foreground">{v.brand}, {day(v.at)}</p></div>
+              <div className="min-w-0 flex-1"><Title video={v} onOpen={setOpen} /><p className="truncate text-xs text-muted-foreground">{v.brand}, {day(v.at)}</p></div>
               <div className="shrink-0 text-right tabular-nums">
-                <div className="font-semibold">{compact(v.views)}</div>
-                <div className="text-[13px] text-muted-foreground">{pct(v.engagement)}</div>
+                <div className="font-medium">{compact(v.views)}</div>
+                <div className="text-xs text-muted-foreground">{pct(v.engagement)}</div>
               </div>
             </li>
           ))}
         </ul>
         <More more={more} noun="videos" />
       </div>
-      {loading && <p role="status" className="border-t py-3 text-center text-[13px] text-muted-foreground">Loading videos…</p>}
-      {failed && <p role="alert" className="border-t py-2 text-center text-[13px]">These videos couldn’t be loaded. <Button variant="link" size="sm" onClick={retry}>Try again</Button></p>}
+      {loading && <p role="status" className="border-t px-(--edge) py-3 text-center text-muted-foreground">Loading videos…</p>}
+      {failed && <p role="alert" className="border-t px-(--edge) py-2 text-center">These videos couldn’t be loaded. <Button variant="link" size="sm" onClick={retry}>Try again</Button></p>}
       <Note>
         <p>
           Views and engagement are all-time, added up across platforms.
@@ -177,7 +178,7 @@ function Details({ video, report, compose }: { video: VideoRow; report: PageRepo
     <div className="flex min-w-0 gap-3 pr-8">
       <Thumb video={video} />
       <div className="min-w-0">
-        <DialogTitle className="leading-snug [overflow-wrap:anywhere]">{video.title}</DialogTitle>
+        <DialogTitle className="[overflow-wrap:anywhere]">{video.title}</DialogTitle>
         <DialogDescription className="mt-1">
           {account && `${account.name} on ${platform(account.identifier).name}, `}
           {new Date(post?.at ?? video.at).toLocaleString('en-US', { timeZone, dateStyle: 'medium', timeStyle: 'short' })}, {zoneLabel(timeZone)}
@@ -202,12 +203,12 @@ function Details({ video, report, compose }: { video: VideoRow; report: PageRepo
       {/* The first four are on every platform, so a gap there is worth showing. */}
       {NUMBERS.filter((n, i) => i < 4 || post[n.key] != null).map(n => <div key={n.key}>
         <dt className="text-xs text-muted-foreground">{n.label}</dt>
-        <dd className="text-lg font-semibold tracking-tight">{n.text(post[n.key])}</dd>
+        <dd className="text-base font-semibold">{n.text(post[n.key])}</dd>
       </div>)}
     </dl>
     <p className="text-xs text-muted-foreground">{post.checked ? `All-time numbers, checked ${post.checked}.` : 'No numbers collected for this post yet.'}</p>
     {post.curve && <div className="border-t pt-4">
-      <h3 className="mb-3 font-semibold">Viewers still watching</h3>
+      <h3 className="mb-3 text-base font-semibold">Viewers still watching</h3>
       <RetentionChart curve={post.curve} />
     </div>}
     <div className="flex flex-wrap gap-2 border-t pt-4 empty:hidden">
@@ -220,21 +221,21 @@ function Details({ video, report, compose }: { video: VideoRow; report: PageRepo
 }
 
 function Title({ video, onOpen }: { video: VideoRow; onOpen: (video: VideoRow) => void }) {
-  return <button type="button" title={video.title} onClick={() => onOpen(video)}
-    className="block max-w-full truncate rounded-sm text-left font-semibold outline-none after:absolute after:inset-0 hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50">
+  // The whole row opens it.
+  return <button type="button" data-nav-row title={video.title} onClick={() => onOpen(video)} className={cn(MAIN, 'block max-w-full text-left after:absolute after:inset-0')}>
     {video.title}
   </button>;
 }
 
-function Thumb({ video: { video: file, image } }: { video: VideoRow }) {
+function Thumb({ video: { video: file, image }, className }: { video: VideoRow; className?: string }) {
   const printing = useContext(Printing);
   const [broken, setBroken] = useState(false);
   if (printing) return null;
   const fit = 'size-full object-cover';
-  return <span className="flex h-12 w-9.5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
+  return <span className={cn('flex h-12 w-9.5 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground', className)}>
     {file ? <video src={`${file}#t=0.5`} preload="metadata" muted playsInline aria-hidden className={fit} />
       // Instagram's picture links stop working after a while.
       : image && !broken ? <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className={fit} />
-      : <Clapperboard size={18} aria-hidden />}
+      : <Clapperboard size={16} aria-hidden />}
   </span>;
 }

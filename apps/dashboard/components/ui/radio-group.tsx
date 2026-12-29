@@ -15,7 +15,7 @@ function RadioGroup({
       data-variant={variant}
       className={cn(
         variant === "pills"
-          ? "flex w-full rounded-lg bg-muted p-[3px]"
+          ? "flex w-full gap-0.5"
           : "grid w-full gap-2",
         className
       )}
@@ -24,13 +24,13 @@ function RadioGroup({
   )
 }
 
-/** Segment of a `variant="pills"` RadioGroup: the whole pill is the radio. */
+/** Segment of a `variant="pills"` RadioGroup: the whole pill is the radio. `bg-muted` barely shows on a card, so there it is a step stronger. */
 function RadioGroupPill({ className, ...props }: RadioPrimitive.Root.Props) {
   return (
     <RadioPrimitive.Root
       data-slot="radio-group-pill"
       className={cn(
-        "group/pill flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none transition-colors not-data-checked:hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-checked:bg-background dark:data-checked:bg-input data-checked:font-semibold data-checked:text-primary data-checked:shadow-sm data-checked:ring-1 data-checked:ring-border [&_svg]:size-4 [&_svg]:shrink-0",
+        "group/pill flex min-h-(--control) items-center justify-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50 max-md:flex-1 data-checked:bg-muted data-checked:text-foreground in-[.bg-card]:data-checked:bg-accent [&_svg]:size-4 [&_svg]:shrink-0",
         className
       )}
       {...props}

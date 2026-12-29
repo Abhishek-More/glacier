@@ -20,7 +20,7 @@ export function Dates({ range, today, go }: { range: Range; today: string; go: G
     </NativeSelect>
   </div>;
   return <section aria-labelledby="filter-dates">
-    <h3 id="filter-dates" className="mb-1 text-[13px] font-medium text-muted-foreground">Dates</h3>
+    <h3 id="filter-dates" className="mb-1 text-xs text-muted-foreground">Dates</h3>
     <div className="grid gap-2">
       {select('Show', custom.range ? 'custom' : range.key, [...presets(today).map((p): [string, string] => [p.key, p.label]), ['custom', 'Custom dates']], key => {
         setOpened({ ...opened, range: key === 'custom' });

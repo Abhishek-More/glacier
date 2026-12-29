@@ -85,7 +85,7 @@ export function Thumbnail({ still, file, className, children }: { still?: string
   const image = still ?? (made?.file === file ? made?.image : null);
   // Storage that doesn't let this page read its files still plays them.
   const play = !still && file && made?.file === file && !made.image && broken !== file;
-  return <span ref={box} aria-hidden className={cn('relative block shrink-0 overflow-hidden rounded-lg bg-foreground/10', className)}>
+  return <span ref={box} aria-hidden className={cn('relative block shrink-0 overflow-hidden rounded-md bg-foreground/10', className)}>
     {image ? <img src={image} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
       : play ? <video src={`${file}#t=0.5`} muted playsInline preload="metadata" tabIndex={-1} onError={() => setBroken(file)} className="pointer-events-none absolute inset-0 size-full object-cover" />
       : <Film className="absolute inset-0 m-auto size-4 text-muted-foreground/60" />}

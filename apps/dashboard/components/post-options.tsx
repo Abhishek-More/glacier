@@ -15,8 +15,8 @@ export type Extras = { visibility: 'public' | 'unlisted' | 'private'; madeWithAi
 
 export const VISIBILITY: Record<Extras['visibility'], string> = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
 /** The box option rows stack in. */
-export const OPTION_BOX = 'divide-y overflow-hidden rounded-xl border bg-card';
-const ROW = 'flex min-h-11 w-full items-center gap-3 px-3.5 py-2.5 text-left text-sm';
+export const OPTION_BOX = 'divide-y overflow-hidden rounded-lg border bg-card';
+const ROW = 'flex min-h-11 w-full items-center gap-3 px-3.5 py-2.5 text-left';
 
 /** What a platform's row says while closed. */
 export function optionSummary(key: string, { visibility, madeWithAi, options: { collaborators = [], keywords = [], feed, notify, kids } }: Extras) {
@@ -39,7 +39,7 @@ export function OptionRow({ icon, name, summary, muted, children }: {
 }) {
   const line = <>
     <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{icon}</span>
-    <span className="w-[104px] shrink-0 font-[570]">{name}</span>
+    <span className="w-[104px] shrink-0 font-medium">{name}</span>
     <span className={cn('min-w-0 flex-1 truncate group-data-panel-open:invisible', muted && 'text-muted-foreground')} title={summary}>{summary}</span>
   </>;
   if (!children) return <div className={ROW}>{line}</div>;
@@ -61,7 +61,7 @@ export function PlatformOptions({ identifier, value, onChange, disabled }: {
   const set = (change: PostOptions) => onChange({ ...value, options: { ...options, ...change } });
   const ai = <Toggle label="Made with AI" hint={`${name} may show a label on the post.`} checked={value.madeWithAi} disabled={disabled}
     onChange={madeWithAi => onChange({ ...value, madeWithAi })} />;
-  return <OptionRow icon={<PlatformIcon identifier={identifier} size={18} />} name={name} summary={optionSummary(key, value)}>
+  return <OptionRow icon={<PlatformIcon identifier={identifier} size={16} />} name={name} summary={optionSummary(key, value)}>
     {key === 'instagram' ? <div className="grid gap-4 @lg:grid-cols-2 @lg:gap-6">
       <Chips label="Collaborators" placeholder="Add a username" prefix="@" value={options.collaborators ?? []} split={/[\s,]+/} disabled={disabled}
         hint="Up to 3 accounts, each invited to share this reel."
@@ -97,7 +97,7 @@ export function PlatformOptions({ identifier, value, onChange, disabled }: {
 
 function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return <Label className="items-start justify-between gap-4">
-    <span>{label}{hint && <span className="mt-1 block text-[13px] leading-[18px] font-normal text-muted-foreground">{hint}</span>}</span>
+    <span>{label}{hint && <span className="mt-1 block text-sm font-normal text-muted-foreground">{hint}</span>}</span>
     <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
   </Label>;
 }
@@ -120,14 +120,14 @@ function Chips({ label, hint, placeholder, prefix = '', value, split, clean, pro
   }
   return <div className="flex min-w-0 flex-col gap-1.5">
     <Label className="flex-col items-stretch gap-1.5">{label}
-      <span className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-1.5 py-1 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
-        {value.map(item => <span key={item} className="flex h-7 max-w-full items-center rounded-md bg-tint pl-2 font-medium text-primary">
+      <span className="flex flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-1.5 py-1 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+        {value.map(item => <span key={item} className="flex h-6 max-w-full items-center rounded-md border border-input pl-2 text-sm font-medium max-md:h-7">
           <span className="truncate">{prefix}{item}</span>
           <button type="button" disabled={disabled} aria-label={`Remove ${prefix}${item}`} onClick={() => { setError(''); onChange(value.filter(v => v !== item)); }}
-            className="grid h-full w-6 shrink-0 place-items-center rounded-md opacity-70 hover:opacity-100"><X size={13} /></button>
+            className="grid h-full w-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground"><X size={13} /></button>
         </span>)}
         <input aria-label={label} aria-invalid={!!error} placeholder={placeholder} value={draft} disabled={disabled} autoCapitalize="none" autoComplete="off" enterKeyHint="done"
-          className="h-7 min-w-28 flex-1 bg-transparent px-1.5 font-normal text-foreground outline-none placeholder:text-muted-foreground"
+          className="h-6 min-w-28 flex-1 bg-transparent px-1.5 font-normal text-foreground outline-none placeholder:text-muted-foreground max-md:h-7 max-md:text-base"
           onChange={e => {
             setError('');
             if (split.test(e.target.value)) add(e.target.value);
@@ -144,6 +144,6 @@ function Chips({ label, hint, placeholder, prefix = '', value, split, clean, pro
           }} />
       </span>
     </Label>
-    <p role={error ? 'alert' : undefined} className={cn('text-[13px] leading-[18px]', error ? 'text-destructive' : 'text-muted-foreground')}>{error || hint}</p>
+    <p role={error ? 'alert' : undefined} className={error ? 'text-destructive' : 'text-muted-foreground'}>{error || hint}</p>
   </div>;
 }

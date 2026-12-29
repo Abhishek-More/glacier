@@ -92,9 +92,9 @@ export function CoverPicker({ video, value, onChange, onBusy }: {
   return <section className="border-t pt-5">
     <div className="flex flex-wrap items-center gap-3">
       {value ? <img src={value.url} alt="Chosen cover" className="h-14 w-8 rounded-md bg-muted object-cover" />
-        : <ImageIcon size={21} aria-hidden className="hidden text-muted-foreground sm:block" />}
-      <div className="min-w-40 flex-1"><h2 className="font-[570]">Cover</h2>
-        <p className="text-sm text-muted-foreground">{!value ? 'What people see before the video plays.' : value.ms === null ? 'Your image' : `The video at ${clock(value.ms / 1000)}`}</p></div>
+        : <ImageIcon size={16} aria-hidden className="hidden text-muted-foreground sm:block" />}
+      <div className="min-w-40 flex-1"><h2 className="font-medium">Cover</h2>
+        <p className="text-muted-foreground">{!value ? 'What people see before the video plays.' : value.ms === null ? 'Your image' : `The video at ${clock(value.ms / 1000)}`}</p></div>
       {value && <Button variant="ghost" disabled={saving} onClick={() => onChange(null)}>Remove</Button>}
       <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Close' : value ? 'Change cover' : 'Choose cover'}</Button>
     </div>
@@ -107,7 +107,7 @@ export function CoverPicker({ video, value, onChange, onBusy }: {
         }}
         onError={() => setBlocked(true)} />}
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        {blocked ? <p role="status" className="text-sm text-muted-foreground">{BLOCKED}</p> : <label className="block text-sm">
+        {blocked ? <p role="status" className="text-muted-foreground">{BLOCKED}</p> : <label className="block">
           <span className="flex justify-between gap-2 font-medium">Moment in the video<span className="font-normal text-muted-foreground tabular-nums">{clock(at)} / {clock(duration)}</span></span>
           <input type="range" min={0} max={duration} step={0.05} value={at} disabled={!duration || saving} aria-valuetext={clock(at)} className="mt-2 h-6 w-full accent-primary"
             onChange={e => {
@@ -116,7 +116,7 @@ export function CoverPicker({ video, value, onChange, onBusy }: {
             }} />
         </label>}
         <div className="flex flex-wrap items-center gap-2">
-          {!blocked && <Button disabled={!duration || saving} aria-busy={saving} onClick={() => void saveFrame()}>{saving && <LoaderCircle className="animate-spin" />}Use this frame</Button>}
+          {!blocked && <Button variant="secondary" disabled={!duration || saving} aria-busy={saving} onClick={() => void saveFrame()}>{saving && <LoaderCircle className="animate-spin" />}Use this frame</Button>}
           <Button variant="outline" disabled={saving} onClick={() => picker.current?.click()}>Upload an image</Button>
           <input ref={picker} type="file" accept="image/jpeg,image/png" hidden onChange={e => {
             const file = e.target.files?.[0];
@@ -124,8 +124,8 @@ export function CoverPicker({ video, value, onChange, onBusy }: {
             e.target.value = '';
           }} />
         </div>
-        <p className="text-sm text-muted-foreground">YouTube only takes covers from accounts with a verified phone number.</p>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <p className="text-muted-foreground">YouTube only takes covers from accounts with a verified phone number.</p>
+        {error && <p role="alert" className="text-destructive">{error}</p>}
       </div>
     </div>}
   </section>;

@@ -23,13 +23,13 @@ const load = cache(async (searchParams: Search['searchParams']) => {
 });
 
 export default function Page({ searchParams }: PageProps<'/analytics'>) {
-  return <><Suspense fallback={<ShellLoading section="/analytics" />}><Loaded searchParams={searchParams} /></Suspense><Fresh /></>;
+  return <><Suspense fallback={<ShellLoading section="/analytics" flush />}><Loaded searchParams={searchParams} /></Suspense><Fresh /></>;
 }
 
 async function Loaded({ searchParams }: Search) {
   'use cache: private';
   cacheLife('page');
-  return <Shell section="/analytics" header={<Actions searchParams={searchParams} />}><Analytics searchParams={searchParams} /></Shell>;
+  return <Shell section="/analytics" flush header={<Actions searchParams={searchParams} />}><Analytics searchParams={searchParams} /></Shell>;
 }
 
 async function Actions({ searchParams }: Search) {

@@ -59,34 +59,34 @@ export function Library({ brands, renders, source, onPick, uploading, onUploadin
         const active = source?.kind === 'video' && r.id === source.id;
         const status = r.postedTo.length ? `${r.status} · ${r.postedTo.length} channels` : '';
         return <button key={r.id} aria-pressed={active} disabled={uploading} onClick={() => { setError(''); onPick({ kind: 'video', id: r.id }); }}
-          className={cn('flex min-h-[82px] w-full cursor-pointer items-center gap-3 border-b px-2 text-left last:border-transparent hover:bg-muted/60 disabled:opacity-60 sm:min-h-[86px] sm:gap-4 sm:px-4', active && 'rounded-[11px] border-transparent bg-tint/50 ring-[1.5px] ring-primary ring-inset')}>
+          className={cn('flex min-h-20 w-full cursor-pointer items-center gap-3 border-b px-2 text-left outline-none last:border-transparent hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-60 sm:gap-4 sm:px-4', active && 'bg-muted hover:bg-muted')}>
           <span className="grid h-[54px] w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground sm:w-[86px]">
             <video aria-hidden src={`${r.preview}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
           </span>
-          <span className="min-w-0 flex-1"><span className="block truncate font-[560] sm:text-base" title={r.title}>{r.title}</span>
-            <span className="mt-1 block truncate text-[13px] text-muted-foreground sm:text-sm">{brands.find(b => b.id === r.brandId)?.name}{status && ` · ${status}`}</span>
+          <span className="min-w-0 flex-1"><span className="block truncate font-medium" title={r.title}>{r.title}</span>
+            <span className="mt-0.5 block truncate text-muted-foreground">{brands.find(b => b.id === r.brandId)?.name}{status && ` · ${status}`}</span>
           </span>
-          <span className="text-sm text-muted-foreground tabular-nums sm:mr-4">{r.duration != null && clock(r.duration)}</span>
-          <span className={cn('grid size-[22px] shrink-0 place-items-center rounded-full border border-[#ccd2dc] dark:border-input', active && 'border-primary bg-primary text-white')}>{active && <Check size={15} />}</span>
+          <span className="text-muted-foreground tabular-nums sm:mr-4">{r.duration != null && clock(r.duration)}</span>
+          <span className={cn('grid size-4 shrink-0 place-items-center rounded-full', active ? 'bg-primary text-primary-foreground' : 'border border-input')}>{active && <Check size={12} />}</span>
         </button>;
       })}
-      {filtered.length > 4 && <div className="mt-2 flex items-center justify-end gap-2 text-sm text-muted-foreground">
+      {filtered.length > 4 && <div className="mt-2 flex items-center justify-end gap-2 text-muted-foreground">
         <span className="mr-auto" aria-live="polite">{offset + 1}–{Math.min(offset + 4, filtered.length)} of {filtered.length} recent videos</span>
         <Button variant="outline" size="icon" aria-label="Previous videos" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft /></Button>
         <Button variant="outline" size="icon" aria-label="Next videos" disabled={offset + 4 >= filtered.length} onClick={() => setPage(page + 1)}><ChevronRight /></Button>
       </div>}
     </div>
-    <div className={cn('flex min-h-[104px] flex-wrap items-center gap-3 rounded-xl border-[1.5px] border-dashed border-[#bac6d9] dark:border-input p-4 sm:gap-4 sm:px-6', over && 'border-primary bg-tint')}
+    <div className={cn('flex min-h-24 flex-wrap items-center gap-3 rounded-lg border border-dashed border-input p-4 sm:gap-4', over && 'border-ring bg-muted')}
       onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={e => { e.preventDefault(); setOver(false); void upload(e.dataTransfer.files[0]); }}>
-      <span className="hidden size-11 place-items-center rounded-full bg-tint text-primary sm:grid"><Upload size={22} /></span>
+      <Upload size={16} className="hidden shrink-0 text-muted-foreground sm:block" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="truncate font-[570] sm:text-base">{uploading ? progress === 1 ? 'Finishing upload…' : `Uploading ${Math.round(progress * 100)}%` : source?.kind === 'upload' ? source.name : 'Drop an MP4 here'}</p>
-        {uploading ? <Progress className="mt-2" aria-label="Upload progress" value={Math.round(progress * 100)} /> : <p className="mt-1 text-sm text-muted-foreground">{source?.kind === 'upload' ? 'Uploaded' : `Up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`}</p>}
+        <p className="truncate font-medium">{uploading ? progress === 1 ? 'Finishing upload…' : `Uploading ${Math.round(progress * 100)}%` : source?.kind === 'upload' ? source.name : 'Drop an MP4 here'}</p>
+        {uploading ? <Progress className="mt-2" aria-label="Upload progress" value={Math.round(progress * 100)} /> : <p className="mt-0.5 text-muted-foreground">{source?.kind === 'upload' ? 'Uploaded' : `Up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`}</p>}
       </div>
       <Button variant="outline" disabled={uploading} onClick={() => picker.current?.click()}>Browse files</Button>
       <input ref={picker} type="file" accept="video/mp4,.mp4" hidden onChange={e => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
-      {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="w-full text-destructive">{error}</p>}
     </div>
   </>;
 }
@@ -100,7 +100,7 @@ const ACTIONS: Record<string, (typeof Heart)[]> = {
 
 /** A rough copy of each app's overlay, enough to see what the caption covers and where it is cut off. */
 function Overlay({ preview: { key, name, title, text } }: { preview: Preview }) {
-  return <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 rounded-b-[18px] bg-linear-to-b from-transparent to-black/80 to-60% px-3.5 pt-16 pb-4 text-[13px] leading-[18px] text-white lg:text-sm">
+  return <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 rounded-b-lg bg-linear-to-b from-transparent to-black/80 to-60% px-3.5 pt-16 pb-4 text-white">
     <div className="min-w-0">
       <p className="flex items-center gap-2 font-semibold">
         <span className="grid size-7 shrink-0 place-items-center rounded-full bg-white/25 text-xs">{name.replace('@', '')[0]?.toUpperCase()}</span>
@@ -120,28 +120,28 @@ export function Media({ source, render, preview }: { source: Source | null; rend
   const [error, setError] = useState('');
   const [metadata, setMetadata] = useState('');
   const src = source?.kind === 'upload' ? source.url : render?.preview;
-  return <aside aria-label="Video preview" className="flex flex-col items-center justify-center gap-3 border-b bg-sidebar p-4 lg:sticky lg:top-[76px] lg:h-[calc(100dvh-76px)] lg:gap-5 lg:border-r lg:border-b-0 lg:p-8">
+  return <aside aria-label="Video preview" className="flex flex-col items-center justify-center gap-3 border-b bg-card p-4 lg:sticky lg:top-(--header-height) lg:h-[calc(100dvh-var(--header-height))] lg:gap-5 lg:border-r lg:border-b-0 lg:p-8">
     {src && preview && <RadioGroup variant="pills" aria-label="Preview as" className="w-auto" value={preview.key} onValueChange={key => preview.onChange(String(key))}>
-      {preview.keys.map(key => <RadioGroupPill key={key} value={key}><PlatformIcon identifier={key} size={18} />{platform(key).name}</RadioGroupPill>)}
+      {preview.keys.map(key => <RadioGroupPill key={key} value={key}><PlatformIcon identifier={key} size={16} />{platform(key).name}</RadioGroupPill>)}
     </RadioGroup>}
-    {src ? <div className={cn('relative aspect-[9/16] max-w-full rounded-[18px] shadow-lg lg:h-[min(640px,calc(100dvh-212px))]', preview ? 'h-[min(56dvh,440px)] lg:h-[min(640px,calc(100dvh-264px))]' : 'h-[min(32dvh,260px)]')}>
+    {src ? <div className={cn('relative aspect-[9/16] max-w-full rounded-lg lg:h-[min(640px,calc(100dvh-180px))]', preview ? 'h-[min(56dvh,440px)] lg:h-[min(640px,calc(100dvh-232px))]' : 'h-[min(32dvh,260px)]')}>
       <video ref={player} src={src} controls={!preview} playsInline preload="metadata" aria-label={render?.title ?? 'Uploaded video'}
-        className="size-full rounded-[18px] bg-black object-contain"
+        className="size-full rounded-lg bg-black object-contain"
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onLoadedMetadata={({ currentTarget: v }) => setMetadata(`${v.videoWidth} × ${v.videoHeight} · MP4 · ${clock(v.duration)}`)}
         onError={() => setError('Video unavailable. Check the preview before publishing.')} />
       {preview && <>
         <Overlay preview={preview} />
         <button type="button" aria-label={playing ? 'Pause video' : 'Play video'} onClick={() => (playing ? player.current?.pause() : void player.current?.play())}
-          className="group absolute inset-0 grid place-items-center rounded-[18px] focus-visible:ring-3 focus-visible:ring-ring">
+          className="group absolute inset-0 grid place-items-center rounded-lg focus-visible:ring-3 focus-visible:ring-ring">
           {!playing && <span className="grid size-14 place-items-center rounded-full bg-black/45 text-white group-hover:bg-black/60"><Play className="ml-1 fill-current" /></span>}
         </button>
       </>}
     </div>
       : <div className="flex max-w-[340px] flex-col items-center gap-3 text-center text-muted-foreground" aria-live="polite">
-          <Clapperboard size={32} />Choose a video to preview it here.
+          <Clapperboard size={20} />Choose a video to preview it here.
         </div>}
-    {metadata && <p className="text-sm text-muted-foreground">{metadata}{source?.kind === 'upload' && source.bytes !== null && ` · ${(source.bytes / 1048576).toFixed(1)} MB`}</p>}
-    {error && <p role="alert" className="max-w-full text-center text-sm wrap-anywhere text-destructive">{error}</p>}
+    {metadata && <p className="text-muted-foreground">{metadata}{source?.kind === 'upload' && source.bytes !== null && ` · ${(source.bytes / 1048576).toFixed(1)} MB`}</p>}
+    {error && <p role="alert" className="max-w-full text-center wrap-anywhere text-destructive">{error}</p>}
   </aside>;
 }

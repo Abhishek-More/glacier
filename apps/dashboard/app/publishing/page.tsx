@@ -26,7 +26,7 @@ import { ManageTags } from './tags/manage';
 type Search = PageProps<'/publishing'>['searchParams'];
 
 export default function Page({ searchParams }: { searchParams: Search }) {
-  return <><Suspense fallback={<ShellLoading section="/publishing" />}><Publishing searchParams={searchParams} /></Suspense><Fresh /></>;
+  return <><Suspense fallback={<ShellLoading section="/publishing" flush />}><Publishing searchParams={searchParams} /></Suspense><Fresh /></>;
 }
 
 const VIEWS: Record<string, View> = { day: 'day', drafts: 'drafts', approval: 'drafts', failed: 'failed' };
@@ -99,10 +99,12 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
     {editor && <ManageTags tags={tags} />}
     {writer && <Button variant="outline" nativeButton={false} render={<Link href="/publishing/add" />}><Upload />Add videos</Button>}
   </>;
-  return <Shell section="/publishing" header={header}>
+  return <Shell section="/publishing" header={header} flush>
     <Refresh />
-    <Access />
-    {clock?.stopped && <TimerStopped />}
+    <div className="flex flex-col gap-3 border-b px-4 py-3 empty:hidden md:px-5">
+      <Access />
+      {clock?.stopped && <TimerStopped />}
+    </div>
     {!live || !loaded ? <Unavailable /> : <Board
       // Panels keep their place while the page refreshes, but not across weeks or views.
       key={`${view} ${first} ${target?.id ?? ''}`}

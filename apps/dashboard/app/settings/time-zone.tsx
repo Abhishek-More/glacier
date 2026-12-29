@@ -22,8 +22,8 @@ export function TimeZone({ zone, zones }: { zone: string; zones: string[] }) {
     setResult(next);
     if (next?.ok) choose(null);
   });
-  return <div className="flex max-w-full flex-col gap-2.5">
-    <div className="flex flex-wrap items-center gap-2">
+  return <div className="flex max-w-full flex-col gap-2.5 @xl/main:max-w-72 @xl/main:shrink-0 @xl/main:items-end">
+    <div className="flex max-w-full flex-wrap items-center gap-2 @xl/main:justify-end">
       <NativeSelect aria-label="Time zone" className="min-w-0 max-w-full" disabled={pending} value={choice ?? zone} onChange={e => choose(e.target.value)}>
         {[...regions].map(([region, names]) => <NativeSelectOptGroup key={region} label={region}>
           {names.map(name => <NativeSelectOption key={name} value={name}>{name.slice(name.indexOf('/') + 1).replaceAll('_', ' ').replaceAll('/', ', ')}</NativeSelectOption>)}
@@ -31,10 +31,10 @@ export function TimeZone({ zone, zones }: { zone: string; zones: string[] }) {
       </NativeSelect>
       {choice && choice !== zone && <Button disabled={pending} aria-busy={pending} onClick={() => save(choice)}>Save</Button>}
     </div>
-    {mine && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <span className="text-[13px] text-muted-foreground">This device is on {zoneLabel(mine)}.</span>
+    {mine && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 @xl/main:justify-end">
+      <span className="text-muted-foreground">This device is on {zoneLabel(mine)}.</span>
       <Button size="sm" variant="outline" disabled={pending} onClick={() => save(mine)}>Use {zoneLabel(mine)}</Button>
     </div>}
-    {result && <p role={result.ok ? 'status' : 'alert'} className={result.ok ? 'text-muted-foreground' : 'text-destructive'}>{result.text}</p>}
+    {result && <p role={result.ok ? 'status' : 'alert'} className={result.ok ? 'text-muted-foreground @xl/main:text-right' : 'text-destructive @xl/main:text-right'}>{result.text}</p>}
   </div>;
 }

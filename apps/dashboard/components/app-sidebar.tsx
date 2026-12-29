@@ -1,12 +1,13 @@
 'use client';
 
-import { BookOpen, CirclePlus, EllipsisVertical, LogOut } from 'lucide-react';
+import { BookOpen, EllipsisVertical, LogOut, Search, SquarePen, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { signOut } from '../app/auth/actions';
 import { openChat } from '../app/chat-session';
 import type { Role } from '../lib/session';
+import { CommandMenu } from './command-menu';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -16,14 +17,19 @@ import {
 } from './ui/sidebar';
 import { Logo, NAV, SECONDARY } from './nav';
 
-/** dashboard-01 inset sidebar; the active item follows the URL so it survives client navigation. No `role` in the demo. */
+/** The sidebar and the search menu it opens. The active item follows the URL so it survives client navigation. No `role` in the demo. */
 export function AppSidebar({ studio, role }: { studio: boolean; role?: Role }) {
   const path = usePathname();
   const { setOpenMobile } = useSidebar();
+  const [open, setOpen] = useState(false);
   useEffect(() => setOpenMobile(false), [path, setOpenMobile]);
   // Composing and adding videos are full-screen flows with their own header; /auth pages are outside the dashboard.
+  // Leaving out CommandMenu there also turns its shortcuts off.
   if (path === '/publishing/new' || path === '/publishing/add' || path.startsWith('/auth/')) return null;
-  return <SidebarNav path={path} studio={studio} role={role} />;
+  return <>
+    <SidebarNav path={path} studio={studio} role={role} onSearch={() => { setOpenMobile(false); setOpen(true); }} />
+    <CommandMenu studio={studio} role={role} open={open} onOpenChange={setOpen} />
+  </>;
 }
 
 /**
@@ -33,50 +39,49 @@ export function AppSidebar({ studio, role }: { studio: boolean; role?: Role }) {
 export function DemoBanner() {
   if (usePathname().startsWith('/auth/')) return null;
   return (
-    <p data-demo className="flex h-(--demo-banner) shrink-0 items-center justify-center gap-2 bg-background bg-linear-to-r from-tint to-tint px-4 text-[13px] text-primary max-md:sticky max-md:top-0 max-md:z-30 md:rounded-t-xl">
+    <p data-demo className="flex h-(--demo-banner) shrink-0 items-center justify-center gap-2 bg-muted px-4 text-sm text-muted-foreground max-md:sticky max-md:top-0 max-md:z-30 md:rounded-t-xl">
       <span className="truncate"><strong className="font-semibold">Demo.</strong> Real videos, sample numbers.<span className="max-sm:hidden"> Changes are off.</span></span>
-      <a href="/auth/login" className="shrink-0 font-medium underline underline-offset-2">Sign in</a>
+      <a href="/auth/login" className="shrink-0 font-medium text-primary underline underline-offset-2">Sign in</a>
     </p>
   );
 }
 
-type Item = { href: string; label: string; icon: typeof CirclePlus; studio?: boolean };
+type Item = { href: string; label: string; icon: LucideIcon; studio?: boolean };
 
-/** With no path (prerendering) nothing is highlighted, and the links only some people have keep their place without showing. */
-export function SidebarNav({ path, studio, role }: { path?: string; studio?: boolean; role?: Role }) {
-  const item = ({ href, label, icon: Icon, studio: only }: Item) => only && studio === false ? null : (
-    <SidebarMenuItem key={href} className={only && studio === undefined ? 'invisible' : undefined}>
-      <SidebarMenuButton isActive={href === '/' ? path === '/' : path === href || !!path?.startsWith(`${href}/`)} render={<Link href={href} prefetch />}>
-        <Icon />
-        <span>{label}</span>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
+/** With no path (prerendering) nothing is highlighted, search does nothing yet, and the links only some people have keep their place without showing. */
+export function SidebarNav({ path, studio, role, onSearch }: { path?: string; studio?: boolean; role?: Role; onSearch?: () => void }) {
+  const item = ({ href, label, icon: Icon, studio: only }: Item) => {
+    if (only && studio === false) return null;
+    const active = href === '/' ? path === '/' : path === href || !!path?.startsWith(`${href}/`);
+    return (
+      <SidebarMenuItem key={href} className={only && studio === undefined ? 'invisible' : undefined}>
+        <SidebarMenuButton isActive={active} aria-current={active ? 'page' : undefined} render={<Link href={href} prefetch />}>
+          <Icon />
+          <span>{label}</span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  };
 
   return (
     <Sidebar variant="inset" collapsible="offcanvas">
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton className="data-[slot=sidebar-menu-button]:p-1.5!" render={<Link href="/" />}><Logo /></SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <div className="flex h-(--header-height) items-center justify-between max-md:my-1">
+          <SidebarMenuButton className="w-auto text-foreground" render={<Link href="/" />}><Logo className="text-sm [&_svg]:size-4" /></SidebarMenuButton>
+          <SidebarMenuButton aria-label="Search" aria-keyshortcuts="Meta+K Control+K" title="Search (⌘K or Ctrl+K)" onClick={onSearch}
+            className="size-7 justify-center p-0 max-md:size-10"><Search /></SidebarMenuButton>
+        </div>
+        {role !== 'viewer' && <SidebarMenuButton render={<Link href="/publishing/new" />} aria-keyshortcuts="C"
+          className="h-7.5 border border-input bg-popover font-medium text-foreground">
+          <SquarePen />
+          <span>Compose</span>
+          <span aria-hidden className="ml-auto text-xs font-normal text-muted-foreground max-md:hidden">C</span>
+        </SidebarMenuButton>}
       </SidebarHeader>
       <SidebarContent>
-        {role !== 'viewer' && <SidebarGroup>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton render={<Link href="/publishing/new" />}
-                className="min-w-8 bg-primary text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground">
-                <CirclePlus />
-                <span>Compose</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroup>}
         {Object.entries(NAV).map(([category, links]) => (
           <SidebarGroup key={category}>
-            <SidebarGroupLabel className="font-semibold tracking-wide text-muted-foreground">{category}</SidebarGroupLabel>
+            <SidebarGroupLabel>{category}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu aria-label={category}>{links.map((link: Item) => item(link))}</SidebarMenu>
             </SidebarGroupContent>
@@ -106,37 +111,37 @@ const noop = () => () => {};
 // The raw cookie string keeps the snapshot stable between renders; parsed below.
 const profileCookie = () => document.cookie.match(/(?:^|; )glacier-profile=([^;]*)/)?.[1] ?? '';
 
-/** dashboard-01 NavUser: the signed-in Google account and Sign out. Hidden without a session (local dev). */
+/** The signed-in Google account and Sign out. Hidden without a session (local dev). */
 function NavUser({ role }: { role?: Role }) {
   const { isMobile } = useSidebar();
   const raw = useSyncExternalStore(noop, profileCookie, () => '');
   if (!raw) return null;
   const user = JSON.parse(decodeURIComponent(raw)) as Profile;
-  const avatar = (className?: string) => (
-    <Avatar className={className}>
+  const avatar = (size?: 'sm') => (
+    <Avatar size={size}>
       {user.picture && <AvatarImage src={user.picture} alt="" referrerPolicy="no-referrer" />}
-      <AvatarFallback className="rounded-lg">{user.name[0]?.toUpperCase()}</AvatarFallback>
+      <AvatarFallback>{user.name[0]?.toUpperCase()}</AvatarFallback>
     </Avatar>
-  );
-  const identity = (
-    <div className="grid flex-1 text-left text-sm leading-tight">
-      <span className="truncate font-medium">{user.name}</span>
-      <span className="truncate text-xs text-muted-foreground">{role && <><span className="capitalize">{role}</span> · </>}{user.email}</span>
-    </div>
   );
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="aria-expanded:bg-muted" />}>
-            {avatar('size-8 rounded-lg')}
-            {identity}
-            <EllipsisVertical className="ml-auto size-4" />
+          <DropdownMenuTrigger render={<SidebarMenuButton className="h-8 pl-1 aria-expanded:bg-sidebar-accent aria-expanded:text-foreground" />}>
+            {avatar('sm')}
+            <span className="truncate">{user.name}</span>
+            <EllipsisVertical className="ml-auto" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="min-w-56" side={isMobile ? 'bottom' : 'right'} align="end" sideOffset={4}>
             <DropdownMenuGroup>
               <DropdownMenuLabel className="p-0 font-normal">
-                <div className="flex items-center gap-2 px-1 py-1.5">{avatar('size-8')}{identity}</div>
+                <div className="flex items-center gap-2 px-1 py-1.5">
+                  {avatar()}
+                  <div className="grid flex-1 text-sm">
+                    <span className="truncate font-medium text-foreground">{user.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">{role && <><span className="capitalize">{role}</span> · </>}{user.email}</span>
+                  </div>
+                </div>
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />

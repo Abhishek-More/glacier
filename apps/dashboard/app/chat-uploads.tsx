@@ -67,21 +67,21 @@ export type Uploads = ReturnType<typeof useUploads>;
 
 export function Attachments({ uploads: { list, problem, remove, retry } }: { uploads: Uploads }) {
   if (!list.length && !problem) return null;
-  return <div className="fade mb-2 space-y-2">
+  return <div className="fade mb-2 space-y-2 max-md:p-1">
     {!!list.length && <ul aria-label="Attached videos" className="flex gap-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none] @xl/main:flex-wrap">{list.map(a => <li key={a.key}
-      className="flex w-56 shrink-0 items-center gap-3 rounded-2xl border p-2 text-sm leading-5">
+      className="flex w-56 shrink-0 items-center gap-3 rounded-lg border p-2">
       <span className="relative grid h-12 w-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
         <Film size={16} aria-hidden /><video src={`${a.src}#t=0.5`} aria-hidden muted playsInline preload="metadata" className="absolute inset-0 size-full object-cover" /></span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium" title={a.name}>{a.name}</p>
-        {a.error ? <p role="alert" className="text-[13px] leading-4.5 text-destructive">{a.error}{' '}
+        {a.error ? <p role="alert" className="text-xs text-destructive">{a.error}{' '}
             <button type="button" className="font-medium underline" onClick={() => retry(a)}>Try again</button></p>
-          : a.upload ? <p className="text-[13px] text-muted-foreground">Ready</p>
-          : <><p className="text-[13px] text-muted-foreground tabular-nums">{a.progress === 1 ? 'Finishing' : a.progress ? `Uploading ${Math.round(a.progress * 100)}%` : 'Waiting to upload'}</p>
+          : a.upload ? <p className="text-xs text-muted-foreground">Ready</p>
+          : <><p className="text-xs text-muted-foreground tabular-nums">{a.progress === 1 ? 'Finishing' : a.progress ? `Uploading ${Math.round(a.progress * 100)}%` : 'Waiting to upload'}</p>
             <Progress aria-label={`Uploading ${a.name}`} value={Math.round(a.progress * 100)} className="mt-1" /></>}
       </div>
       <Button variant="ghost" size="icon-sm" className="self-start" aria-label={`Remove ${a.name}`} onClick={() => remove(a)}><X /></Button>
     </li>)}</ul>}
-    {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+    {problem && <p role="alert" className="text-destructive">{problem}</p>}
   </div>;
 }

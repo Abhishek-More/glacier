@@ -1,26 +1,20 @@
+import { CircleAlert } from 'lucide-react';
 import Link from 'next/link';
 import type { Video } from '../lib/data';
 import { platform } from '../lib/format';
 import { cn } from '../lib/utils';
 import { Avatar } from './client';
-import { Badge } from './ui/badge';
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from './ui/card';
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
-const TONES: Record<Tone, string> = {
-  neutral: 'bg-muted text-muted-foreground',
-  accent: 'bg-tint text-primary',
-  success: 'bg-success/10 text-success',
-  warning: 'bg-warning/10 text-warning',
-  danger: 'bg-destructive/10 text-destructive',
-};
 
+/** Plain text. Only problems get an icon and a color. */
 export function Status({ tone, children }: { tone: Tone; children: React.ReactNode }) {
+  if (tone !== 'warning' && tone !== 'danger') return <span className="whitespace-nowrap text-muted-foreground">{children}</span>;
   return (
-    <Badge className={TONES[tone]}>
-      <span className="size-1.5 rounded-full bg-current" aria-hidden />
+    <span className={cn('inline-flex items-center gap-1.5 font-medium whitespace-nowrap', tone === 'warning' ? 'text-warning' : 'text-destructive')}>
+      <CircleAlert className="size-3.5 shrink-0" aria-hidden />
       {children}
-    </Badge>
+    </span>
   );
 }
 
@@ -35,13 +29,13 @@ export function Panel({ title, action, children, className }: {
   className?: string;
 }) {
   return (
-    <Card className={cn('gap-0 py-0', className)}>
-      <CardHeader className="min-h-14 content-center border-b px-5 py-3 [.border-b]:pb-3">
-        <CardTitle>{title}</CardTitle>
-        {action && <CardAction className="self-center text-muted-foreground [&_a:not([data-slot=button])]:font-medium [&_a:not([data-slot=button])]:text-primary">{action}</CardAction>}
-      </CardHeader>
-      <CardContent className="px-0">{children}</CardContent>
-    </Card>
+    <section className={cn('overflow-hidden rounded-lg border bg-card', className)}>
+      <div className="flex min-h-11 items-center justify-between gap-3 border-b px-4">
+        <h2 className="text-sm font-medium">{title}</h2>
+        {action && <div className="text-muted-foreground [&_a:not([data-slot=button])]:font-medium [&_a:not([data-slot=button])]:text-primary">{action}</div>}
+      </div>
+      {children}
+    </section>
   );
 }
 

@@ -33,21 +33,21 @@ const Away = ({ href, children }: { href: string; children: string }) =>
   <a href={href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{children}</a>;
 
 const Value = ({ label, text }: { label?: string; text: string }) => <div>
-  {label && <p className="pb-1 text-[13px] font-medium">{label}</p>}
-  <div className="flex max-w-xl items-center justify-between gap-2 rounded-lg bg-muted py-1 pr-1 pl-3"><span className="min-w-0 wrap-anywhere select-all">{text}</span><CopyButton text={text} /></div>
+  {label && <p className="pb-1 font-medium">{label}</p>}
+  <div className="flex max-w-xl items-center justify-between gap-2 rounded-md bg-muted py-1 pr-1 pl-3"><span className="min-w-0 wrap-anywhere select-all">{text}</span><CopyButton text={text} /></div>
 </div>;
 
 const Todo = ({ children }: { children: ReactNode }) => <ol className="list-[lower-alpha] space-y-2 pl-5 marker:text-muted-foreground">{children}</ol>;
 
-const Step = ({ n, title, children }: { n: number; title: string; children: ReactNode }) => <li className="flex gap-4 rounded-2xl border bg-card px-5 py-5 @xl/main:px-6">
-  <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-tint font-semibold text-primary">{n}</span>
+const Step = ({ n, title, children }: { n: number; title: string; children: ReactNode }) => <li className="flex gap-3 rounded-lg border bg-card p-4 @xl/main:p-5">
+  <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-medium tabular-nums">{n}</span>
   <div className="flex min-w-0 flex-1 flex-col gap-4 leading-relaxed">
-    <h2 className="pt-0.5 text-lg font-semibold tracking-tight">{title}</h2>
+    <h2 className="pt-px text-base font-semibold">{title}</h2>
     {children}
   </div>
 </li>;
 
-const Fix = ({ title, children }: { title: string; children: ReactNode }) => <details className="px-5 py-3.5">
+const Fix = ({ title, children }: { title: string; children: ReactNode }) => <details className="px-4 py-3">
   <summary className="cursor-pointer font-medium">{title}</summary><div className="pt-2 leading-relaxed text-muted-foreground">{children}</div></details>;
 
 async function Guide() {
@@ -57,7 +57,7 @@ async function Guide() {
   const link = (path: string) => app ? `${META}${app.app_id}/${path}/` : META;
   const origin = publicOrigin(await headers());
   const { privacy, deletion } = legalPages(origin);
-  return <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+  return <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
     <div className="space-y-2 leading-relaxed">
       <p>Meta owns Facebook and Instagram. Before Glacier can post for you, Meta wants you to have your own “app”. It’s just a page of settings on Meta’s website. It’s free, there’s no coding, and you only do this once.</p>
       <p className="text-muted-foreground">Use a computer and keep this page open next to Meta’s. Words in <b className="text-foreground">bold</b> are what to look for on Meta’s pages. Meta changes its pages now and then, so a button may be named slightly differently.</p>
@@ -96,7 +96,7 @@ async function Guide() {
         {studio ? <p className="text-muted-foreground">The people you invite get two boxes here to paste them into.</p>
           : !app ? owner ? <Keys /> : <p className="rounded-lg bg-muted px-4 py-3">Only the owner of this workspace can save them.</p>
           : <>
-            <p role="status" className="flex items-start gap-2 font-medium"><Check size={18} className="mt-1 shrink-0 text-success" aria-hidden />Saved. Glacier is using your app “{app.name}”.</p>
+            <p role="status" className="flex items-start gap-2 font-medium"><Check size={16} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden />Saved. Glacier is using your app “{app.name}”.</p>
             {owner && <details><summary className="cursor-pointer text-muted-foreground">Change or remove this app</summary>
               <div className="flex flex-col gap-6 pt-4"><Keys /><RemoveApp /></div></details>}
           </>}
@@ -156,15 +156,15 @@ async function Guide() {
           <p>Meta asks what your app may do. Pick your Page, and your Instagram account if you have one. <b>Leave every switch on</b>, then press <b>Save</b>.</p>
           {!studio && owner && <div className="flex flex-wrap gap-2.5">
             {(['facebook', 'instagram'] as const).map(id => <a key={id} href={`/channels/connect/${id}`} className={buttonVariants({ variant: 'outline', size: 'lg' })}>
-              <PlatformIcon identifier={id} size={20} />Connect {id === 'facebook' ? 'Facebook' : 'Instagram'}</a>)}
+              <PlatformIcon identifier={id} size={16} />Connect {id === 'facebook' ? 'Facebook' : 'Instagram'}</a>)}
           </div>}
         </> : <p className="text-muted-foreground">The buttons appear here once you’ve saved your two codes in step 3.</p>}
       </Step>
     </ol>
 
     <section aria-labelledby="stuck">
-      <h2 id="stuck" className="pb-3 text-lg font-semibold tracking-tight">Something went wrong?</h2>
-      <div className="divide-y rounded-2xl border bg-card">
+      <h2 id="stuck" className="pb-3 text-base font-semibold">Something went wrong?</h2>
+      <div className="divide-y rounded-lg border bg-card">
         <Fix title="Meta says “URL blocked” or “This redirect failed”">The address in step 6 is missing or a little different. Copy it again with the button, paste it, press Enter and save.</Fix>
         <Fix title="Meta says “Invalid Scopes”">Meta lists one or more names after that message. Add those names in step 5, then connect again.</Fix>
         <Fix title="Meta says the app isn’t available or isn’t active">You’re probably logged in to a different Facebook account. Log in with the one you used to create the app, then connect again.</Fix>

@@ -3,14 +3,13 @@
 import { ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, History, Plus, Search, Square, X } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { createContext, memo, Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, memo, Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { CopyButton } from '../components/client';
 import { Loading } from '../components/loading';
 import { Markdown } from '../components/markdown';
+import { PageHeader } from '../components/nav';
 import { Button } from '../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
-import { Separator } from '../components/ui/separator';
-import { SidebarTrigger } from '../components/ui/sidebar';
 import { ZoneProvider } from '../components/zone';
 import { append, MAX_MENTIONS, MAX_MESSAGE, WAITING, type Decision, type Decisions, type Event, type Mention, type Message, type Part, type Reply, type Upload } from '../lib/chat';
 import { DEFAULT_ZONE } from '../lib/format';
@@ -26,9 +25,9 @@ const DROPPED = 'The connection dropped.';
 
 const Sending = createContext<(words: string) => void>(() => {});
 /** A button that says something for the person. */
-export function Ask({ words, className, children }: { words: string; className?: string; children: ReactNode }) {
+export function Ask({ words, ...props }: { words: string } & ComponentProps<'button'>) {
   const send = use(Sending);
-  return <button type="button" className={className} onClick={() => send(words)}>{children}</button>;
+  return <button type="button" {...props} onClick={() => send(words)} />;
 }
 
 /** Who is looking. `sample` is the finished conversation signed-out visitors see, once it's there. */
@@ -88,7 +87,7 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<Event> 
   }
 }
 
-/** The message box with one line of text, in pixels. */
+/** The message field with one line of text, in pixels, on phones. It is shorter on desktop, where two lines still pass this. */
 const ONE_LINE = 40;
 /**
  * Text that outgrows its line gets the full width, with the buttons in a row below, until the box is empty again.
@@ -111,7 +110,7 @@ function useRoom(area: RefObject<HTMLTextAreaElement | null>, text: string, extr
     if (!from || from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const glide = { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' };
     box.animate({ height: [`${from}px`, `${to}px`] }, glide);
-    if (moved) input.animate({ transform: [`translateX(${roomy ? 34 : -34}px)`, 'none'] }, glide);
+    if (moved) input.animate({ transform: [`translateX(${roomy ? 26 : -26}px)`, 'none'] }, glide);
   }, [area, text, roomy, extras]);
   return [frame, roomy] as const;
 }
@@ -399,36 +398,31 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
       uploads.add([...event.dataTransfer.files]);
       box.current?.focus();
     }}>
-    {over && <div className="fade pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-lg font-semibold">Drop videos to attach them</div>}
+    {over && <div className="fade pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-lg border-2 border-dashed border-muted-foreground bg-background/90 text-base font-semibold">Drop videos to attach them</div>}
     {snowing && <Snow above={below} typing={!!text} leaving={started} />}
-    <header className="flex h-(--header-height) shrink-0 items-center gap-1 px-4 lg:gap-2 lg:px-6">
-      <SidebarTrigger className="-ml-1" />
-      <Separator orientation="vertical" className="mx-2 h-4 data-vertical:self-auto" />
-      <h1 className="truncate text-base font-medium">{title || 'Overview'}</h1>
-      <div className="ml-auto flex shrink-0 items-center gap-1">
-        {connect}
-        {!demo && <>
-          <Chats current={opened} />
-          <Button variant="ghost" size="lg" aria-label="New chat" onClick={() => {
-            uploads.take();
-            openChat(null);
-            if (opened) window.history.pushState(null, '', '/');
-          }}><Plus /><span className="max-sm:hidden">New chat</span></Button>
-        </>}
-      </div>
-    </header>
+    <PageHeader title={title || 'Overview'}>
+      {connect}
+      {!demo && <>
+        <Chats current={opened} />
+        <Button variant="ghost" className="max-md:h-9" aria-label="New chat" onClick={() => {
+          uploads.take();
+          openChat(null);
+          if (opened) window.history.pushState(null, '', '/');
+        }}><Plus /><span className="max-sm:hidden">New chat</span></Button>
+      </>}
+    </PageHeader>
     <div className="chat-rows relative grid min-h-0 flex-1 px-4" data-started={started || undefined}>
       <div className="relative min-h-0">
-        {!started && <h2 className="absolute inset-x-0 bottom-7 text-center text-[26px] leading-8 font-semibold tracking-tight text-balance sm:text-[30px]">What would you like to do?</h2>}
+        {!started && <h2 className="absolute inset-x-0 bottom-5 text-center text-xl font-semibold tracking-tight text-balance">What would you like to do?</h2>}
         {started && <div ref={scroller} onScroll={onScroll} className="absolute -inset-x-4 inset-y-0 overflow-y-auto overscroll-y-none px-4 [scrollbar-gutter:stable_both-edges]">
-          <div className="mx-auto flex max-w-180 flex-col gap-6.5 pt-6 pb-8 text-base leading-6.5">
+          <div className="mx-auto flex max-w-180 flex-col gap-6 pt-6 pb-8 text-base">
             {/* The reply being written keeps its place in the list when it finishes, so nothing animates twice. */}
             {(status === 'working' ? [...messages, live] : messages).map((message, i) => message.role === 'user' ? <Question key={i} text={message.text} videos={message.videos} mentions={message.mentions} />
               : <Answer key={i} reply={message} decisions={decisions} onDecided={onDecided} live={i === messages.length} doing={i === messages.length ? doing : null}
                 onRetry={i === messages.length - 1 && !busy && !demo ? retry : undefined} />)}
             {status === 'idle' && !demo && spoken?.role === 'assistant' && !!spoken.next?.length && <Sending value={say}>
               <ul aria-label="Suggestions" className="fade -mt-3 flex flex-wrap gap-2">{spoken.next.map(words => <li key={words}>
-                <Ask words={words} className="rounded-full border px-3.5 py-1.5 text-left text-sm leading-5 font-medium hover:bg-muted">{words}</Ask></li>)}</ul>
+                <Ask words={words} className="rounded-md border px-2.5 py-1 text-left text-sm font-medium hover:bg-muted max-md:py-1.5">{words}</Ask></li>)}</ul>
             </Sending>}
             {demo && !messages.length && <Loading />}
             {status === 'waiting' && <Working label="Writing the reply" />}
@@ -436,36 +430,36 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
             {problem && <Problem text={problem} onRetry={retry} />}
             {queued && <div className="flex items-center justify-end gap-2 opacity-60">
               <Button variant="ghost" size="icon-sm" aria-label="Don't send this" onClick={() => { putBack(queued); setQueued(null); box.current?.focus(); }}><X /></Button>
-              <p className="max-w-[80%] rounded-[20px] bg-muted px-4 py-2 leading-6 wrap-anywhere whitespace-pre-wrap">{[...queued.videos.map(v => v.name), queued.text].filter(Boolean).join('\n')}<span className="sr-only"> (sends when the reply is done)</span></p>
+              <p className="max-w-[80%] rounded-xl bg-muted px-3.5 py-2 wrap-anywhere whitespace-pre-wrap">{[...queued.videos.map(v => v.name), queued.text].filter(Boolean).join('\n')}<span className="sr-only"> (sends when the reply is done)</span></p>
             </div>}
           </div>
         </div>}
-        {started && away && <Button variant="outline" size="icon" aria-label="Jump to the latest" className="fade absolute bottom-3 left-1/2 size-9 -translate-x-1/2 rounded-full bg-background shadow-md dark:bg-card"
+        {started && away && <Button variant="outline" size="icon" aria-label="Jump to the latest" className="fade absolute bottom-3 left-1/2 -translate-x-1/2 max-md:size-9"
           onClick={() => { stick.current = true; scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }); }}><ArrowDown /></Button>}
       </div>
       <form className="relative mx-auto w-full max-w-180" onSubmit={event => { event.preventDefault(); submit(); }}>
         {mentions.menu}
-        {editing && <p className="fade flex items-center gap-2 px-4 pb-2 text-[13px] text-muted-foreground">Editing your last message
+        {editing && <p className="fade flex items-center gap-2 px-1 pb-2 text-muted-foreground">Editing your last message
           <button type="button" className="font-medium text-primary" onClick={cancelEdit}>Cancel</button></p>}
-        <div ref={frame} className={cn('relative overflow-hidden rounded-[27px] border bg-muted p-1.5 focus-within:border-input dark:bg-popover', roomy && 'pb-12')}>
-          {demo ? <p className="flex min-h-10 items-center px-3.5 text-base text-muted-foreground"><span><a href="/auth/login" className="font-medium text-primary">Sign in</a> to chat with Glacier.</span></p>
+        <div ref={frame} className={cn('relative overflow-hidden rounded-xl border border-input bg-card p-2 focus-within:border-muted-foreground/40 max-md:p-1', roomy && 'pb-10 max-md:pb-12')}>
+          {demo ? <p className="flex min-h-7.5 items-center px-2 text-base text-muted-foreground max-md:min-h-10"><span><a href="/auth/login" className="font-medium text-primary">Sign in</a> to chat with Glacier.</span></p>
             : <>
               <Attachments uploads={uploads} />
               <textarea ref={box} rows={1} value={text} onChange={event => { setText(event.target.value); mentions.moved(event.target.selectionStart); }} onKeyDown={onKeyDown} maxLength={MAX_MESSAGE} {...mentions.props}
                 aria-label="Message" placeholder={started ? 'Reply to Glacier' : 'Ask Glacier anything'}
-                className={cn('block field-sizing-content max-h-[40dvh] w-full resize-none bg-transparent py-[7px] text-base leading-6.5 outline-none placeholder:text-muted-foreground', roomy ? 'px-3' : 'px-11.5')} />
-              <label title="Attach videos" className="absolute bottom-1.5 left-1.5 grid size-10 cursor-pointer place-items-center rounded-full hover:bg-foreground/10 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
-                <Plus size={22} aria-hidden /><input type="file" multiple accept="video/mp4,.mp4" aria-label="Attach videos" className="sr-only"
+                className={cn('block field-sizing-content max-h-[40dvh] w-full resize-none bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground max-md:py-2', roomy ? 'px-2 max-md:px-4' : 'px-8.5 max-md:px-10.5')} />
+              <label title="Attach videos" className="absolute bottom-2 left-2 grid size-7.5 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50 max-md:bottom-1 max-md:left-1 max-md:size-10">
+                <Plus className="size-4 max-md:size-5" aria-hidden /><input type="file" multiple accept="video/mp4,.mp4" aria-label="Attach videos" className="sr-only"
                   onChange={event => { uploads.add([...event.target.files ?? []]); event.target.value = ''; box.current?.focus(); }} /></label>
               {busy && !text.trim() && !uploads.list.length
-                ? <button type="button" onClick={stop} aria-label="Stop" className="absolute right-1.5 bottom-1.5 grid size-10 place-items-center rounded-full bg-foreground text-background transition-transform active:scale-95"><Square size={13} fill="currentColor" /></button>
+                ? <button type="button" onClick={stop} aria-label="Stop" className="absolute right-2 bottom-2 grid size-7.5 place-items-center rounded-md bg-foreground text-background transition-transform active:scale-95 max-md:right-1 max-md:bottom-1 max-md:size-10"><Square size={12} fill="currentColor" /></button>
                 : <button type="submit" disabled={!sendable} aria-label={busy ? 'Send next' : 'Send'}
-                  className="absolute right-1.5 bottom-1.5 grid size-10 place-items-center rounded-full bg-foreground text-background transition-[opacity,transform] duration-150 active:scale-95 disabled:opacity-30"><ArrowUp size={19} strokeWidth={2.2} /></button>}
+                  className="absolute right-2 bottom-2 grid size-7.5 place-items-center rounded-md bg-foreground text-background transition-[color,background-color,transform] duration-150 active:scale-95 disabled:bg-muted disabled:text-muted-foreground max-md:right-1 max-md:bottom-1 max-md:size-10"><ArrowUp className="size-4 max-md:size-5" /></button>}
             </>}
         </div>
       </form>
       <div className="min-h-0 overflow-y-auto overscroll-y-none">
-        {!started && <div ref={below} className="fade mx-auto max-w-180 pt-6.5"><Sending value={say}>{children}</Sending></div>}
+        {!started && <div ref={below} className="fade mx-auto max-w-180 pt-4"><Sending value={say}>{children}</Sending></div>}
       </div>
     </div>
     {/* Finished replies are announced once, not word by word. */}
@@ -476,16 +470,16 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
 
 const Question = memo(({ text, videos, mentions }: { text: string; videos?: Upload[]; mentions?: Mention[] }) => <div className="rise flex flex-col items-end gap-2">
   {videos && <ul className="flex flex-wrap justify-end gap-2">{videos.map(v => <li key={v.id}>
-    <video src={`${v.url}#t=0.5`} controls playsInline preload="metadata" aria-label={v.name} title={v.name} className="aspect-[9/16] h-64 rounded-2xl bg-black object-contain" /></li>)}</ul>}
-  {text && <p className="max-w-[85%] rounded-[20px] bg-muted px-4 py-2 leading-6 wrap-anywhere whitespace-pre-wrap"><Named text={text} mentions={mentions} /></p>}
+    <video src={`${v.url}#t=0.5`} controls playsInline preload="metadata" aria-label={v.name} title={v.name} className="aspect-[9/16] h-64 rounded-lg bg-black object-contain" /></li>)}</ul>}
+  {text && <p className="max-w-[85%] rounded-xl bg-muted px-3.5 py-2 wrap-anywhere whitespace-pre-wrap"><Named text={text} mentions={mentions} /></p>}
 </div>);
 Question.displayName = 'Question';
 
 const Working = ({ label }: { label: string }) => <p className="fade flex items-center gap-2.5 text-sm font-medium">
-  <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-border border-t-primary" /><span className="shimmer">{label}</span></p>;
+  <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-border border-t-muted-foreground" /><span className="shimmer">{label}</span></p>;
 
 const Problem = ({ text, onRetry }: { text: string; onRetry?: () => void }) => <div className="fade flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-medium">
-  <CircleAlert size={18} className="text-warning" aria-hidden />{text}{onRetry && <Button variant="outline" onClick={onRetry}>Try again</Button>}</div>;
+  <CircleAlert size={16} className="text-warning" aria-hidden />{text}{onRetry && <Button variant="outline" onClick={onRetry}>Try again</Button>}</div>;
 
 type AnswerProps = {
   reply: Reply; decisions: Decisions; onDecided: (id: string, decision: Decision) => void; live?: boolean; doing?: string | null; onRetry?: () => void;
@@ -534,16 +528,16 @@ function Chats({ current }: { current: string | null }) {
   }
   const found = list?.filter(c => c.title.toLowerCase().includes(query.trim().toLowerCase()));
   return <Popover open={open} onOpenChange={change}>
-    <PopoverTrigger render={<Button variant="ghost" size="lg" aria-label="Chats" />}><History /><span className="max-sm:hidden">Chats</span></PopoverTrigger>
-    <PopoverContent align="end" className="max-h-[min(30rem,70dvh)] w-85 max-w-[calc(100vw-2rem)] gap-0 rounded-2xl p-2">
-      <label className="flex h-10 shrink-0 items-center gap-2.5 border-b px-3 text-muted-foreground"><Search size={16} aria-hidden />
+    <PopoverTrigger render={<Button variant="ghost" className="max-md:h-9" aria-label="Chats" />}><History /><span className="max-sm:hidden">Chats</span></PopoverTrigger>
+    <PopoverContent align="end" className="max-h-[min(30rem,70dvh)] w-85 max-w-[calc(100vw-2rem)] gap-0 p-0">
+      <label className="flex h-10 shrink-0 items-center gap-2 border-b px-3 text-muted-foreground"><Search size={16} aria-hidden />
         <input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label="Search chats" placeholder="Search chats"
-          className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground" /></label>
-      <div className="min-h-0 overflow-y-auto overscroll-y-none">
+          className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground max-md:text-base" /></label>
+      <div className="min-h-0 overflow-y-auto overscroll-y-none p-1">
         {[...Map.groupBy(found ?? [], c => age(c.updated_at))].map(([group, chats]) => <section key={group}>
-          <h3 className="px-3 pt-3 pb-1 text-[13px] font-medium text-muted-foreground">{group}</h3>
+          <h3 className="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">{group}</h3>
           <ul>{chats.map(c => <li key={c.id}><Link href={`/?chat=${c.id}`} onClick={() => setOpen(false)} aria-current={c.id === current ? 'page' : undefined}
-            className="block truncate rounded-lg px-3 py-2 hover:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-primary">{c.title}</Link></li>)}</ul>
+            className="block truncate rounded-md px-2 py-1.75 hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-medium max-md:py-2">{c.title}</Link></li>)}</ul>
         </section>)}
         {!list && !failed ? <Loading className="min-h-32" />
           : !found?.length && <p className="px-3 py-6 text-center text-muted-foreground">{failed ? "Chats couldn't be loaded." : query ? 'No chats match.' : 'Your chats will show up here.'}</p>}

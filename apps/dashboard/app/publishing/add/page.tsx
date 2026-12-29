@@ -27,7 +27,7 @@ export default function Page({ searchParams }: PageProps<'/publishing/add'>) {
 
 function Closed({ children }: { children?: React.ReactNode }) {
   return <Shell title="Add videos" section="/publishing">
-    <Link href="/publishing" className="flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-primary">
+    <Link href="/publishing" className="flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground">
       <ArrowLeft size={15} aria-hidden /> Publishing
     </Link>
     <Access />
@@ -61,9 +61,7 @@ async function Add({ searchParams }: { searchParams: PageProps<'/publishing/add'
   }));
   if (!destinations.length) return <Closed>
     <Panel title="No channels">
-      <p className="px-5 py-10 text-center text-muted-foreground">
-        Connect a YouTube, Instagram or Facebook account on <Link href="/channels" className="text-primary">Channels</Link> first.
-      </p>
+      <Empty>Connect a YouTube, Instagram or Facebook account on <Link href="/channels" className="text-primary">Channels</Link> first.</Empty>
     </Panel>
   </Closed>;
 
