@@ -178,10 +178,10 @@ async function storeStill(data: Buffer) {
 
 async function finish(id: string, image: Buffer | null) {
   const save = await writer();
-  const [upload] = await save(tx => tx<{ size: number; chunks: number }[]>`
+  const [upload] = await save(tx => tx<{ name: string; size: number; chunks: number }[]>`
     update upload_staging set finishing_at = now(), updated_at = now()
     where id = ${id} and received = size and (finishing_at is null or finishing_at < now() - ${FINISH_STALE}::interval)
-    returning size::float8 as size, next_seq as chunks`);
+    returning name, size::float8 as size, next_seq as chunks`);
   if (!upload) {
     // A retried finish that already succeeded.
     const [done] = await save(tx => tx<{ id: string; path: string }[]>`select id, path from manual_uploads where id = ${id}`);
@@ -215,8 +215,8 @@ async function finish(id: string, image: Buffer | null) {
   const still = image && await storeStill(image);
   const name = path.slice(path.lastIndexOf('/') + 1), size = upload.size + (still ? image.length : 0);
   const saved = await save(async tx => {
-    const { count } = await tx`insert into manual_uploads (id, media_id, path, size, still_url)
-      values (${id}, ${name}, ${path}, ${size}, ${still}) on conflict (id) do nothing`;
+    const { count } = await tx`insert into manual_uploads (id, media_id, path, size, still_url, name)
+      values (${id}, ${name}, ${path}, ${size}, ${still}, ${upload.name}) on conflict (id) do nothing`;
     await tx`delete from upload_staging where id = ${id}`;
     await sweep(tx);
     return count > 0;

@@ -116,13 +116,25 @@ export const READS = {
       return report ? { period: report.period, content: FILES.get(file)!.make(report) } : { error };
     },
   }),
+  list_uploads: mcp({
+    about: 'Videos that were uploaded to Glacier, newest first, and whether they were posted. Look here when the operator says they uploaded one or names a file. Post one by giving its ref to post_video.',
+    input: z.object({}),
+    async run() {
+      const [rows, { when }] = await Promise.all([read(tx => tx<{ id: string; name: string | null; size: number | null; at: Date; posts: number }[]>`
+        select u.id, u.name, u.size::float8 as size, u.created_at as at, (select count(*)::int from posts p where p.media_url = u.path) as posts
+        from manual_uploads u where u.kind = 'video' order by u.created_at desc limit 40`), dates()]);
+      return { uploads: rows.map(u => ({ ref: `upload:${u.id}`, file: u.name ?? 'unknown', megabytes: u.size && Math.round(u.size / 1024 ** 2 * 10) / 10, uploaded: when(u.at), has_posts: u.posts > 0 })) };
+    },
+  }),
   upload_file: mcp({
     needs: 'contributor',
-    about: `Gives a shell command that uploads a finished MP4 of up to ${MAX_UPLOAD_BYTES / 1024 ** 2} MB, or a JPEG cover of up to ${MAX_COVER_BYTES / 1024 ** 2} MB, from the computer you can run commands on. It prints an id. Then use upload:<id> as the ref in post_video or edit_post. The command holds a key that works for an hour, so don't share or save it. Uploads nobody posts are deleted after a week.`,
-    input: z.object({ kind: z.enum(['video', 'cover']), path: z.string().min(1).max(1000).describe('Where the file is on that computer.') }),
+    about: `How to get a finished video into Glacier, in any app. If you can run commands on the computer that has the file, give its path and run the command you get: it prints an id, and upload:<id> is the ref for post_video or edit_post. Otherwise, such as in Claude on the web, desktop or a phone, or when a video is attached to the chat, leave path null and give the operator the link. They upload it there, then you find it with list_uploads. Videos are MP4s of up to ${MAX_UPLOAD_BYTES / 1024 ** 2} MB. JPEG covers of up to ${MAX_COVER_BYTES / 1024 ** 2} MB need a path. A command holds a key that works for an hour, so don't share or save it. Uploads nobody posts are deleted after a week.`,
+    input: z.object({ kind: z.enum(['video', 'cover']), path: text('Where the file is on the computer you can run commands on. Null when you can’t.') }),
     async run({ kind, path }) {
+      const page = { link: '/publishing/upload', next: 'Give the operator this link to upload the video in their browser. When they say it is done, call list_uploads, then post_video.' };
+      if (!path) return kind === 'video' ? page : { error: 'A cover can only be sent from a computer you can run commands on. The operator can choose one in Compose.' };
       const { connection, origin } = viaMcp.getStore()!;
-      return { run_with_bash: uploadCommand(kind, path, `${origin}/mcp/upload`, uploadKey(connection)) };
+      return { run_with_bash: uploadCommand(kind, path, `${origin}/mcp/upload`, uploadKey(connection)), ...(kind === 'video' && { if_that_fails: page }) };
     },
   }),
 };
@@ -136,8 +148,10 @@ size=$(wc -c < "$file" | tr -d ' ')
 send() { curl -sS --fail-with-body -H 'Authorization: Bearer ${key}' "$@"; }`;
   if (kind === 'cover') return `${start}
 send -H 'Content-Type: image/jpeg' --data-binary "@$file" "$url?cover=$size"`;
+  // The route only keeps these characters too, and turns down anything that isn't an .mp4.
+  const name = path.slice(path.lastIndexOf('/') + 1).replace(/[^\w.\- ]+/g, '_');
   return `${start}
-started=$(send -H 'Content-Type: application/json' -d "{\\"name\\":\\"video.mp4\\",\\"size\\":$size}" "$url") || { echo "$started" >&2; exit 1; }
+started=$(send -H 'Content-Type: application/json' -d "{\\"name\\":\\"${name}\\",\\"size\\":$size}" "$url") || { echo "$started" >&2; exit 1; }
 id=$(printf %s "$started" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/')
 parts=$(mktemp -d); trap 'rm -r "$parts"' EXIT
 split -a 3 -b ${CHUNK_BYTES} "$file" "$parts/part."
@@ -164,9 +178,9 @@ export const CHANGES = {
   change_posts: { ...CHANGE_TOOLS.change_posts, needs: 'contributor' as const },
   post_video: {
     ...CHANGE_TOOLS.post_video,
-    about: "Prepares posting a finished video: one from list_videos that isn't scheduled yet, or a file sent with upload_file. For a contributor it is always a draft for approval. Null time picks the brand's next free time. Null title, caption and hashtags use a library video's own with the brand's defaults. Call once per video.",
+    about: "Prepares posting a finished video: one from list_videos that isn't scheduled yet, or one from list_uploads. If the video isn't in Glacier yet, start with upload_file, which works in every app. For a contributor it is always a draft for approval. Null time picks the brand's next free time. Null title, caption and hashtags use a library video's own with the brand's defaults. Call once per video.",
     input: CHANGE_TOOLS.post_video.input.extend({
-      ref: z.string().describe('A video ref from list_videos, or upload:<id> from upload_file.'), brand: text('Brand or channel name. An uploaded video needs one. Null for the others.'),
+      ref: z.string().describe('A video ref from list_videos, or upload:<id> from list_uploads or upload_file.'), brand: text('Brand or channel name. An uploaded video needs one. Null for the others.'),
       title: text('Up to 100 characters. An uploaded video needs one.'), ...NEW_EXTRAS,
     }),
   },

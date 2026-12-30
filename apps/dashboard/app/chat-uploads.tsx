@@ -13,8 +13,8 @@ const release = (list: Attachment[]) => list.forEach(a => { if (a.file) URL.revo
 
 const stored = (uploads: Upload[]): Attachment[] => uploads.map(u => ({ key: u.id, name: u.name, src: u.url, progress: 1, upload: u }));
 
-/** Starts with videos that are already stored. An upload keeps going while another page is open. */
-export function useUploads(first: Upload[]) {
+/** Starts with videos that are already stored, and takes up to `most`. An upload keeps going while another page is open. */
+export function useUploads(first: Upload[], most = MAX_VIDEOS) {
   const [list, setList] = useState(() => stored(first));
   const [problem, setProblem] = useState('');
   const running = useRef(new Map<string, AbortController>());
@@ -40,8 +40,8 @@ export function useUploads(first: Upload[]) {
   }, []);
 
   const add = (files: File[]) => {
-    const room = MAX_VIDEOS - list.length;
-    setProblem(files.length > room ? `Attach up to ${MAX_VIDEOS} videos to a message.` : '');
+    const room = most - list.length;
+    setProblem(files.length > room ? `Attach up to ${most} videos to a message.` : '');
     const next = files.slice(0, room).map(file => ({ key: crypto.randomUUID(), name: file.name, src: URL.createObjectURL(file), progress: 0, file }));
     setList(now => [...now, ...next]);
     for (const { key, file } of next) start(key, file);

@@ -29,7 +29,7 @@ Never guess a number, time, title or status. If a tool fails, say what you could
 
 To see what needs work: read_health, list_posts with state Failed or Draft, list_comments with queue review or issues. read_brands lists the brands.
 
-Send finished videos with upload_file, then post_video, one at a time. Match the captions the brand already has.
+You can add and post videos in every app. upload_file says how: a command if you can run one where the file is, otherwise a link where the operator uploads it. list_uploads shows what they uploaded, and post_video posts it, one at a time. Match the captions the brand already has.
 
 The operator connects channels and manages the team and time zone in the dashboard. If a role doesn't allow something, say who can do it. Refs such as video:... name items: copy them exactly and don't show them.`;
 

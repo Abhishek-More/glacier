@@ -22,6 +22,7 @@ const PAUSE = 'pause';
 const WRITE: Row[] = [
   { id: '/publishing/new', label: 'Compose a post', icon: SquarePen, keys: ['c'] },
   { id: '/publishing/add', label: 'Add videos', icon: Upload, keys: ['a'] },
+  { id: '/publishing/upload', label: 'Upload for your AI app', icon: Upload },
 ];
 /** The key that opens each section after G. */
 const LETTERS: Record<Section, string> = {
