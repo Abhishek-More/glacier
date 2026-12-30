@@ -2,7 +2,7 @@
 
 - `apps/dashboard` is the app, `apps/landing` the website and `apps/docs` the docs. Read `apps/dashboard/PRODUCT.md` before changing what the dashboard says or does.
 - `main` is production, and only takes pull requests. Once the checks pass, `gh pr merge --auto --squash` merges one. If `main` moved meanwhile, run `gh pr update-branch`.
-- After a merge, the tests run again, then the migrations, then `scripts/check-live.mjs` opens the new version. It only goes live if all of that worked.
+- After a merge, the tests run again, then the migrations, then `scripts/check-live.mjs` opens the new version. It only goes live if all of that worked. If it didn't, the old version stays up and `gh run list --workflow release.yml` shows why. Fix it with another pull request.
 - Before you open a pull request, run `pnpm lint`, `pnpm typecheck`, `pnpm test` and, for anything people see, `pnpm test:browser`.
 
 ## Tests
