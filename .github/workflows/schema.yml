@@ -1,0 +1,36 @@
+name: Database schema
+
+# Drizzle's schema.ts is written from the migrations. This fails when one changed without the other.
+on:
+  push:
+    branches: [main]
+    paths: ['packages/database/**', '.github/workflows/schema.yml']
+  pull_request:
+    paths: ['packages/database/**', '.github/workflows/schema.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: local
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL_UNPOOLED: postgres://postgres:local@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @glacier/database
+      - run: pnpm --filter @glacier/database migrate
+      - run: pnpm --filter @glacier/database schema
+      - run: git diff --exit-code packages/database/src/schema.ts

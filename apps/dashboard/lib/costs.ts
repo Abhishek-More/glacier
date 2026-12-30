@@ -1,12 +1,12 @@
 import 'server-only';
+import { count, isNotNull, sql } from '@glacier/database';
+import { cost_receipts, cost_reports, videos } from '@glacier/database/schema';
 import { read } from './data';
 
 export type Line = {
   label: string; kind: 'actual' | 'estimated' | 'included' | 'unavailable'; usd: number | null;
   detail: string; forecast?: number | null; percent?: number;
 };
-type Report = { month: string; provider: string; lines: Line[]; synced_at: Date | null; failed_at: Date | null };
-type Receipt = { month: string; provider: string; usd: number };
 const sources: Record<string, string> = { railway: 'Railway', elevenlabs: 'ElevenLabs', openai: 'OpenAI API',
   r2: 'Cloudflare R2', vercel: 'Vercel', neon: 'Neon', x: 'X API', domains: 'Domains' };
 const COLUMNS = 6;
@@ -25,11 +25,12 @@ export function costs(selected?: string) {
   const now = new Date(), current = now.toISOString().slice(0, 7);
   return read(async tx => {
     const [reports, receipts, counts] = await Promise.all([
-      tx<Report[]>`select to_char(month,'YYYY-MM') as month, provider, lines, synced_at, failed_at from cost_reports`,
-      tx<Receipt[]>`select to_char(received_at at time zone 'UTC','YYYY-MM') as month, provider, sum(usd)::float8 as usd
-        from cost_receipts group by 1,2`,
-      tx<{ month: string; rendered: number }[]>`select to_char(rendered_at at time zone 'UTC','YYYY-MM') as month,
-          count(*)::int as rendered from videos where rendered_at is not null group by 1`,
+      tx.select({ month: sql<string>`to_char(${cost_reports.month}, 'YYYY-MM')`, provider: cost_reports.provider, lines: sql<Line[]>`${cost_reports.lines}`,
+        synced_at: cost_reports.synced_at, failed_at: cost_reports.failed_at }).from(cost_reports),
+      tx.select({ month: sql<string>`to_char(${cost_receipts.received_at} at time zone 'UTC', 'YYYY-MM')`, provider: cost_receipts.provider,
+        usd: sql<number>`sum(${cost_receipts.usd})::float8` }).from(cost_receipts).groupBy(sql`1`, sql`2`),
+      tx.select({ month: sql<string>`to_char(${videos.rendered_at} at time zone 'UTC', 'YYYY-MM')`, rendered: count() }).from(videos)
+        .where(isNotNull(videos.rendered_at)).groupBy(sql`1`),
     ]);
     const first = [current, ...reports.map(r => r.month), ...receipts.map(r => r.month), ...counts.map(c => c.month)].sort()[0];
     const keys = [first];

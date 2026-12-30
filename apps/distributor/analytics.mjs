@@ -1,4 +1,6 @@
 import { accessToken } from '@glacier/accounts';
+import { and, eq, getColumns, isNull, max, reason, refusal, sql } from '@glacier/database';
+import { accounts as connections, audience, native_posts, youtube_daily } from '@glacier/database/schema';
 import * as facebook from './facebook.mjs';
 import { cleanup, tick } from './history.mjs';
 import * as instagram from './instagram.mjs';
@@ -13,12 +15,18 @@ const FIRST_MS = 150_000, LATER_MS = 200_000;
 // Accounts read at the same time. Each has its own limits at the platforms.
 const LANES = 10;
 
+/** The latest `column` of an account, in a query on accounts. */
+const latest = (db, column, filter) =>
+  sql`${db.select({ at: max(column) }).from(column.table).where(and(eq(column.table.integration_id, connections.id), filter))}`.mapWith(column);
+
 /** The ones that waited longest first, so when a run is too short for all of them, the next one starts with the rest. */
-const connected = db => db`select a.*,
-    (select max(synced_at) from youtube_daily where integration_id = a.id and day > current_date - 60) as reported_at,
-    (select max(listed_at) from native_posts where integration_id = a.id) as listed_at,
-    (select max(synced_at) from audience where integration_id = a.id) as audience_at
-  from accounts a where not disabled and not reconnect and disconnected_at is null order by followers_at nulls first, id`;
+const connected = db => db.select({
+  ...getColumns(connections),
+  reported_at: latest(db, youtube_daily.synced_at, sql`${youtube_daily.day} > current_date - 60`),
+  listed_at: latest(db, native_posts.listed_at),
+  audience_at: latest(db, audience.synced_at),
+}).from(connections).where(and(eq(connections.disabled, false), eq(connections.reconnect, false), isNull(connections.disconnected_at)))
+  .orderBy(sql`${connections.followers_at} nulls first`, connections.id);
 
 /**
  * Post counters, follower totals and daily numbers that are due, then what can wait: older history, details, videos posted
@@ -27,7 +35,7 @@ const connected = db => db`select a.*,
  */
 export async function syncAnalytics(db) {
   // The cleanup drops history for unknown accounts, so an empty table would wipe all of it.
-  const [imported] = await db`select 1 from accounts limit 1`;
+  const [imported] = await db.select({ id: connections.id }).from(connections).limit(1);
   if (!imported) {
     console.log('No accounts connected yet');
     return 0;
@@ -39,7 +47,7 @@ export async function syncAnalytics(db) {
       await work();
       return true;
     } catch (error) {
-      console.error(`${account.id}: ${error.code ?? error.message}`);
+      console.error(`${account.id}: ${(refusal(error) ?? error).code ?? reason(error)}`);
       failed++;
     }
   };

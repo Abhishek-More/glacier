@@ -1,5 +1,7 @@
 'use server';
 
+import { and, eq, inArray, reason, sql } from '@glacier/database';
+import { chat_changes } from '@glacier/database/schema';
 import { z } from 'zod';
 import { currentAlerts, DECISION_COLUMNS, type Action } from '../lib/assistant-changes';
 import { MAX_REPLY, type ChangeResult, type Decision } from '../lib/chat';
@@ -112,26 +114,28 @@ const Input = z.object({ id: z.uuid(), choice: z.enum(['confirm', 'dismiss', 'un
  * card needs: the action behind the card checks its own.
  */
 export async function decide(input: z.input<typeof Input>): Promise<Decision | { error: string }> {
-  try { await requireWrite('contributor'); } catch (error) { return { error: (error as Error).message }; }
+  try { await requireWrite('contributor'); } catch (error) { return { error: reason(error) }; }
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { error: 'Reload the page and try again.' };
   const { id, choice, reply } = parsed.data;
   if (reply !== undefined && (!reply || reply.length > MAX_REPLY)) return { error: reply ? `Keep the reply to ${MAX_REPLY} characters.` : 'Write the reply first.' };
   const current = async (): Promise<Decision | { error: string }> => {
-    const [row] = await read(tx => tx<Decision[]>`select ${tx.unsafe(DECISION_COLUMNS)} from chat_changes where id = ${id}`);
+    const [row] = await read(tx => tx.execute<Decision>(sql`select ${sql.raw(DECISION_COLUMNS)} from chat_changes where id = ${id}`));
     return row ?? { error: 'This card no longer exists. Ask again.' };
   };
   const finish = async (state: Decision['state'], { results, action }: { results: ChangeResult[] | null; action: Action }) => {
-    await write(tx => tx`update chat_changes set state = ${state}, results = ${results && tx.json(results as never)}, action = ${tx.json(action as never)} where id = ${id}`);
+    await write(async tx => tx.update(chat_changes).set({ state, results, action }).where(eq(chat_changes.id, id)));
     return current();
   };
   try {
     if (choice === 'dismiss') {
-      await write(tx => tx`update chat_changes set state = 'dismissed', decided_at = now() where id = ${id} and state in ('waiting', 'failed')`);
+      await write(async tx => tx.update(chat_changes).set({ state: 'dismissed', decided_at: sql`now()` })
+        .where(and(eq(chat_changes.id, id), inArray(chat_changes.state, ['waiting', 'failed']))));
       return await current();
     }
-    const [claimed] = await write(tx => tx<{ action: Action }[]>`update chat_changes set state = 'working', decided_at = now() where id = ${id} and ${choice === 'undo'
-      ? tx`state = 'done' and action->>'version' is not null` : tx`(state in ('waiting', 'failed') or (state = 'working' and decided_at < now() - interval '6 minutes'))`} returning action`);
+    const [claimed] = await write(async tx => tx.update(chat_changes).set({ state: 'working', decided_at: sql`now()` }).where(and(eq(chat_changes.id, id), choice === 'undo'
+      ? sql`state = 'done' and action->>'version' is not null` : sql`(state in ('waiting', 'failed') or (state = 'working' and decided_at < now() - interval '6 minutes'))`))
+      .returning({ action: sql<Action>`${chat_changes.action}` }));
     if (!claimed) return await current();
     const { action } = claimed;
     if (choice === 'undo' && action.type === 'comment') {

@@ -1,8 +1,7 @@
-import type postgres from 'postgres';
+import { sql } from '@glacier/database';
 import { read } from './data';
 import { settle } from './posts';
 
-type Tx = postgres.TransactionSql;
 type Days = { from: string; to: string };
 
 /** One reported day of an account. Null is a number the platform doesn't have, not zero. */
@@ -14,12 +13,13 @@ export type AccountDay = {
 };
 
 // Facebook has no daily comments. Instagram can leave out any number.
-const daily = (tx: Tx) => tx`(select integration_id, day, views, likes, comments, subscribers_gained as followers, subscribers_lost as lost, shares,
+const daily = sql`(select integration_id, day, views, likes, comments, subscribers_gained as followers, subscribers_lost as lost, shares,
     null::bigint as reach, watch_minutes as minutes, average_seconds as seconds from youtube_daily
   union all select integration_id, day, views, likes, null, followers, null, null, reach, null, null from facebook_daily
   union all select integration_id, day, views, likes, comments, followers, null, null, reach, null, null from instagram_daily)`;
 
-const within = (tx: Tx, spans: Days[]) => spans.map(s => tx`(day between ${s.from} and ${s.to})`).reduce((all, one) => tx`${all} or ${one}`);
+/** Whether `day` is in one of the spans. */
+const inSpans = (spans: Days[]) => sql.join(spans.map(s => sql`(day between ${s.from} and ${s.to})`), sql` or `);
 
 /**
  * What the platforms reported on the days in `spans`, follower totals on the days in `readings`, and each account's first
@@ -27,16 +27,16 @@ const within = (tx: Tx, spans: Days[]) => spans.map(s => tx`(day between ${s.fro
  */
 export const accountHistory = (ids: string[], spans: Days[], readings: Days[]) => read(async tx => {
   const [days, totals, extents] = await Promise.all([
-    tx<AccountDay[]>`select integration_id as id, to_char(day, 'YYYY-MM-DD') as date, views::float8, likes::float8, comments::float8, followers::float8,
+    tx.execute<AccountDay>(sql`select integration_id as id, to_char(day, 'YYYY-MM-DD') as date, views::float8, likes::float8, comments::float8, followers::float8,
       lost::float8, shares::float8, reach::float8, minutes::float8, seconds::float8
-      from ${daily(tx)} days where integration_id = any(${ids}::text[]) and (${within(tx, spans)}) order by day`,
-    tx<{ id: string; date: string; followers: number }[]>`select integration_id as id, to_char(day, 'YYYY-MM-DD') as date, followers::float8
-      from follower_daily where integration_id = any(${ids}::text[]) and (${within(tx, readings)})`,
+      from ${daily} days where integration_id = any(${sql.param(ids)}::text[]) and (${inSpans(spans)}) order by day`),
+    tx.execute<{ id: string; date: string; followers: number }>(sql`select integration_id as id, to_char(day, 'YYYY-MM-DD') as date, followers::float8
+      from follower_daily where integration_id = any(${sql.param(ids)}::text[]) and (${inSpans(readings)})`),
     // Each end from the index, not from every day in between.
-    tx<{ id: string; first: string | null; last: string }[]>`select id, to_char(f.day, 'YYYY-MM-DD') as first, to_char(l.day, 'YYYY-MM-DD') as last
-      from unnest(${ids}::text[]) id
-      cross join lateral (select day from ${daily(tx)} d where integration_id = id order by day desc limit 1) l
-      left join lateral (select day from ${daily(tx)} d where integration_id = id and views is not null order by day limit 1) f on true`,
+    tx.execute<{ id: string; first: string | null; last: string }>(sql`select id, to_char(f.day, 'YYYY-MM-DD') as first, to_char(l.day, 'YYYY-MM-DD') as last
+      from unnest(${sql.param(ids)}::text[]) id
+      cross join lateral (select day from ${daily} d where integration_id = id order by day desc limit 1) l
+      left join lateral (select day from ${daily} d where integration_id = id and views is not null order by day limit 1) f on true`),
   ]);
   return {
     days: Map.groupBy(days, row => row.id),
@@ -53,16 +53,16 @@ export type VideoCounter = {
 };
 
 // The three have the same columns in the same order; see 045_insights.sql.
-const videos = (tx: Tx) => tx`(select * from youtube_videos union all select * from facebook_videos union all select * from instagram_videos)`;
+const videos = sql`(select * from youtube_videos union all select * from facebook_videos union all select * from instagram_videos)`;
 
 /** By post id. `others` are ids without a post to check the counter against. */
 export async function videoCounters(posts: { id: string; integration: { id: string }; releaseId: string | null }[], others: string[] = []) {
   const byId = new Map(posts.map(p => [p.id, p]));
   if (!byId.size && !others.length) return new Map<string, VideoCounter>();
-  const rows = await settle(read(tx => tx<VideoCounter[]>`
+  const rows = await settle(read(async tx => tx.execute<VideoCounter>(sql`
     select post_id, integration_id, video_id, published_at, checked_at, views::float8, likes::float8, comments::float8, shares::float8, saves::float8,
       reach::float8, follows::float8, watch_seconds::float8 as watch, average_seconds as average, average_percent as percent, skip_percent as skip
-    from ${videos(tx)} videos where post_id = any(${[...byId.keys(), ...others]}::text[])`));
+    from ${videos} videos where post_id = any(${sql.param([...byId.keys(), ...others])}::text[])`)));
   const counters = new Map<string, VideoCounter>();
   for (const row of rows ?? []) {
     const post = byId.get(row.post_id);
@@ -73,30 +73,30 @@ export async function videoCounters(posts: { id: string; integration: { id: stri
 }
 
 /** Post id -> the share still watching, 0 to 1, at equal steps through the video. */
-export const retentionCurves = (ids: string[]) => read(async tx => new Map((await tx<{ id: string; retention: number[] }[]>`
-  select post_id as id, retention from ${videos(tx)} videos where retention is not null and post_id = any(${ids}::text[])`).map(row => [row.id, row.retention])));
+export const retentionCurves = (ids: string[]) => read(async tx => new Map((await tx.execute<{ id: string; retention: number[] }>(sql`
+  select post_id as id, retention from ${videos} videos where retention is not null and post_id = any(${sql.param(ids)}::text[])`)).map(row => [row.id, row.retention])));
 
 // A video Glacier posted can be listed as one of the account's own for a moment.
-const outside = (tx: Tx) => tx`native_posts n where not exists (select from posts p where p.account_id = n.integration_id and p.release_id = n.video_id)`;
+const outside = sql`native_posts n where not exists (select from posts p where p.account_id = n.integration_id and p.release_id = n.video_id)`;
 
 export type OutsidePost = { id: string; account: string; title: string; url: string | null; thumbnail: string | null; at: Date };
 
-const outsideRows = (tx: Tx) => tx`select n.id, n.integration_id as account, n.title, n.url, n.thumbnail_url as thumbnail, n.published_at as at from ${outside(tx)}`;
+const outsideRows = sql`select n.id, n.integration_id as account, n.title, n.url, n.thumbnail_url as thumbnail, n.published_at as at from ${outside}`;
 
 /** Posts made without Glacier from `from` up to, not including, `to`, on these accounts. */
-export const outsidePosts = (ids: string[], from: Date, to: Date) => read(async tx => [...await tx<OutsidePost[]>`
-  ${outsideRows(tx)} and n.integration_id = any(${ids}::text[]) and n.published_at >= ${from} and n.published_at < ${to} order by n.published_at desc`]);
-export const outsideById = (ids: string[]) => read(async tx => [...await tx<OutsidePost[]>`${outsideRows(tx)} and n.id = any(${ids}::text[])`]);
+export const outsidePosts = (ids: string[], from: Date, to: Date) => read(async tx => [...await tx.execute<OutsidePost>(sql`
+  ${outsideRows} and n.integration_id = any(${sql.param(ids)}::text[]) and n.published_at >= ${from} and n.published_at < ${to} order by n.published_at desc`)]);
+export const outsideById = (ids: string[]) => read(async tx => [...await tx.execute<OutsidePost>(sql`${outsideRows} and n.id = any(${sql.param(ids)}::text[])`)]);
 
 /** When posts went out in a span, by account, and when each account's first known post did. */
 export const postTimes = (ids: string[], from: Date, to: Date, tag: string | null) => read(async tx => {
-  const all = tx`(select id, account_id, publish_at as at from posts where state = 'published'
-    union all select n.id, n.integration_id, n.published_at from ${outside(tx)}) every`;
+  const all = sql`(select id, account_id, publish_at as at from posts where state = 'published'
+    union all select n.id, n.integration_id, n.published_at from ${outside}) every`;
   const [first, times] = await Promise.all([
-    tx<{ account: string; at: Date }[]>`select id as account, f.at from unnest(${ids}::text[]) id
-      cross join lateral (select at from ${all} where account_id = id order by at limit 1) f`,
-    tx<{ account: string; at: Date }[]>`select account_id as account, at from ${all} where account_id = any(${ids}::text[]) and at >= ${from} and at < ${to}
-      ${tag ? tx`and exists (select from post_tags t where t.post_id = every.id and t.tag_id = ${tag})` : tx``}`,
+    tx.execute<{ account: string; at: Date }>(sql`select id as account, f.at from unnest(${sql.param(ids)}::text[]) id
+      cross join lateral (select at from ${all} where account_id = id order by at limit 1) f`),
+    tx.execute<{ account: string; at: Date }>(sql`select account_id as account, at from ${all} where account_id = any(${sql.param(ids)}::text[]) and at >= ${from} and at < ${to}
+      ${tag ? sql`and exists (select from post_tags t where t.post_id = every.id and t.tag_id = ${tag})` : sql``}`),
   ]);
   return { first: new Map(first.map(row => [row.account, row.at])), times: Map.groupBy(times, row => row.account) };
 });
@@ -104,24 +104,24 @@ export const postTimes = (ids: string[], from: Date, to: Date, tag: string | nul
 export type Sample = { id: string; account: string; at: Date; views: number; average: number | null; percent: number | null; skip: number | null; outside: boolean };
 
 /** Every post of the last `days` days that has views, whoever posted it. */
-export const recentSamples = (days: number) => read(async tx => [...await tx<Sample[]>`
+export const recentSamples = (days: number) => read(async tx => [...await tx.execute<Sample>(sql`
   select v.post_id as id, v.integration_id as account, v.published_at as at, v.views::float8, v.average_seconds as average, v.average_percent as percent,
     v.skip_percent as skip, n.id is not null as outside
-  from accounts a join ${videos(tx)} v on v.integration_id = a.id left join native_posts n on n.id = v.post_id
+  from accounts a join ${videos} v on v.integration_id = a.id left join native_posts n on n.id = v.post_id
   where v.views is not null and v.published_at > now() - make_interval(days => ${days})
-    and not exists (select from posts p where p.account_id = v.integration_id and p.release_id = v.video_id and p.id <> v.post_id)`]);
+    and not exists (select from posts p where p.account_id = v.integration_id and p.release_id = v.video_id and p.id <> v.post_id)`)]);
 
 /** When each account's daily totals, and any video counter, were last collected. The newest days and videos are read again the most. */
 export const nativeSyncs = () => read(async tx => {
   const [accounts, [counters]] = await Promise.all([
-    tx<{ id: string; platform: string; synced: Date }[]>`
+    tx.execute<{ id: string; platform: string; synced: Date }>(sql`
       select a.id, a.platform, s.synced from accounts a cross join lateral (select max(synced_at) as synced from (
         (select synced_at from youtube_daily where integration_id = a.id order by day desc limit 60)
         union all (select synced_at from facebook_daily where integration_id = a.id order by day desc limit 60)
         union all (select synced_at from instagram_daily where integration_id = a.id and views is not null order by day desc limit 60)) d) s
-      where s.synced is not null order by a.platform desc, a.id`,
-    tx<{ checked: Date | null }[]>`select max(checked_at) as checked from accounts a cross join lateral (
-      select checked_at from ${videos(tx)} v where v.integration_id = a.id order by published_at desc limit 50) v`,
+      where s.synced is not null order by a.platform desc, a.id`),
+    tx.execute<{ checked: Date | null }>(sql`select max(checked_at) as checked from accounts a cross join lateral (
+      select checked_at from ${videos} v where v.integration_id = a.id order by published_at desc limit 50) v`),
   ]);
   return { accounts: [...accounts], checked: counters.checked };
 });

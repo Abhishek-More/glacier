@@ -1,6 +1,7 @@
 'use server';
 
-import type postgres from 'postgres';
+import { and, eq, inArray, sql, type Tx } from '@glacier/database';
+import { manual_uploads, posts } from '@glacier/database/schema';
 import { z } from 'zod';
 import { write } from '../../lib/data';
 import { platform } from '../../lib/format';
@@ -69,23 +70,26 @@ const fail = (message: string): Result => ({ ok: false, message });
  * Locked against the publisher: it skips a post being changed, and a post it already took shows as publishing here. Read in a
  * second query, because one that waited for the lock would return the post as it was before the wait.
  */
-async function lock(tx: postgres.TransactionSql, ids: string[]) {
-  await tx`select 1 from posts where id in ${tx(ids)} order by id for update`;
-  const rows = await tx<Parameters<typeof toPost>[0][]>`${postRows(tx)} where p.id in ${tx(ids)}`;
+async function lock(tx: Tx, ids: string[]) {
+  await tx.select({ id: posts.id }).from(posts).where(inArray(posts.id, ids)).orderBy(posts.id).for('update');
+  const rows = await tx.execute<Parameters<typeof toPost>[0]>(sql`${postRows} where p.id = any(${sql.param(ids)}::text[])`);
   return new Map(rows.map(row => [row.id, toPost(row)]));
 }
 
-function apply(tx: postgres.TransactionSql, id: string, operation: Operation, at: Date) {
+async function apply(tx: Tx, id: string, operation: Operation, at: Date) {
+  const mine = eq(posts.id, id), updated_at = sql`now()`;
   switch (operation) {
-    case 'cancel': return tx`delete from posts where id = ${id}`;
-    case 'draft': return tx`update posts set state = 'draft', updated_at = now() where id = ${id}`;
+    case 'cancel': return void await tx.delete(posts).where(mine);
+    case 'draft': return void await tx.update(posts).set({ state: 'draft', updated_at }).where(mine);
     // The saved upload stays, so the publisher asks the platform about it before sending anything. Only starting over drops it.
-    default: return tx`update posts set state = 'queued', publish_at = ${at}, attempts = 0, next_at = null, error = null, needs_approval = false, updated_at = now()
-      ${operation === 'restart' ? tx`, upload = null, upload_started_at = null` : tx``} where id = ${id}`;
+    default: await tx.update(posts).set({
+      state: 'queued', publish_at: at, attempts: 0, next_at: null, error: null, needs_approval: false, updated_at,
+      ...(operation === 'restart' && { upload: null, upload_started_at: null }),
+    }).where(mine);
   }
 }
 
-async function change(tx: postgres.TransactionSql, { id, version, date, operation, at }: z.output<typeof Input>, editor: boolean): Promise<Result> {
+async function change(tx: Tx, { id, version, date, operation, at }: z.output<typeof Input>, editor: boolean): Promise<Result> {
   const post = (await lock(tx, [id])).get(id);
   if (!post) return fail(GONE);
   if (!same(post.publishDate, date) || (version && version !== post.version)) return fail(CHANGED);
@@ -102,7 +106,7 @@ async function change(tx: postgres.TransactionSql, { id, version, date, operatio
 class Refuse extends Error {}
 
 /** Runs a change for whoever is signed in, all of it or none. */
-async function run<T>(schema: z.ZodType<T>, input: unknown, fallback: string, work: (tx: postgres.TransactionSql, input: T, editor: boolean) => Promise<string>): Promise<Result> {
+async function run<T>(schema: z.ZodType<T>, input: unknown, fallback: string, work: (tx: Tx, input: T, editor: boolean) => Promise<string>): Promise<Result> {
   try {
     await requireWrite('contributor');
   } catch (error) {
@@ -155,16 +159,16 @@ export async function changePosts(input: z.input<typeof Changes>): Promise<Resul
 export async function saveVideo(input: SaveInput): Promise<Result> {
   return run(Save, input, 'Check the post details.', async (tx, { posts: seen, tags, firstComment, cover, at, schedule, uploadId }, editor) => {
     if (uploadId || cover) await keepUploads(tx);
-    const posts = await lock(tx, seen.map(p => p.id));
+    const current = await lock(tx, seen.map(p => p.id));
     const file = async (id: string, kind: 'video' | 'cover') => {
-      const [row] = await tx<{ path: string }[]>`select path from manual_uploads where id = ${id} and kind = ${kind}`;
+      const [row] = await tx.select({ path: manual_uploads.path }).from(manual_uploads).where(and(eq(manual_uploads.id, id), eq(manual_uploads.kind, kind)));
       if (!row) throw new Refuse(`This ${kind} is no longer available. Add it again.`);
       return row.path;
     };
     const media = uploadId && await file(uploadId, 'video');
     const image = cover && await file(cover.uploadId, 'cover');
     for (const { id, version, words } of seen) {
-      const post = posts.get(id);
+      const post = current.get(id);
       if (!post) throw new Refuse(GONE);
       const why = editProblem(post, !!words);
       if (why) throw new Refuse(why);
@@ -172,9 +176,9 @@ export async function saveVideo(input: SaveInput): Promise<Result> {
       if (!mayChange(editor, post)) throw new Refuse(NOT_YOURS);
       const { providerIdentifier: identifier, name } = post.integration;
       // Alerts take the last change to a failed post as when it failed. Any update gives the row a new version.
-      const touch = tx`updated_at = case when state = 'failed' then updated_at else now() end`;
+      const updated_at = sql`case when ${posts.state} = 'failed' then ${posts.updated_at} else now() end`;
       if (!words) {
-        await tx`update posts set ${touch} where id = ${id}`;
+        await tx.update(posts).set({ updated_at }).where(eq(posts.id, id));
         continue;
       }
       const { key } = platform(identifier);
@@ -182,12 +186,12 @@ export async function saveVideo(input: SaveInput): Promise<Result> {
       const wrong = textProblem(identifier, name, title, words.caption);
       if (wrong) throw new Refuse(wrong);
       if (media && post.videoId) throw new Refuse('A library video can’t be swapped for another one. Delete this post and make a new one.');
-      await tx`update posts set title = ${title}, caption = ${words.caption}, visibility = ${key === 'youtube' ? words.visibility : 'public'},
-        options = ${tx.json(platformOptions(key, words.options))}, ${touch}
-        ${key === 'facebook' ? tx`` : tx`, made_with_ai = ${words.madeWithAi}`}
-        ${firstComment === undefined ? tx`` : tx`, first_comment = ${firstComment}`}
-        ${media ? tx`, media_url = ${media}` : tx``}
-        ${cover === undefined ? tx`` : tx`, cover_url = ${image ?? null}, cover_ms = ${cover?.ms ?? null}`} where id = ${id}`;
+      // What is undefined keeps what the post has.
+      await tx.update(posts).set({
+        title, caption: words.caption, visibility: key === 'youtube' ? words.visibility : 'public', options: platformOptions(key, words.options), updated_at,
+        made_with_ai: key === 'facebook' ? undefined : words.madeWithAi, first_comment: firstComment, media_url: media,
+        ...(cover !== undefined && { cover_url: image ?? null, cover_ms: cover?.ms ?? null }),
+      }).where(eq(posts.id, id));
       const approve = schedule && post.state === 'DRAFT';
       const moved = at && !same(at, post.publishDate);
       if (!approve && !moved) continue;
@@ -195,7 +199,7 @@ export async function saveVideo(input: SaveInput): Promise<Result> {
       const when = at ?? post.publishDate;
       if (early(when)) throw new Refuse(TOO_EARLY);
       if (approve || post.state === 'ERROR') await apply(tx, id, 'schedule', new Date(when));
-      else await tx`update posts set publish_at = ${new Date(when)} where id = ${id}`;
+      else await tx.update(posts).set({ publish_at: new Date(when) }).where(eq(posts.id, id));
       if (post.videoId) await syncVideo(tx, post.videoId, `${LABEL.schedule} \u00b7 ${name} on ${platform(identifier).name}`);
     }
     if (tags) await setTags(tx, seen.map(p => p.id), tags);

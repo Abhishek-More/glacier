@@ -1,4 +1,6 @@
 import 'server-only';
+import { desc, eq, sql } from '@glacier/database';
+import { manual_uploads, niches, products } from '@glacier/database/schema';
 import { z } from 'zod';
 import { FILES } from '../app/analytics/export/files';
 import { loadPosts } from '../app/analytics/report';
@@ -103,10 +105,11 @@ export const READS = {
       const match = brandOf(brands, brand);
       if (!match) return { error: `No brand called ${brand}. Brands: ${names(brands)}.` };
       return read(async tx => {
-        const [{ disclosure }] = await tx<{ disclosure: string }[]>`select disclosure from niches where id = ${match.id}`;
-        const products = await tx`select name, category, coalesce(nullif(btrim(affiliate_url), ''), url) as url, nullif(btrim(affiliate_url), '') is not null as affiliate
-          from products where niche_id = ${match.id} order by name`;
-        return { disclosure, products: [...products] };
+        const [{ disclosure }] = await tx.select({ disclosure: niches.disclosure }).from(niches).where(eq(niches.id, match.id));
+        const link = sql`nullif(btrim(${products.affiliate_url}), '')`;
+        return { disclosure, products: await tx.select({
+          name: products.name, category: products.category, url: sql<string>`coalesce(${link}, ${products.url})`, affiliate: sql<boolean>`${link} is not null`,
+        }).from(products).where(eq(products.niche_id, match.id)).orderBy(products.name) };
       });
     },
   }),
@@ -122,9 +125,10 @@ export const READS = {
     about: 'Videos that were uploaded to Glacier, newest first, and whether they were posted. Look here when the operator names a video or says they uploaded one, then give its ref to post_video. Only use one whose file name matches what they said. Never guess from the size or time, and never take one without a name unless they confirm it. If theirs is not here, it has not been uploaded: call upload_file.',
     input: z.object({}),
     async run() {
-      const [rows, { when }] = await Promise.all([read(tx => tx<{ id: string; name: string | null; size: number | null; at: Date; posts: number }[]>`
-        select u.id, u.name, u.size::float8 as size, u.created_at as at, (select count(*)::int from posts p where p.media_url = u.path) as posts
-        from manual_uploads u where u.kind = 'video' order by u.created_at desc limit 40`), dates()]);
+      const [rows, { when }] = await Promise.all([read(async tx => tx.select({
+        id: manual_uploads.id, name: manual_uploads.name, size: manual_uploads.size, at: manual_uploads.created_at,
+        posts: sql<number>`(select count(*)::int from posts p where p.media_url = manual_uploads.path)`,
+      }).from(manual_uploads).where(eq(manual_uploads.kind, 'video')).orderBy(desc(manual_uploads.created_at)).limit(40)), dates()]);
       return { uploads: rows.map(u => ({ ref: `upload:${u.id}`, file: u.name ?? 'no name saved, ask before using it', megabytes: u.size && Math.round(u.size / 1024 ** 2 * 10) / 10, uploaded: when(u.at), has_posts: u.posts > 0 })) };
     },
   }),

@@ -1,9 +1,11 @@
 import 'server-only';
+import { and, eq, sql } from '@glacier/database';
+import { comment_settings, comments, manual_uploads, posts, publication_control } from '@glacier/database/schema';
 import { z } from 'zod';
 import type { BrandFields } from '../app/brands/actions';
 import type { CommentFields } from '../app/comments/actions';
 import type { SaveInput } from '../app/publishing/actions';
-import { MAX_CHANNELS, MAX_FIRST_COMMENT, publishableRenders, REPEATS, type PublishInput } from '../app/publishing/new/types';
+import { MAX_CHANNELS, MAX_FIRST_COMMENT, REPEATS, type PublishInput } from '../app/publishing/new/types';
 import { ALERTS, type AlertSettings } from './alerts';
 import { brandOf, state, text, tool, type Directory } from './assistant-tools';
 import { brandSettings, type Brand } from './brands';
@@ -15,7 +17,7 @@ import { captionLimit, postCopy, tagList } from './hashtags';
 import { PostOptions } from './post-options';
 import { LEAD_MS, mayChange, postProblem, type Operation } from './post-rules';
 import { postingTimes } from './posting-times';
-import type { PublishRequest } from './publish';
+import { publishableRenders, type PublishRequest } from './publish';
 import { channels, postsById, type Post } from './posts';
 import { instant, nextTimes } from './slots';
 import { can } from './studio';
@@ -88,22 +90,22 @@ function step(action: keyof typeof POST_CARDS, post: Post, at: Date | null, { cl
   };
 }
 
-const commentRow = (id: string) => read(async tx => (await tx<{ state: string; response: string | null; live: boolean; paused: boolean }[]>`
-  select c.state, c.response, s.mode = 'live' as live, p.comments_paused as paused
-  from comments c join comment_settings s on s.channel_id = c.channel_id cross join publication_control p where c.id = ${id}`)[0]);
+const commentRow = (id: string) => read(async tx => (await tx.select({
+  state: comments.state, response: comments.response, live: sql<boolean>`${comment_settings.mode} = 'live'`, paused: publication_control.comments_paused,
+}).from(comments).innerJoin(comment_settings, eq(comment_settings.channel_id, comments.channel_id)).crossJoin(publication_control).where(eq(comments.id, id)))[0]);
 
 type Render = {
   title: string; caption: string; brandId: string; preview: string; postedTo: string[];
 };
-const renderFor = (id: string) => read(async tx => (await tx<Render[]>`
+const renderFor = (id: string) => read(async tx => (await tx.execute<Render>(sql`
   select coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, coalesce(v.script->>'caption', v.narration->>'caption', '') as caption,
     t.niche_id as "brandId", v.preview_url as preview,
     coalesce(d."postedTo", '{}') as "postedTo"
-  from ${publishableRenders(tx)} and v.id = ${id}`)[0]);
+  from ${publishableRenders} and v.id = ${id}`))[0]);
 
 /** An uploaded file in the shape of a render. It belongs to no brand, and only its own posts count against it. */
 async function uploadFor({ url }: Upload, brandId: string): Promise<Render> {
-  const sent = await read(async tx => tx<{ id: string }[]>`select account_id as id from posts where media_url = ${url}`);
+  const sent = await read(async tx => tx.select({ id: posts.account_id }).from(posts).where(eq(posts.media_url, url)));
   return { title: '', caption: '', brandId, preview: url, postedTo: sent.map(d => d.id) };
 }
 
@@ -195,7 +197,8 @@ export async function resolveExtras({ tags: wanted, cover, first_comment }: Part
 export async function uploaded(ref: string, kind: 'video' | 'cover'): Promise<Upload | null> {
   const { data: id } = z.uuid().safeParse(/^upload:(\S+)$/.exec(ref.trim())?.[1]);
   if (!id) return null;
-  const [row] = await read(async tx => [...await tx<{ id: string; url: string; name: string | null; at: Date }[]>`select id, path as url, name, created_at as at from manual_uploads where id = ${id} and kind = ${kind}`]);
+  const [row] = await read(async tx => tx.select({ id: manual_uploads.id, url: manual_uploads.path, name: manual_uploads.name, at: manual_uploads.created_at })
+    .from(manual_uploads).where(and(eq(manual_uploads.id, id), eq(manual_uploads.kind, kind))));
   if (!row) return null;
   const { clock, date } = await clocks();
   return { id: row.id, url: row.url, name: `${row.name ?? 'Unnamed file'}, uploaded ${date.format(row.at)}, ${clock.format(row.at)}` };

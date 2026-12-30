@@ -1,3 +1,4 @@
+import { sql } from '@glacier/database';
 import { median } from '../../lib/best-times';
 import { channelLinks, savedChannels } from '../../lib/channel-mapping';
 import { isStudio, postVideos, read, type PostVideo } from '../../lib/data';
@@ -99,8 +100,8 @@ function tagRows(posts: PostRow[], all: Report['options']['tags']): TagRow[] {
 async function scopeOf(wanted: Filter) {
   const [connected, saved, known, studio] = await Promise.all([
     settle(channels()),
-    settle(read(tx => tx<Route[]>`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name,
-      ${savedChannels(tx)} as channels from niches n order by lower(coalesce(nullif(n.brand_name, ''), n.name))`)),
+    settle(read(async tx => tx.execute<Route>(sql`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name,
+      ${savedChannels} as channels from niches n order by lower(coalesce(nullif(n.brand_name, ''), n.name))`))),
     settle(tags()), settle(isStudio()),
   ]);
   if (!connected) return null;

@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
-import { within } from '@glacier/accounts';
+import { and, between, count, desc, eq, getColumns, inArray, isNotNull, isNull, notInArray, reason, sql, within } from '@glacier/database';
+import { accounts, alert_sends, alert_settings, channels, comments, niches, posts, videos, workspaces } from '@glacier/database/schema';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const BRAND = sql`coalesce(nullif(${niches.brand_name}, ''), ${niches.name})`;
 const NAMES = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
 const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const escape = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -39,17 +41,18 @@ async function send(to, message, id) {
  * `deliver(to, message, id)` is replaceable for tests.
  */
 export async function alerts(db, { until = Infinity, ...options } = {}) {
-  for (const { workspace_id } of await db`select workspace_id from alert_settings order by checked_at nulls first`) {
+  for (const { workspace_id } of await db.select({ workspace_id: alert_settings.workspace_id }).from(alert_settings).orderBy(sql`${alert_settings.checked_at} nulls first`)) {
     if (Date.now() > until) return;
     // Each query runs limited to the workspace, so nobody is emailed about someone else's posts.
-    const sql = (...query) => within(db, workspace_id, null, tx => tx(...query));
-    await check(sql, workspace_id, options).catch(error => console.error('Alert check failed for a workspace', error.message));
+    const run = query => within(db, workspace_id, null, query);
+    await check(run, workspace_id, options).catch(error => console.error('Alert check failed for a workspace', reason(error)));
   }
 }
 
 /** Every rule for one workspace. Each problem is emailed once; `ongoing` ones can be emailed again after they clear. */
-async function check(sql, workspace, { now = new Date(), deliver = send }) {
-  const [settings] = await sql`select s.*, w.time_zone from alert_settings s join workspaces w on w.id = s.workspace_id`;
+async function check(run, workspace, { now = new Date(), deliver = send }) {
+  const [settings] = await run(tx => tx.select({ ...getColumns(alert_settings), time_zone: workspaces.time_zone })
+    .from(alert_settings).innerJoin(workspaces, eq(workspaces.id, alert_settings.workspace_id)));
   const when = new Intl.DateTimeFormat('en-US', { timeZone: settings.time_zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const since = new Date(Math.max(+settings.created_at, +now - DAY));
   const link = path => new URL(path, settings.url).href;
@@ -58,14 +61,15 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
   async function alert(items, { subject, action, path }) {
     if (!items.length) return;
     const keys = items.map(i => i.key);
-    const sent = new Set((await sql`select key from alert_sends where key = any(${keys}::text[])`).map(r => r.key));
+    const sent = new Set((await run(tx => tx.select({ key: alert_sends.key }).from(alert_sends).where(inArray(alert_sends.key, keys)))).map(r => r.key));
     const fresh = items.filter(i => !sent.has(i.key));
     if (!fresh.length) return;
     // `since` tells a problem that came back apart from one that is being sent again.
     await deliver(settings.email, { subject: subject(fresh), items: fresh, action, url: link(path(fresh)) }, `${workspace}:${fresh.map(i => i.since ? `${i.key}:${+i.since}` : i.key).sort().join()}`);
-    await sql`insert into alert_sends (key) select unnest(${fresh.map(i => i.key)}::text[]) on conflict do nothing`;
+    await run(tx => tx.insert(alert_sends).values(fresh.map(({ key }) => ({ key }))).onConflictDoNothing());
   }
-  const cleared = (prefix, current) => sql`delete from alert_sends where starts_with(key, ${prefix}) and key <> all(${current.map(i => i.key)}::text[])`;
+  const cleared = (prefix, current) => run(tx => tx.delete(alert_sends)
+    .where(and(sql`starts_with(${alert_sends.key}, ${prefix})`, notInArray(alert_sends.key, current.map(i => i.key)))));
 
   const rules = {
     async test() {
@@ -74,27 +78,30 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
         subject: 'Glacier alerts are working', action: 'Open Glacier', url: link('/settings'),
         items: [{ title: 'This is a test', detail: 'You’ll hear from Glacier here when something needs you.' }],
       }, `${workspace}:test:${+settings.test_requested_at}`);
-      await sql`update alert_settings set test_requested_at = null where test_requested_at = ${settings.test_requested_at}`;
+      await run(tx => tx.update(alert_settings).set({ test_requested_at: null }).where(eq(alert_settings.test_requested_at, settings.test_requested_at)));
     },
     async posts() {
       if (!settings.post_failed && !settings.post_live && !settings.channel_disconnected && !settings.queue_low) return;
-      const [posts, signedOut] = await Promise.all([
-        sql`select p.id, p.account_id, p.state, p.publish_at, p.caption, p.release_id, p.release_url, p.error, p.updated_at, a.name, a.platform,
-            coalesce(v.script->>'title', v.narration->>'title') as title
-          from posts p join accounts a on a.id = p.account_id left join videos v on v.id = p.video_id
-          where p.publish_at between ${new Date(+now - 14 * DAY)} and ${new Date(+now + 2 * DAY)} order by p.publish_at, p.id`,
-        sql`select id, name, platform, updated_at from accounts where reconnect and not disabled and disconnected_at is null order by created_at, id`,
+      const [nearby, signedOut] = await Promise.all([
+        run(tx => tx.select({
+          id: posts.id, account_id: posts.account_id, state: posts.state, publish_at: posts.publish_at, caption: posts.caption, release_id: posts.release_id,
+          release_url: posts.release_url, error: posts.error, updated_at: posts.updated_at, name: accounts.name, platform: accounts.platform,
+          title: sql`coalesce(${videos.script}->>'title', ${videos.narration}->>'title')`,
+        }).from(posts).innerJoin(accounts, eq(accounts.id, posts.account_id)).leftJoin(videos, eq(videos.id, posts.video_id))
+          .where(between(posts.publish_at, new Date(+now - 14 * DAY), new Date(+now + 2 * DAY))).orderBy(posts.publish_at, posts.id)),
+        run(tx => tx.select({ id: accounts.id, name: accounts.name, platform: accounts.platform, updated_at: accounts.updated_at }).from(accounts)
+          .where(and(eq(accounts.reconnect, true), eq(accounts.disabled, false), isNull(accounts.disconnected_at))).orderBy(accounts.created_at, accounts.id)),
       ]);
       // The publisher marks a late post as failed itself. When it stops running, nothing else would say so.
       const stuck = p => p.state === 'queued' && p.publish_at < now - HOUR / 2 && p.publish_at > since;
-      const recent = posts.filter(p => p.publish_at > since && p.publish_at <= now);
+      const recent = nearby.filter(p => p.publish_at > since && p.publish_at <= now);
       const row = (p, detail) => ({ title: p.title || plain(p.caption) || 'Untitled post', detail, post: p });
       const where = p => `${p.name} on ${NAMES[p.platform]}, ${when.format(p.publish_at)}`;
       const released = p => p.state === 'published' || p.release_url || p.release_id;
 
       if (settings.post_failed) {
         // By when it failed, not when it was due: a platform can take a day to give up on a video.
-        await alert(posts.filter(p => stuck(p) || p.state === 'failed' && !released(p) && p.updated_at > since).map(p => ({
+        await alert(nearby.filter(p => stuck(p) || p.state === 'failed' && !released(p) && p.updated_at > since).map(p => ({
           // A retry gets a new date, so a second failure is a new alert.
           key: `failed:${p.id}:${p.publish_at.toISOString()}`, ...row(p, `${where(p)}. ${plain(p.error ?? '') || (stuck(p) ? 'It is still waiting: check that the timer is running.' : 'No reason was recorded.')}`),
         })), {
@@ -111,7 +118,7 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
       }
       if (settings.channel_disconnected) {
         const broken = signedOut.map(c => {
-          const queued = posts.filter(p => p.account_id === c.id && p.state === 'queued' && p.publish_at > now).length;
+          const queued = nearby.filter(p => p.account_id === c.id && p.state === 'queued' && p.publish_at > now).length;
           return { key: `channel:${c.id}`, since: c.updated_at, title: `${c.name} on ${NAMES[c.platform]}`,
             detail: queued ? `${plural(queued, 'post')} in the next 2 days can’t go out.` : 'New posts can’t go out.' };
         });
@@ -121,10 +128,10 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
         });
       }
       if (settings.queue_low) {
-        const brands = await sql`select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, array_agg(c.integration_id) as channels
-          from niches n join channels c on c.niche_id = n.id group by n.id`;
+        const brands = await run(tx => tx.select({ id: niches.id, name: BRAND, channels: sql`array_agg(${channels.integration_id})` })
+          .from(niches).innerJoin(channels, eq(channels.niche_id, niches.id)).groupBy(niches.id));
         const low = brands.flatMap(b => {
-          const own = posts.filter(p => b.channels.includes(p.account_id));
+          const own = nearby.filter(p => b.channels.includes(p.account_id));
           // A brand that stopped posting two weeks ago is resting, not running out.
           if (!own.some(p => p.publish_at <= now) || own.some(p => p.state === 'queued' && p.publish_at > now)) return [];
           return { key: `queue:${b.id}`, title: b.name, detail: 'Nothing is scheduled for the next 2 days.' };
@@ -140,8 +147,9 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
       if (!settings.comments_waiting) return;
       const local = new Intl.DateTimeFormat('sv-SE', { timeZone: settings.time_zone, dateStyle: 'short', timeStyle: 'short' }).format(now);
       if (Number(local.slice(11, 13)) < 8) return;
-      const waiting = await sql`select coalesce(nullif(n.brand_name, ''), n.name) as brand, count(*)::int as count
-        from comments c join channels ch on ch.id = c.channel_id join niches n on n.id = ch.niche_id where c.state = 'review' and c.external_id is not null group by n.id order by 2 desc`;
+      const waiting = await run(tx => tx.select({ brand: BRAND, count: count() }).from(comments)
+        .innerJoin(channels, eq(channels.id, comments.channel_id)).innerJoin(niches, eq(niches.id, channels.niche_id))
+        .where(and(eq(comments.state, 'review'), isNotNull(comments.external_id))).groupBy(niches.id).orderBy(desc(count())));
       const total = waiting.reduce((sum, b) => sum + b.count, 0);
       await alert(waiting.map(b => ({ key: `comments:${local.slice(0, 10)}:${b.brand}`, title: b.brand, detail: `${plural(b.count, 'comment')} waiting` })), {
         subject: () => `${plural(total, 'comment')} need${total === 1 ? 's' : ''} a reply`, action: 'Open the inbox', path: () => '/comments?state=review',
@@ -154,10 +162,11 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
     try {
       await rule();
     } catch (error) {
-      console.error(`Alert check failed: ${name}`, error.message);
-      problem ??= error.message.slice(0, 300);
+      console.error(`Alert check failed: ${name}`, reason(error));
+      problem ??= reason(error).slice(0, 300);
     }
   }
-  await sql`delete from alert_sends where sent_at < now() - interval '60 days' and not starts_with(key, 'channel:') and not starts_with(key, 'queue:')`;
-  await sql`update alert_settings set checked_at = ${now}, error = ${problem}`;
+  await run(tx => tx.delete(alert_sends).where(sql`${alert_sends.sent_at} < now() - interval '60 days'
+    and not starts_with(${alert_sends.key}, 'channel:') and not starts_with(${alert_sends.key}, 'queue:')`));
+  await run(tx => tx.update(alert_settings).set({ checked_at: now, error: problem }));
 }

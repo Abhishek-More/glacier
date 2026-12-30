@@ -1,5 +1,6 @@
 import 'server-only';
-import type postgres from 'postgres';
+import { and, eq, gte, inArray, isNull, lt, sql, type Db, type Tx } from '@glacier/database';
+import { accounts, posts as postTable, publisher_health } from '@glacier/database/schema';
 import { cache } from 'react';
 import { read } from './data';
 import { demoChannels, demoPosts } from './demo';
@@ -55,26 +56,25 @@ export type Post = {
   integration: { id: string; providerIdentifier: string; name: string; picture: string };
 };
 
-type Sql = postgres.Sql | postgres.TransactionSql;
 type Row = Omit<Post, 'publishDate'> & { at: Date };
 
-const accountRows = (sql: Sql) => sql<Channel[]>`
-  select id, name, platform as identifier, picture, disabled, username as profile, reconnect, followers::float8 from accounts
-  where disconnected_at is null order by created_at, id`;
 /** Every connected account, for a write that must check it. */
-export const currentChannels = async (sql: Sql) => [...await accountRows(sql)];
+export const currentChannels = async (db: Db | Tx): Promise<Channel[]> => db.select({
+  id: accounts.id, name: accounts.name, identifier: accounts.platform, picture: accounts.picture, disabled: accounts.disabled,
+  profile: accounts.username, reconnect: accounts.reconnect, followers: accounts.followers,
+}).from(accounts).where(isNull(accounts.disconnected_at)).orderBy(accounts.created_at, accounts.id);
 export const channels = cache(async () => await isDemo() ? demoChannels() : read(currentChannels));
 
 // The timer checks in at least every 16 minutes.
 const TIMER_MS = 40 * 60_000;
 /** When the timer last reached the publisher, and whether it stopped. Without it nothing goes out. */
 export const timer = cache(() => read(async tx => {
-  const [row] = await tx<{ last_seen: Date }[]>`select last_seen from publisher_health`;
+  const [row] = await tx.select({ last_seen: publisher_health.last_seen }).from(publisher_health);
   return { last: row?.last_seen ?? null, stopped: !row || Date.now() - row.last_seen.getTime() > TIMER_MS };
 }));
 
 /** `from` + columns for a Post; append `where ...`. Aliases p, a, m. Not for the demo, which has no members. */
-export const postRows = (sql: Sql) => sql`
+export const postRows = sql`
   select p.id, p.caption as content, p.publish_at as at, p.release_url as "releaseURL", p.release_id as "releaseId", p.error,
     case p.state when 'queued' then 'QUEUE' when 'failed' then 'ERROR' else upper(p.state) end as state, p.upload is not null as started,
     p.xmin::text as version, p.title, p.visibility, p.made_with_ai as "madeWithAi", p.options, p.first_comment as "firstComment",
@@ -89,7 +89,7 @@ export const toPost = ({ at, ...post }: Row): Post => ({ ...post, publishDate: a
 export const postsBetween = cache(async (from: string, to: string) => {
   const [start, end] = [new Date(from), new Date(to)];
   if (await isDemo()) return demoPosts(start, end);
-  return read(async tx => (await tx<Row[]>`${postRows(tx)} where p.publish_at >= ${start} and p.publish_at < ${end} order by p.publish_at, p.id`).map(toPost));
+  return read(async tx => (await tx.execute<Row>(sql`${postRows} where p.publish_at >= ${start} and p.publish_at < ${end} order by p.publish_at, p.id`)).map(toPost));
 });
 
 /** Posts from 30 days before to 30 days after the given UTC day (YYYY-MM-DD). */
@@ -108,12 +108,13 @@ const published = ({ id, integration, publishDate, title, content, releaseURL, r
   ({ id, integration: { id: integration.id }, at: Date.parse(publishDate), title: title || excerpt(content).slice(0, 160), url: releaseURL, releaseId, videoId, media });
 
 /** The posts that went out on these accounts from `from` up to, not including, `to`. Leaves captions behind: a busy year has megabytes of them. */
-export async function publishedPosts(accounts: string[], from: Date, to: Date): Promise<Published[]> {
-  if (await isDemo()) return (await demoPosts(from, to)).filter(p => released(p) && accounts.includes(p.integration.id)).map(published);
-  const rows = await read(tx => tx<(Omit<Published, 'integration' | 'at'> & { account: string; at: Date; caption: string })[]>`
-    select id, account_id as account, publish_at as at, title, case when title = '' then left(caption, 600) else '' end as caption, release_url as url,
-      release_id as "releaseId", video_id as "videoId", media_url as media
-    from posts where account_id = any(${accounts}::text[]) and state = 'published' and publish_at >= ${from} and publish_at < ${to}`);
+export async function publishedPosts(channelIds: string[], from: Date, to: Date): Promise<Published[]> {
+  if (await isDemo()) return (await demoPosts(from, to)).filter(p => released(p) && channelIds.includes(p.integration.id)).map(published);
+  const p = postTable;
+  const rows = await read(async tx => tx.select({
+    id: p.id, account: p.account_id, at: p.publish_at, title: p.title, caption: sql<string>`case when ${p.title} = '' then left(${p.caption}, 600) else '' end`,
+    url: p.release_url, releaseId: p.release_id, videoId: p.video_id, media: p.media_url,
+  }).from(p).where(and(inArray(p.account_id, channelIds), eq(p.state, 'published'), gte(p.publish_at, from), lt(p.publish_at, to))));
   return rows.map(({ account, at, caption, ...row }) => ({ ...row, integration: { id: account }, at: at.getTime(), title: row.title || excerpt(caption).slice(0, 160) }));
 }
 export const publishedById = async (ids: string[]) => (await postsById(ids)).filter(released).map(published);
@@ -121,7 +122,7 @@ export const publishedById = async (ids: string[]) => (await postsById(ids)).fil
 /** These posts, however old. The demo's are all recent. */
 export async function postsById(ids: string[]) {
   if (await isDemo()) return (await posts(today())).filter(p => ids.includes(p.id));
-  return read(async tx => (await tx<Row[]>`${postRows(tx)} where p.id = any(${ids}::text[]) order by p.publish_at, p.id`).map(toPost));
+  return read(async tx => (await tx.execute<Row>(sql`${postRows} where p.id = any(${sql.param(ids)}::text[]) order by p.publish_at, p.id`)).map(toPost));
 }
 
 export const released = (post: Post) => post.state === 'PUBLISHED';

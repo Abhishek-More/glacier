@@ -1,3 +1,4 @@
+import { sql } from '@glacier/database';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -8,10 +9,11 @@ import { Shell, ShellLoading } from '../../../components/shell';
 import { ViewerZone } from '../../../components/zone';
 import { lastMadeWithAi } from '../../../lib/brands';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
-import { read, videoDisplayStatus } from '../../../lib/data';
+import { read } from '../../../lib/data';
 import { platform } from '../../../lib/format';
 import { postingTimes } from '../../../lib/posting-times';
 import { channels, settle, timer } from '../../../lib/posts';
+import { publishableRenders } from '../../../lib/publish';
 import { session } from '../../../lib/session';
 import { can, studioAccess } from '../../../lib/studio';
 import { tags } from '../../../lib/tags';
@@ -19,7 +21,7 @@ import { viewerZone, zone } from '../../../lib/zone';
 import { Compose } from './compose';
 import { copyOf, postToCopy } from './copy';
 import { defaults } from './plan';
-import { blank, publishableRenders, type Brand, type Destination, type Product, type Render } from './types';
+import { blank, type Brand, type Destination, type Product, type Render } from './types';
 
 const FRAME = { title: 'New post', section: '/publishing', back: { href: '/publishing', label: 'Publishing' } } as const;
 
@@ -38,20 +40,21 @@ const Closed = ({ children }: { children?: React.ReactNode }) => <Shell {...FRAM
 
 const composerData = (wanted: string | null) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
-    tx<(Brand & { channels: { id: string; platform: string }[] })[]>`
+    tx.execute<Brand & { channels: { id: string; platform: string }[] }>(sql`
       select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
-        ${lastMadeWithAi(tx)} as "madeWithAi", ${savedChannels(tx)} as channels from niches n order by 2`,
-    tx<Product[]>`select p.id, p.niche_id as "brandId", p.name, p.category, coalesce(nullif(btrim(p.affiliate_url), ''), p.url) as link,
+        ${lastMadeWithAi} as "madeWithAi", ${savedChannels} as channels from niches n order by 2`),
+    tx.execute<Product>(sql`select p.id, p.niche_id as "brandId", p.name, p.category, coalesce(nullif(btrim(p.affiliate_url), ''), p.url) as link,
         nullif(btrim(p.affiliate_url), '') is not null as affiliate,
         coalesce(array_agg(tp.tip_id) filter (where tp.tip_id is not null), '{}') as "tipIds"
-      from products p left join tip_products tp on tp.product_id = p.id group by p.id order by p.name`,
+      from products p left join tip_products tp on tp.product_id = p.id group by p.id order by p.name`),
     // Keep the linked video in the recent library even when it's older than the latest 50.
-    tx<Render[]>`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title,
+    tx.execute<Render>(sql`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title,
         coalesce(v.script->>'caption', v.narration->>'caption', '') as caption, t.mistake as tip, t.id as "tipId",
-        t.niche_id as "brandId", ${videoDisplayStatus(tx)} as status, v.duration_seconds as duration, v.preview_url as preview,
+        t.niche_id as "brandId", case when exists (select 1 from posts where id = any(v.post_ids) and state = 'published') then 'published' else v.status end as status,
+        v.duration_seconds as duration, v.preview_url as preview,
         coalesce(d."postedTo", '{}') as "postedTo"
-      from ${publishableRenders(tx)}
-      order by v.id = ${wanted} desc nulls last, v.rendered_at desc limit 50`,
+      from ${publishableRenders}
+      order by v.id = ${wanted} desc nulls last, v.rendered_at desc limit 50`),
   ]);
   return { brands: [...brands], products: [...products], renders: [...renders] };
 });

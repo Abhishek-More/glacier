@@ -1,14 +1,15 @@
 import 'server-only';
+import { open, type Db } from '@glacier/database';
 import postgres from 'postgres';
 
 // ponytail: small pools per server instance; Neon's pooler absorbs the rest.
 function connect(options: { max: number; prepare?: boolean }) {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Set DATABASE_URL');
-  return postgres(url, { idle_timeout: 20, connect_timeout: 10, onnotice: () => {}, ...options });
+  return open(postgres(url, { idle_timeout: 20, connect_timeout: 10, onnotice: () => {}, ...options }));
 }
 
-let system: postgres.Sql | undefined, demo: postgres.Sql | undefined;
+let system: Db | undefined, demo: Db | undefined;
 /**
  * Sees every workspace, so only for work that belongs to none: the timer, signing in and app access. Everything a person
  * asks for goes through read() and write() in data.ts, which the database limits to their workspace.

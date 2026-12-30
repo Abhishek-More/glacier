@@ -1,3 +1,4 @@
+import { sql } from '@glacier/database';
 import { ArrowLeft, Clock3, ExternalLink, FileText, Film, Images, LayoutGrid, MessageSquareText, Send, Video, X } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
@@ -11,7 +12,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { video as getVideo, read, studioPage, type Script, type Visual } from '../../../lib/data';
 import { can, studioAccess } from '../../../lib/studio';
-import { publishableRenders } from '../../publishing/new/types';
+import { publishableRenders } from '../../../lib/publish';
 import { clock, compact, platform } from '../../../lib/format';
 import { POST_STATE, postsById, released, settle } from '../../../lib/posts';
 import { videoCounters } from '../../../lib/native-analytics';
@@ -44,8 +45,8 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   if (!v) notFound();
   const [scheduled, [{ eligible, brand }], access, contributor] = await Promise.all([
     v.post_ids.length ? settle(postsById(v.post_ids)) : null,
-    read(tx => tx<{ eligible: boolean; brand: string }[]>`select exists(select 1 from ${publishableRenders(tx)} and v.id = ${id}) as eligible,
-      (select t.niche_id from videos v join tips t on t.id = v.tip_id where v.id = ${id}) as brand`),
+    read(async tx => tx.execute<{ eligible: boolean; brand: string }>(sql`select exists(select 1 from ${publishableRenders} and v.id = ${id}) as eligible,
+      (select t.niche_id from videos v join tips t on t.id = v.tip_id where v.id = ${id}) as brand`)),
     studioAccess(), can('contributor'),
   ]);
   const publishable = eligible && access !== 'disabled' && contributor;

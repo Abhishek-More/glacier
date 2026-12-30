@@ -6,11 +6,13 @@
   "exports": "./index.ts",
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "postgres": "^4.3.0",
     "typescript": "^7.1.2"
   },
   "scripts": {
     "lint": "oxlint -c ../../.oxlintrc.json",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@glacier/database": "workspace:*"
   }
 }

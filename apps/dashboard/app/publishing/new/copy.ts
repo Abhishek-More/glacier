@@ -1,4 +1,5 @@
 import 'server-only';
+import { sql } from '@glacier/database';
 import { read } from '../../../lib/data';
 import { platform } from '../../../lib/format';
 import { splitTags } from '../../../lib/hashtags';
@@ -16,15 +17,15 @@ type Original = {
 export async function postToCopy(id: string) {
   const demo = await isDemo();
   return read(async tx => {
-    const tags = tx`array(select tag_id from post_tags where post_id = p.id) as tags`;
+    const tags = sql`array(select tag_id from post_tags where post_id = p.id) as tags`;
     // The demo keeps text apart and has no uploads.
-    const [row] = demo ? await tx<Original[]>`select p.account_id as account, p.video_id as video, '' as media, '' as title, c.content as caption, 'public' as visibility,
+    const [row] = await tx.execute<Original>(demo ? sql`select p.account_id as account, p.video_id as video, '' as media, '' as title, c.content as caption, 'public' as visibility,
         p.made_with_ai as ai, ${tags}, '{}'::json as options, '' as "firstComment", null as upload, null as bytes, null as cover, null as "coverUrl", null as "coverMs"
       from posts p join calendar_posts c on c.id = p.id where p.id = ${id}`
-      : await tx<Original[]>`select p.account_id as account, p.video_id as video, p.media_url as media, p.title, p.caption, p.visibility, p.made_with_ai as ai, ${tags}, p.options, p.first_comment as "firstComment",
+      : sql`select p.account_id as account, p.video_id as video, p.media_url as media, p.title, p.caption, p.visibility, p.made_with_ai as ai, ${tags}, p.options, p.first_comment as "firstComment",
         u.id as upload, u.size::float8 as bytes, c.id as cover, p.cover_url as "coverUrl", p.cover_ms as "coverMs"
       from posts p left join manual_uploads u on u.path = p.media_url and u.kind = 'video' left join manual_uploads c on c.path = p.cover_url and c.kind = 'cover'
-      where p.id = ${id}`;
+      where p.id = ${id}`);
     return row ?? null;
   });
 }

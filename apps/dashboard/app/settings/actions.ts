@@ -1,8 +1,9 @@
 'use server';
 
+import { and, eq, inArray, isNull, ne, reason, refusal, sql } from '@glacier/database';
+import { alert_settings, members, posts, workspaces } from '@glacier/database/schema';
 import { remove } from '@glacier/storage';
 import { revalidatePath } from 'next/cache';
-import postgres from 'postgres';
 import { z } from 'zod';
 import { ALERTS } from '../../lib/alerts';
 import { moveZone } from '../../lib/brands';
@@ -19,17 +20,21 @@ export type Result = { ok: boolean; text: string } | null;
 
 export async function changeAlerts(_: Result, form: FormData): Promise<Result> {
   let origin: string;
-  try { origin = await requireWrite('owner'); } catch (error) { return { ok: false, text: (error as Error).message }; }
+  try { origin = await requireWrite('owner'); } catch (error) { return { ok: false, text: reason(error) }; }
   const test = form.get('intent') === 'test';
-  const rules = Object.fromEntries(ALERTS.map(a => [a.key, form.get(a.key) === 'on']));
+  const rules = Object.fromEntries(ALERTS.map(a => [a.key, form.get(a.key) === 'on'])) as Record<(typeof ALERTS)[number]['key'], boolean>;
   try {
     const email = await owner();
     if (!email) return { ok: false, text: 'Set ADMIN_EMAIL on the dashboard first. Alerts go to that address.' };
     // A test saves the switches too, so what is on screen is what runs. Saving from a local copy keeps the public address.
-    await write(tx => tx`insert into alert_settings ${tx({ email, url: origin, ...rules, test_requested_at: test ? new Date() : null })}
-      on conflict (workspace_id) do update set email = excluded.email, ${tx(rules)},
-        url = case when excluded.url like 'https:%' then excluded.url else alert_settings.url end,
-        test_requested_at = coalesce(excluded.test_requested_at, alert_settings.test_requested_at)`);
+    await write(async tx => tx.insert(alert_settings).values({ email, url: origin, ...rules, test_requested_at: test ? new Date() : null }).onConflictDoUpdate({
+      target: alert_settings.workspace_id,
+      set: {
+        email: sql`excluded.email`, ...rules,
+        url: sql`case when excluded.url like 'https:%' then excluded.url else ${alert_settings.url} end`,
+        test_requested_at: sql`coalesce(excluded.test_requested_at, ${alert_settings.test_requested_at})`,
+      },
+    }));
   } catch (error) {
     console.error(error);
     return { ok: false, text: 'Could not save. Check the dashboard database permissions and migrations.' };
@@ -40,7 +45,7 @@ export async function changeAlerts(_: Result, form: FormData): Promise<Result> {
 
 /** Changes the workspace's time zone. Brands keep their usual posting times; posts already scheduled keep their moment. */
 export async function changeZone(name: string): Promise<Result> {
-  try { await requireWrite('owner'); } catch (error) { return { ok: false, text: (error as Error).message }; }
+  try { await requireWrite('owner'); } catch (error) { return { ok: false, text: reason(error) }; }
   const zone = knownZone(name);
   if (!zone) return { ok: false, text: 'Choose a time zone from the list.' };
   try {
@@ -57,11 +62,11 @@ const Email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 // The owner's role never changes here. The database refuses it too; see 046_teams.sql.
 const TeamRole = z.enum(['editor', 'contributor', 'viewer']);
 const TEAM = 50;
-const taken = (error: unknown) => error instanceof postgres.PostgresError && error.constraint_name === 'members_email_key';
+const taken = (error: unknown) => refusal(error)?.constraint_name === 'members_email_key';
 
 /** Lets a Google account into this workspace. */
 export async function addTeammate(_: Result, form: FormData): Promise<Result> {
-  try { await requireWrite('owner'); } catch (error) { return { ok: false, text: (error as Error).message }; }
+  try { await requireWrite('owner'); } catch (error) { return { ok: false, text: reason(error) }; }
   const { data: email } = Email.safeParse(form.get('email')), { data: role } = TeamRole.safeParse(form.get('role'));
   if (!email) return { ok: false, text: 'Enter an email address.' };
   if (!role) return { ok: false, text: 'Choose a role.' };
@@ -69,13 +74,13 @@ export async function addTeammate(_: Result, form: FormData): Promise<Result> {
   try {
     const problem = await write(async tx => {
       // Locked, so two invites at once can't both take the last place.
-      await tx`select 1 from workspaces for update`;
-      const members = await tx<{ email: string }[]>`select email from members`;
-      if (members.some(m => m.email === email)) return { ok: false, text: `${email} is already on your team.` };
-      if (members.length >= TEAM) return { ok: false, text: `A team can have up to ${TEAM} people. Remove someone first.` };
+      await tx.select({ id: workspaces.id }).from(workspaces).for('update');
+      const team = await tx.select({ email: members.email }).from(members);
+      if (team.some(m => m.email === email)) return { ok: false, text: `${email} is already on your team.` };
+      if (team.length >= TEAM) return { ok: false, text: `A team can have up to ${TEAM} people. Remove someone first.` };
       // Before the operator's first sign-in their address isn't in the table yet, and taking it would lock them out.
       if (email === ADMIN) return elsewhere;
-      await tx`insert into members (email, role) values (${email}, ${role})`;
+      await tx.insert(members).values({ email, role });
       return null;
     });
     if (problem) return problem;
@@ -90,11 +95,11 @@ export async function addTeammate(_: Result, form: FormData): Promise<Result> {
 
 /** Counts from their next click. Returns a problem to show, or ''. */
 export async function changeRole(member: string, wanted: string): Promise<string> {
-  try { await requireWrite('owner'); } catch (error) { return (error as Error).message; }
+  try { await requireWrite('owner'); } catch (error) { return reason(error); }
   const { data: id } = z.uuid().safeParse(member), { data: role } = TeamRole.safeParse(wanted);
   if (!id || !role) return 'Reload the page and try again.';
   try {
-    const { count } = await write(tx => tx`update members set role = ${role} where id = ${id}`);
+    const { count } = await write(async tx => tx.update(members).set({ role }).where(eq(members.id, id)));
     if (!count) return 'This person is no longer on your team.';
   } catch (error) {
     console.error(error);
@@ -107,10 +112,10 @@ export async function changeRole(member: string, wanted: string): Promise<string
 /** Ends someone's access at once, their AI apps' too. Their chats go with them; their posts stay. Everyone but the owner can remove themselves. Returns a problem to show, or ''. */
 export async function removeTeammate(_: string, form: FormData): Promise<string> {
   const { data: id } = z.uuid().safeParse(form.get('id'));
-  try { await requireWrite(id && id === (await session())?.member ? 'viewer' : 'owner'); } catch (error) { return (error as Error).message; }
+  try { await requireWrite(id && id === (await session())?.member ? 'viewer' : 'owner'); } catch (error) { return reason(error); }
   if (!id) return 'Reload the page and try again.';
   try {
-    const { count } = await write(tx => tx`delete from members where id = ${id}`);
+    const { count } = await write(async tx => tx.delete(members).where(eq(members.id, id)));
     if (!count) return 'This person was already removed.';
   } catch (error) {
     console.error(error);
@@ -122,7 +127,7 @@ export async function removeTeammate(_: string, form: FormData): Promise<string>
 
 /** The two actions below reach other workspaces, so they are the operator's alone. Returns a problem to show, or ''. */
 async function notOperator() {
-  try { await requireWrite('owner'); } catch (error) { return (error as Error).message; }
+  try { await requireWrite('owner'); } catch (error) { return reason(error); }
   return await managesPeople() ? '' : 'Only the owner of this Glacier can do that.';
 }
 
@@ -134,10 +139,10 @@ export async function invite(_: Result, form: FormData): Promise<Result> {
   if (!email) return { ok: false, text: 'Enter an email address.' };
   if (email === ADMIN) return { ok: false, text: 'That’s your own account.' };
   try {
-    const [added] = await systemDb().begin(async tx => {
+    const [added] = await systemDb().transaction(async tx => {
       // An invite they never took up must not keep them from a workspace of their own.
-      await tx`delete from members where email = ${email} and role <> 'owner' and joined_at is null`;
-      return tx`insert into workspaces (name, email) values (${email}, ${email}) on conflict (email) do nothing returning id`;
+      await tx.delete(members).where(and(eq(members.email, email), ne(members.role, 'owner'), isNull(members.joined_at)));
+      return tx.insert(workspaces).values({ name: email, email }).onConflictDoNothing({ target: workspaces.email }).returning({ id: workspaces.id });
     });
     if (!added) return { ok: false, text: `${email} is already invited.` };
   } catch (error) {
@@ -158,15 +163,15 @@ export async function removePerson(_: string, form: FormData): Promise<string> {
   if (form.get('confirm') !== 'on') return 'Confirm that this deletes everything.';
   let files: { path: string }[];
   try {
-    const found = await systemDb().begin(async tx => {
-      const [customer] = await tx`select 1 from workspaces where id = ${id} and not studio for update`;
+    const found = await systemDb().transaction(async tx => {
+      const [customer] = await tx.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.id, id), eq(workspaces.studio, false))).for('update');
       if (!customer) return null;
       // Locked, so the publisher can't start one of these while they are deleted.
-      const waiting = await tx<{ state: string }[]>`select state from posts where workspace_id = ${id} and state in ('queued', 'publishing') for update`;
+      const waiting = await tx.select({ state: posts.state }).from(posts).where(and(eq(posts.workspace_id, id), inArray(posts.state, ['queued', 'publishing']))).for('update');
       if (waiting.some(p => p.state === 'publishing')) return 'busy';
-      const uploads = await tx<{ path: string }[]>`select file.path from manual_uploads u cross join lateral (values (u.path), (u.still_url)) file(path)
-        where u.workspace_id = ${id} and file.path is not null`;
-      await tx`delete from workspaces where id = ${id}`;
+      const uploads = await tx.execute<{ path: string }>(sql`select file.path from manual_uploads u cross join lateral (values (u.path), (u.still_url)) file(path)
+        where u.workspace_id = ${id} and file.path is not null`);
+      await tx.delete(workspaces).where(eq(workspaces.id, id));
       return uploads;
     });
     if (!found) return 'This person was already removed.';

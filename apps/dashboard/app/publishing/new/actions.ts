@@ -1,5 +1,7 @@
 'use server';
 
+import { and, desc, eq, inArray, max, ne, sql } from '@glacier/database';
+import { channels, manual_uploads, posts } from '@glacier/database/schema';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { read } from '../../../lib/data';
@@ -44,7 +46,7 @@ export async function publishAll(inputs: PublishRequest[], shown?: string): Prom
 export async function storedUploads(ids: string[]): Promise<string[]> {
   await requireWrite('contributor');
   const wanted = z.array(z.uuid()).max(2).parse(ids);
-  return read(async tx => (await tx<{ id: string }[]>`select id from manual_uploads where id = any(${wanted}::uuid[])`).map(row => row.id));
+  return read(async tx => (await tx.select({ id: manual_uploads.id }).from(manual_uploads).where(inArray(manual_uploads.id, wanted))).map(row => row.id));
 }
 
 const Edit = z.strictObject({
@@ -79,9 +81,9 @@ export async function writeCaption(input: z.input<typeof Wanted>): Promise<Rewri
   const parsed = Wanted.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'Check the title.' };
   const { brandId, title } = parsed.data;
-  const latest = brandId ? await read(tx => tx<{ caption: string }[]>`select left(p.caption, 300) as caption from posts p
-    join channels c on c.integration_id = p.account_id where c.niche_id = ${brandId} and p.caption <> ''
-    group by p.caption order by max(p.publish_at) desc limit 3`) : [];
+  const latest = brandId ? await read(async tx => tx.select({ caption: sql<string>`left(${posts.caption}, 300)` }).from(posts)
+    .innerJoin(channels, eq(channels.integration_id, posts.account_id)).where(and(eq(channels.niche_id, brandId), ne(posts.caption, '')))
+    .groupBy(posts.caption).orderBy(desc(max(posts.publish_at))).limit(3)) : [];
   return rewrite({
     platform: null, text: title, how: 'custom', limit: 600, disclosure: '',
     ask: ['This caption is only the video’s title so far. Expand it into one to three short sentences that make people want to watch, without repeating the title word for word.',

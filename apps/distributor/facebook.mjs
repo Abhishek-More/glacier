@@ -1,4 +1,6 @@
-import { back, backfilled, daily, hourly, KEEP, number, pacificDay, reached, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
+import { sql } from '@glacier/database';
+import { facebook_daily, facebook_videos } from '@glacier/database/schema';
+import { back, backfilled, daily, hourly, incoming, KEEP, number, pacificDay, reached, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
 import { MOST, oldest, saveListing, title } from './native-posts.mjs';
 import { count, curve, saveDetails, saveVideos } from './video-counters.mjs';
 
@@ -82,11 +84,14 @@ const window = (id, since, until) => [Object.keys(metrics).join(','), 'page_tota
 /** False when there were no views to save. */
 async function saveWindow(db, account, [insights, reach, follows]) {
   const rows = insights ? dailyRows(account, insights.data) : [];
-  if (rows.length) await db`insert into facebook_daily ${db(rows)} on conflict (integration_id, day) do update set
-    views = excluded.views, likes = excluded.likes, followers = excluded.followers, synced_at = excluded.synced_at
-    where (facebook_daily.views, facebook_daily.likes, facebook_daily.followers) is distinct from
-          (excluded.views, excluded.likes, excluded.followers) or facebook_daily.synced_at < now() - interval '1 day'`;
-  await saveReach(db, 'facebook_daily', account.id, series(reach));
+  if (rows.length) {
+    await db.insert(facebook_daily).values(rows).onConflictDoUpdate({
+      target: [facebook_daily.integration_id, facebook_daily.day], set: incoming('views', 'likes', 'followers', 'synced_at'),
+      setWhere: sql`(facebook_daily.views, facebook_daily.likes, facebook_daily.followers) is distinct from
+        (excluded.views, excluded.likes, excluded.followers) or facebook_daily.synced_at < now() - interval '1 day'`,
+    });
+  }
+  await saveReach(db, facebook_daily, account.id, series(reach));
   await saveFollowerDays(db, account.id, series(follows));
   return rows.length > 0;
 }
@@ -123,7 +128,7 @@ async function page(db, account, now, posts) {
       likes: item.published ? count(item.likes?.summary?.total_count) : null,
       comments: item.published ? count(item.comments?.summary?.total_count) : null });
   }
-  if (videos.length) await saveVideos(db, 'facebook_videos', videos);
+  if (videos.length) await saveVideos(db, facebook_videos, videos);
   await details(db, account, videos.filter(video => video.details));
   if (failed) throw new Error(`${failed} Facebook reads failed; retained previous counts`);
   console.log(`${account.id}: checked Facebook Page and ${posts.length} videos`);
@@ -153,7 +158,7 @@ async function details(db, account, videos) {
       average_seconds: average == null ? null : average / 1000, watch_seconds: total == null ? null : total / 1000,
       retention: retention(values.post_video_retention_graph) };
   });
-  if (rows.length) await saveDetails(db, 'facebook_videos', rows);
+  if (rows.length) await saveDetails(db, facebook_videos, rows);
 }
 
 async function listing(db, account, now) {

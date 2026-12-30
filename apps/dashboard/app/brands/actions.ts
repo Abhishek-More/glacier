@@ -1,7 +1,8 @@
 'use server';
 
+import { and, eq, inArray, isNull, ne, notExists, reason, refusal, sql } from '@glacier/database';
+import { accounts, channels, meta_apps, niches, posts } from '@glacier/database/schema';
 import { revalidatePath } from 'next/cache';
-import postgres from 'postgres';
 import { z } from 'zod';
 import { addBrand, moveToBrand, nameTaken, taken } from '../../lib/brands';
 import { addMetaApp, choose } from '../../lib/connections';
@@ -18,7 +19,7 @@ async function denied(needs: Role) {
     await requireWrite(needs);
     return '';
   } catch (error) {
-    return error instanceof Error ? error.message : 'Sign in to make changes.';
+    return error instanceof Error ? reason(error) : 'Sign in to make changes.';
   }
 }
 
@@ -30,15 +31,17 @@ export async function disconnect(_: string, form: FormData) {
   if (form.get('confirm') !== 'on') return 'Confirm that this deletes its scheduled posts.';
   try {
     const problem = await write(async tx => {
-      const [account] = await tx`select 1 from accounts where id = ${id} and disconnected_at is null for update`;
+      const [account] = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, id), isNull(accounts.disconnected_at))).for('update');
       if (!account) return 'This channel is already disconnected.';
-      const waiting = await tx<{ state: string }[]>`select state from posts where account_id = ${id} and state <> 'published' for update`;
+      const unpublished = and(eq(posts.account_id, id), ne(posts.state, 'published'));
+      const waiting = await tx.select({ state: posts.state }).from(posts).where(unpublished).for('update');
       if (waiting.some(p => p.state === 'publishing')) return 'A post is going out on this channel right now. Try again in a few minutes.';
-      const removed = await tx<{ video: string | null }[]>`delete from posts where account_id = ${id} and state <> 'published' returning video_id as video`;
+      const removed = await tx.delete(posts).where(unpublished).returning({ video: posts.video_id });
       for (const video of new Set(removed.map(p => p.video))) if (video) await syncVideo(tx, video, 'Channel disconnected');
-      await tx`delete from channels where integration_id = ${id}`;
-      await tx`update accounts set disconnected_at = now(), access_token = null, access_expires_at = null, refresh_token = null, reconnect = true, updated_at = now()
-        where id = ${id}`;
+      await tx.delete(channels).where(eq(channels.integration_id, id));
+      await tx.update(accounts).set({
+        disconnected_at: sql`now()`, access_token: null, access_expires_at: null, refresh_token: null, reconnect: true, updated_at: sql`now()`,
+      }).where(eq(accounts.id, id));
       return '';
     });
     if (problem) return problem;
@@ -79,7 +82,7 @@ export async function renameBrand(form: FormData) {
   try {
     const problem = await write(async tx => {
       if (await nameTaken(tx, name, String(id))) return taken(name);
-      const { count } = await tx`update niches set brand_name = ${name} where id = ${String(id)}`;
+      const { count } = await tx.update(niches).set({ brand_name: name }).where(eq(niches.id, String(id)));
       return count ? '' : 'This brand no longer exists. Reload the page.';
     });
     if (problem) return problem;
@@ -99,14 +102,14 @@ export async function deleteBrand(id: string): Promise<{ problem: string; href?:
   try {
     const blocked = await write(async tx => {
       // Locked, so no channel can join it meanwhile.
-      const [brand] = await tx<{ channels: boolean; videos: boolean; products: boolean }[]>`select exists(select 1 from channels where niche_id = n.id) as channels,
+      const [brand] = await tx.execute<{ channels: boolean; videos: boolean; products: boolean }>(sql`select exists(select 1 from channels where niche_id = n.id) as channels,
         exists(select 1 from videos v join tips t on t.id = v.tip_id where t.niche_id = n.id) as videos,
-        exists(select 1 from products where niche_id = n.id) as products from niches n where id = ${id} for update`;
+        exists(select 1 from products where niche_id = n.id) as products from niches n where id = ${id} for update`);
       if (!brand) return { problem: 'This brand no longer exists. Reload the page.' };
       if (brand.channels) return { problem: 'Disconnect or move its channels first.' };
       if (brand.videos) return { problem: 'This brand has videos in your library, so it can’t be deleted.', href: `/videos?brand=${id}` };
       if (brand.products) return { problem: 'This brand has products in your library, so it can’t be deleted.' };
-      await tx`delete from niches where id = ${id}`;
+      await tx.delete(niches).where(eq(niches.id, id));
       return null;
     });
     if (blocked) return blocked;
@@ -133,7 +136,7 @@ export async function moveChannel(form: FormData) {
     });
   } catch (error) {
     if (error instanceof Refusal) return error.message;
-    if (error instanceof postgres.PostgresError && error.constraint_name === 'comment_settings_active') {
+    if (refusal(error)?.constraint_name === 'comment_settings_active') {
       return 'Someone else on Glacier already handles comments for this channel, so it can’t join a brand that has them on.';
     }
     console.error(error);
@@ -183,8 +186,9 @@ export async function saveBrand(form: FormData) {
   if (!parsed.success) return parsed.error.issues[0].message;
   const s = parsed.data;
   try {
-    const { count } = await write(tx => tx`update niches set publish_times = ${`{${s.times.join(',')}}`}::time[], time_zone = (select time_zone from workspaces), default_caption = ${s.default_caption}, hashtags = ${s.hashtags}
-      where id = ${s.niche} and xmin::text = ${s.version}`);
+    const { count } = await write(async tx => tx.update(niches).set({
+      publish_times: s.times, time_zone: sql`(select time_zone from workspaces)`, default_caption: s.default_caption, hashtags: s.hashtags,
+    }).where(and(eq(niches.id, s.niche), sql`xmin::text = ${s.version}`)));
     if (!count) return 'This brand changed. Reload the page before saving.';
   } catch (error) {
     console.error(error);
@@ -208,7 +212,7 @@ export async function saveMeta(_: { id: string; problem: string }, form: FormDat
     const problem = await addMetaApp(who.workspace, { id, secret });
     if (problem) return refuse(problem);
   } catch (error) {
-    console.error('Could not save a Meta app:', (error as Error).message);
+    console.error('Could not save a Meta app:', reason(error));
     return refuse('Could not save your app. Nothing was changed. Try again.');
   }
   revalidatePath('/brands', 'layout');
@@ -221,9 +225,9 @@ export async function removeMeta(_: string) {
   if (refused) return refused;
   try {
     await write(async tx => {
-      await tx`delete from meta_apps where workspace_id = current_workspace()`;
-      await tx`update accounts set access_token = null, reconnect = true, updated_at = now()
-        where platform in ('facebook', 'instagram') and disconnected_at is null`;
+      await tx.delete(meta_apps).where(eq(meta_apps.workspace_id, sql`current_workspace()`));
+      await tx.update(accounts).set({ access_token: null, reconnect: true, updated_at: sql`now()` })
+        .where(and(inArray(accounts.platform, ['facebook', 'instagram']), isNull(accounts.disconnected_at)));
     });
   } catch (error) {
     console.error(error);
@@ -239,8 +243,8 @@ export async function forget(_: string, form: FormData) {
   if (refused) return refused;
   const id = String(form.get('id') ?? '');
   try {
-    const { count } = await write(tx => tx`delete from channels where integration_id = ${id}
-      and not exists (select 1 from accounts where id = ${id} and disconnected_at is null)`);
+    const { count } = await write(async tx => tx.delete(channels).where(and(eq(channels.integration_id, id),
+      notExists(tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, id), isNull(accounts.disconnected_at)))))));
     if (!count) return 'This channel is still connected.';
   } catch (error) {
     console.error(error);

@@ -1,3 +1,4 @@
+import { sql } from '@glacier/database';
 import { Upload } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
@@ -47,8 +48,8 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   const first = view === 'day' ? day : monday(day);
 
   const [live, brands, editor, writer, tags, clock, counts, loaded] = await Promise.all([
-    settle(channels()), read(async tx => [...await tx<(Brand & { disclosure: string })[]>`select n.id,
-      coalesce(nullif(n.brand_name, ''), n.name) as name, n.disclosure, ${savedChannels(tx)} as channels from niches n order by lower(coalesce(nullif(n.brand_name, ''), n.name))`]),
+    settle(channels()), read(async tx => [...await tx.execute<Brand & { disclosure: string }>(sql`select n.id,
+      coalesce(nullif(n.brand_name, ''), n.name) as name, n.disclosure, ${savedChannels} as channels from niches n order by lower(coalesce(nullif(n.brand_name, ''), n.name))`)]),
     open ? can('editor') : false, open ? can('contributor') : false, tagUse(), settle(timer()), settle(waiting()),
     settle(view === 'drafts' ? postsIn('DRAFT') : view === 'failed' ? postsIn('ERROR')
       : postsBetween(...([first, shift(first, view === 'day' ? 1 : 7)].map(d => new Date(instant(d, '00:00', local)).toISOString()) as [string, string]))),

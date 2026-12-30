@@ -1,10 +1,12 @@
 import 'server-only';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { googleClient, metaApp, saveAccount, saveMetaApp, seal, unseal, type Platform } from '@glacier/accounts';
+import { and, eq, isNull, refusal, sql } from '@glacier/database';
+import { accounts, channels, niches } from '@glacier/database/schema';
 import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { moveToBrand, noRoom } from './brands';
-import { isStudio, UUID, write } from './data';
+import { brandName, isStudio, UUID, write } from './data';
 import { systemDb } from './db';
 import { session } from './session';
 import { cookie, publicOrigin } from './studio';
@@ -153,17 +155,17 @@ async function connect(request: NextRequest, origin: string, started: { state: s
     return { result: 'saved', pick: seal(token, pickOwner(workspace, platform, target.id), 'access') };
   } catch (error) {
     // Only the status or the kind of error: messages can quote the response, which holds tokens.
-    const { name, cause } = error as Error;
+    const { name, cause } = refusal(error) ?? error as Error;
     console.error(`Connecting ${platform} failed:`, typeof cause === 'number' ? cause : name);
     return { result: 'failed' };
   }
 }
 
 /** The workspace's connected accounts on a platform by their id there, each with the brand it is in. */
-const knownAccounts = async (workspace: string, platform: Platform) => new Map((await systemDb()<{ external_id: string; id: string; brand: string | null; name: string | null }[]>`
-  select a.external_id, a.id, n.id as brand, coalesce(nullif(n.brand_name, ''), n.name) as name
-  from accounts a left join channels c on c.integration_id = a.id left join niches n on n.id = c.niche_id
-  where a.workspace_id = ${workspace} and a.platform = ${platform} and a.disconnected_at is null`).map(({ external_id, ...row }) => [external_id, row]));
+const knownAccounts = async (workspace: string, platform: Platform) => new Map((await systemDb()
+  .select({ external_id: accounts.external_id, id: accounts.id, brand: niches.id, name: sql<string | null>`${brandName}` })
+  .from(accounts).leftJoin(channels, eq(channels.integration_id, accounts.id)).leftJoin(niches, eq(niches.id, channels.niche_id))
+  .where(and(eq(accounts.workspace_id, workspace), eq(accounts.platform, platform), isNull(accounts.disconnected_at)))).map(({ external_id, ...row }) => [external_id, row]));
 
 /** Connects one account to a brand. */
 async function place(workspace: string, platform: Platform, brand: string, account: Found): Promise<Result> {
@@ -187,7 +189,7 @@ async function waiting(platform: string, brand: string) {
     const found = await metaAccounts(unseal(sealed, pickOwner(who.workspace, platform, brand), 'access'), platform, keys);
     return { found, platform, workspace: who.workspace, known: await knownAccounts(who.workspace, platform) };
   } catch (error) {
-    const { name, cause } = error as Error;
+    const { name, cause } = refusal(error) ?? error as Error;
     console.error(`Choosing on ${platform} failed:`, typeof cause === 'number' ? cause : name);
     return null;
   }

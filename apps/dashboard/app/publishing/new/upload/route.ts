@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { and, eq, isNull, lt, or, sql, type Tx } from '@glacier/database';
+import { manual_uploads, upload_chunks, upload_staging } from '@glacier/database/schema';
 import { remove, storageReady, store } from '@glacier/storage';
-import type postgres from 'postgres';
 import { write, writer } from '../../../../lib/data';
 import { requireWrite } from '../../../../lib/studio';
 import { CHUNK_BYTES, MAX_COVER_BYTES, MAX_STILL_BYTES, MAX_UPLOAD_BYTES } from '../upload';
@@ -31,16 +32,15 @@ async function guard(request: Request) {
   return { denied: null, id: id && UUID.test(id) ? id : null };
 }
 
-const sweep = (tx: postgres.TransactionSql) =>
-  tx`delete from upload_staging where updated_at < now() - ${ABANDONED}::interval`;
+const sweep = (tx: Tx) => tx.delete(upload_staging).where(lt(upload_staging.updated_at, sql`now() - ${ABANDONED}::interval`));
 
 /** Why `size` more bytes don't fit in this workspace, or null. Locks, so uploads starting together can't overshoot. */
-async function full(tx: postgres.TransactionSql, size: number, what: string) {
-  await tx`select pg_advisory_xact_lock(hashtext('upload_staging' || current_workspace()))`;
+async function full(tx: Tx, size: number, what: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('upload_staging' || current_workspace()))`);
   await sweep(tx);
-  const [{ room, limit }] = await tx<{ room: number | null; limit: number }[]>`select storage_limit::float8 as limit,
+  const [{ room, limit }] = await tx.execute<{ room: number | null; limit: number }>(sql`select storage_limit::float8 as limit,
     case when not studio then storage_limit - (select coalesce(sum(size), 0) from manual_uploads)
-      - (select coalesce(sum(size), 0) from upload_staging) end::float8 as room from workspaces`;
+      - (select coalesce(sum(size), 0) from upload_staging) end::float8 as room from workspaces`);
   return room === null || size <= room ? null
     : `This ${what} doesn’t fit in your ${(limit / 1024 ** 3).toFixed(1).replace('.0', '')} GB of storage. Glacier deletes unused videos after a week, and the rest 30 days after they’re posted. Deleting old drafts and failed posts frees theirs sooner.`;
 }
@@ -64,10 +64,10 @@ export async function POST(request: Request) {
 
   const started = await write(async (tx): Promise<{ id: string } | { error: string }> => {
     const problem = await full(tx, size, 'video');
-    const [{ staged }] = await tx<{ staged: number }[]>`select coalesce(sum(size), 0)::float8 as staged from upload_staging`;
+    const [{ staged }] = await tx.select({ staged: sql<number>`coalesce(sum(${upload_staging.size}), 0)::float8` }).from(upload_staging);
     if (staged + size > STAGING_BYTES) return { error: 'Another upload is in progress. Try again when it finishes.' };
     if (problem) return { error: problem };
-    const [row] = await tx<{ id: string }[]>`insert into upload_staging (name, size) values (${name}, ${size}) returning id`;
+    const [row] = await tx.insert(upload_staging).values({ name, size }).returning({ id: upload_staging.id });
     return row;
   });
   return 'error' in started ? fail(429, started.error) : Response.json({ id: started.id });
@@ -89,8 +89,8 @@ async function storeCover(request: Request, size: number) {
     return fail(502, 'The image could not be stored. Try again.');
   }
   // ponytail: covers stored at the same moment can pass the limit by their own size. Reserve the space first if that ever matters.
-  const [row] = await write(tx => tx<{ id: string }[]>`insert into manual_uploads (media_id, path, size, kind)
-    values (${path.slice(path.lastIndexOf('/') + 1)}, ${path}, ${size}, 'cover') returning id`);
+  const [row] = await write(async tx => tx.insert(manual_uploads).values({ media_id: path.slice(path.lastIndexOf('/') + 1), path, size, kind: 'cover' })
+    .returning({ id: manual_uploads.id }));
   return Response.json({ id: row.id, path });
 }
 
@@ -101,8 +101,9 @@ export async function PUT(request: Request) {
   const raw = new URL(request.url).searchParams.get('seq') ?? '';
   const seq = Number(raw);
   if (!id || !/^\d{1,6}$/.test(raw)) return fail(400, 'Unknown upload.');
-  const [upload] = await write(tx => tx<{ size: number; next_seq: number; finishing: boolean }[]>`
-    select size::float8 as size, next_seq, finishing_at is not null as finishing from upload_staging where id = ${id}`);
+  const [upload] = await write(async tx => tx.select({
+    size: upload_staging.size, next_seq: upload_staging.next_seq, finishing: sql<boolean>`${upload_staging.finishing_at} is not null`,
+  }).from(upload_staging).where(eq(upload_staging.id, id)));
   if (!upload) return fail(410, 'This upload expired. Start again.');
   if (seq < upload.next_seq) return Response.json({ next: upload.next_seq });
   if (seq > upload.next_seq) return fail(409, 'Chunks arrived out of order. Start again.');
@@ -116,21 +117,21 @@ export async function PUT(request: Request) {
 
   const next = await write(async tx => {
     // Guards concurrent requests for the same chunk: only the one that advances next_seq inserts.
-    const [row] = await tx<{ next_seq: number }[]>`
-      update upload_staging set next_seq = next_seq + 1, received = received + ${expected}, updated_at = now()
-      where id = ${id} and next_seq = ${seq} and finishing_at is null returning next_seq`;
-    if (row) await tx`insert into upload_chunks (upload_id, seq, data) values (${id}, ${seq}, ${data})`;
+    const [row] = await tx.update(upload_staging).set({
+      next_seq: sql`${upload_staging.next_seq} + 1`, received: sql`${upload_staging.received} + ${expected}`, updated_at: sql`now()`,
+    }).where(and(eq(upload_staging.id, id), eq(upload_staging.next_seq, seq), isNull(upload_staging.finishing_at))).returning({ next_seq: upload_staging.next_seq });
+    if (row) await tx.insert(upload_chunks).values({ upload_id: id, seq, data });
     return row?.next_seq;
   });
   if (next != null) return Response.json({ next });
-  const [now] = await write(tx => tx<{ next_seq: number }[]>`select next_seq from upload_staging where id = ${id}`);
+  const [now] = await write(async tx => tx.select({ next_seq: upload_staging.next_seq }).from(upload_staging).where(eq(upload_staging.id, id)));
   return now ? Response.json({ next: now.next_seq }) : fail(410, 'This upload expired. Start again.');
 }
 
 export async function DELETE(request: Request) {
   const { denied, id } = await guard(request);
   if (denied) return denied;
-  if (id) await write(tx => tx`delete from upload_staging where id = ${id}`);
+  if (id) await write(async tx => tx.delete(upload_staging).where(eq(upload_staging.id, id)));
   return Response.json({});
 }
 
@@ -178,15 +179,15 @@ async function storeStill(data: Buffer) {
 
 async function finish(id: string, image: Buffer | null) {
   const save = await writer();
-  const [upload] = await save(tx => tx<{ name: string; size: number; chunks: number }[]>`
-    update upload_staging set finishing_at = now(), updated_at = now()
-    where id = ${id} and received = size and (finishing_at is null or finishing_at < now() - ${FINISH_STALE}::interval)
-    returning name, size::float8 as size, next_seq as chunks`);
+  const [upload] = await save(async tx => tx.update(upload_staging).set({ finishing_at: sql`now()`, updated_at: sql`now()` }).where(and(
+    eq(upload_staging.id, id), eq(upload_staging.received, upload_staging.size),
+    or(isNull(upload_staging.finishing_at), lt(upload_staging.finishing_at, sql`now() - ${FINISH_STALE}::interval`)),
+  )).returning({ name: upload_staging.name, size: upload_staging.size, chunks: upload_staging.next_seq }));
   if (!upload) {
     // A retried finish that already succeeded.
-    const [done] = await save(tx => tx<{ id: string; path: string }[]>`select id, path from manual_uploads where id = ${id}`);
+    const [done] = await save(async tx => tx.select({ id: manual_uploads.id, path: manual_uploads.path }).from(manual_uploads).where(eq(manual_uploads.id, id)));
     if (done) return Response.json(done);
-    const [staged] = await save(tx => tx`select 1 from upload_staging where id = ${id}`);
+    const [staged] = await save(async tx => tx.select({ id: upload_staging.id }).from(upload_staging).where(eq(upload_staging.id, id)));
     return staged ? fail(409, 'This upload is incomplete or already finishing.') : fail(410, 'This upload expired. Start again.');
   }
 
@@ -195,7 +196,8 @@ async function finish(id: string, image: Buffer | null) {
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (seq === upload.chunks) return controller.close();
-      const [chunk] = await save(tx => tx<{ data: Buffer }[]>`select data from upload_chunks where upload_id = ${id} and seq = ${seq}`);
+      const [chunk] = await save(async tx => tx.select({ data: sql<Buffer>`${upload_chunks.data}` }).from(upload_chunks)
+        .where(and(eq(upload_chunks.upload_id, id), eq(upload_chunks.seq, seq))));
       // Cancelled mid-finish: fail the stream so a truncated file is never stored.
       if (!chunk) throw new Error('Upload was cancelled');
       seq++;
@@ -208,16 +210,15 @@ async function finish(id: string, image: Buffer | null) {
     path = await store({ size: upload.size, body });
   } catch (error) {
     console.error(error);
-    await save(tx => tx`update upload_staging set finishing_at = null where id = ${id}`);
+    await save(async tx => tx.update(upload_staging).set({ finishing_at: null }).where(eq(upload_staging.id, id)));
     return fail(502, 'The video could not be stored. Try again.');
   }
 
   const still = image && await storeStill(image);
   const name = path.slice(path.lastIndexOf('/') + 1), size = upload.size + (still ? image.length : 0);
   const saved = await save(async tx => {
-    const { count } = await tx`insert into manual_uploads (id, media_id, path, size, still_url, name)
-      values (${id}, ${name}, ${path}, ${size}, ${still}, ${upload.name}) on conflict (id) do nothing`;
-    await tx`delete from upload_staging where id = ${id}`;
+    const { count } = await tx.insert(manual_uploads).values({ id, media_id: name, path, size, still_url: still, name: upload.name }).onConflictDoNothing({ target: manual_uploads.id });
+    await tx.delete(upload_staging).where(eq(upload_staging.id, id));
     await sweep(tx);
     return count > 0;
   });

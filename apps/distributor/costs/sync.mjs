@@ -1,10 +1,13 @@
+import { sql } from '@glacier/database';
+import { cost_reports } from '@glacier/database/schema';
+import { incoming } from '../history.mjs';
 import { cloud } from './cloud.mjs';
 import { elevenlabs } from './elevenlabs.mjs';
 import { receipts } from './receipts.mjs';
 
 /** Saves what each provider has cost this month. False if any of them failed; those keep their last reading. */
-export async function syncCosts(sql, now) {
-  const providers = { elevenlabs, ...cloud, receipts: (start, end) => receipts(sql, start, end) };
+export async function syncCosts(db, now) {
+  const providers = { elevenlabs, ...cloud, receipts: (start, end) => receipts(db, start, end) };
   const month = offset => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset));
   // Re-read the previous month daily for late charges. Live balances are never backdated.
   const reconcile = now.getUTCHours() === 0;
@@ -21,17 +24,19 @@ export async function syncCosts(sql, now) {
           if ((line.kind !== 'unavailable' && !Number.isFinite(line.usd)) ||
               (line.forecast != null && !Number.isFinite(line.forecast))) throw new Error('Invalid cost');
         }
-        await sql`insert into cost_reports (month, provider, lines, synced_at) values (${period}, ${provider}, ${sql.json(lines)}, ${now})
-          on conflict (month, provider) do update set lines = excluded.lines, synced_at = excluded.synced_at, failed_at = null
-          where cost_reports.synced_at is null or cost_reports.synced_at < excluded.synced_at`;
+        await db.insert(cost_reports).values({ month: period, provider, lines, synced_at: now }).onConflictDoUpdate({
+          target: [cost_reports.month, cost_reports.provider], set: { ...incoming('lines', 'synced_at'), failed_at: null },
+          setWhere: sql`cost_reports.synced_at is null or cost_reports.synced_at < excluded.synced_at`,
+        });
         console.log(`${provider} ${period} synced`);
       } catch {
         // Provider errors can contain credentials. Keep the last good reading, not a zero or the raw error.
         failed = true;
         console.error(`${provider} ${period} sync failed`);
-        await sql`insert into cost_reports (month,provider,failed_at) values (${period},${provider},${now})
-          on conflict (month,provider) do update set failed_at = excluded.failed_at
-          where cost_reports.synced_at is null or cost_reports.synced_at < excluded.failed_at`;
+        await db.insert(cost_reports).values({ month: period, provider, failed_at: now }).onConflictDoUpdate({
+          target: [cost_reports.month, cost_reports.provider], set: incoming('failed_at'),
+          setWhere: sql`cost_reports.synced_at is null or cost_reports.synced_at < excluded.failed_at`,
+        });
       }
     }
   }));

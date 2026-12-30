@@ -1,3 +1,5 @@
+import { and, eq, gt, isNull, sql } from '@glacier/database';
+import { chat_changes } from '@glacier/database/schema';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { CUSTOMER, offers, runTool, save } from '../../lib/assistant';
@@ -61,10 +63,12 @@ class Ids extends Refs {
 
 /** Free times already offered to other videos, so two waiting changes don't take the same one. */
 async function offeredSlots(ref: string) {
-  const rows = await read(tx => tx<{ brand: string; date: string }[]>`
-    select action->'input'->>'brandId' as brand, action->'input'->>'date' as date from chat_changes
-    where chat_id is null and state = 'waiting' and action->>'type' = 'publish' and created_at > now() - interval '1 hour'
-      and not targets && ${[ref.trim().replace(/^upload:/, 'video:')]}::text[]`);
+  const { action, chat_id, created_at, state, targets } = chat_changes;
+  const rows = await read(async tx => tx.select({ brand: sql<string>`${action}->'input'->>'brandId'`, date: sql<string>`${action}->'input'->>'date'` }).from(chat_changes)
+    .where(and(
+      isNull(chat_id), eq(state, 'waiting'), sql`${action}->>'type' = 'publish'`, gt(created_at, sql`now() - interval '1 hour'`),
+      sql`not ${targets} && ${sql.param([ref.trim().replace(/^upload:/, 'video:')])}::text[]`,
+    )));
   return new Set(rows.map(r => `${r.brand} ${r.date}`));
 }
 
@@ -99,7 +103,7 @@ async function prepare(name: string, args: Result): Promise<Result> {
 }
 
 async function confirm(id: string, given: string): Promise<Result> {
-  const [row] = await read(tx => tx<{ view: ChangeView }[]>`select view from chat_changes where id = ${id} and chat_id is null`);
+  const [row] = await read(async tx => tx.select({ view: sql<ChangeView>`${chat_changes.view}` }).from(chat_changes).where(and(eq(chat_changes.id, id), isNull(chat_changes.chat_id))));
   if (!row) return { error: 'Unknown change. Prepare it again.' };
   const expected = label(row.view);
   if (given.trim() !== expected) return { error: 'Nothing was changed. Repeat the label exactly.', label: expected };

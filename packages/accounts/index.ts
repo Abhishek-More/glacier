@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
-import type postgres from 'postgres';
+import { and, eq, inArray, isNull, notExists, sql, type Db, type Tx } from '@glacier/database';
+import { accounts, meta_apps, workspaces } from '@glacier/database/schema';
 
 export type Platform = 'youtube' | 'facebook' | 'instagram';
 export type Owner = { workspace_id: string; platform: Platform; external_id: string };
@@ -50,21 +51,10 @@ export function unseal(sealed: string, owner: Owner, field: Field): string {
 }
 
 /** The operator's own workspace. */
-export async function workspaceId(sql: postgres.Sql | postgres.TransactionSql): Promise<string> {
-  const [row] = await sql<{ id: string }[]>`select id from workspaces where studio`;
+export async function workspaceId(db: Db | Tx): Promise<string> {
+  const [row] = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.studio, true));
   if (!row) throw new Error('No workspace. Run the database migrations.');
   return row.id;
-}
-
-/**
- * Runs `fn` in one transaction that can only see and change this workspace's rows; null sees none. The database enforces it
- * (036_workspaces.sql), so queries inside don't have to filter. `member` is who is asking, for what belongs to one person.
- */
-export function within<T>(sql: postgres.Sql, workspace: string | null, member: string | null, fn: (tx: postgres.TransactionSql) => Promise<T>, mode: 'read only' | 'read write' = 'read write') {
-  return sql.begin(mode, async tx => {
-    await tx`select set_config('app.workspace', ${workspace ?? ''}, true), set_config('app.member', ${member ?? ''}, true), set_config('role', 'glacier_app', true)`;
-    return fn(tx);
-  }) as Promise<T>;
 }
 
 /** Always an id and secret from the same Google app: mixing the two pairs would fail every sign-in. */
@@ -82,9 +72,9 @@ const appOwner = (workspace_id: string, app_id: string): Owner => ({ workspace_i
  * The Meta app behind a workspace's Facebook and Instagram accounts: the operator's comes from the environment, customers
  * bring their own. Null when there is none.
  */
-export async function metaApp(sql: postgres.Sql, workspace_id: string): Promise<{ id: string; secret: string } | null> {
-  const [row] = await sql<{ studio: boolean; app_id: string | null; app_secret: string | null }[]>`
-    select w.studio, m.app_id, m.app_secret from workspaces w left join meta_apps m on m.workspace_id = w.id where w.id = ${workspace_id}`;
+export async function metaApp(db: Db, workspace_id: string): Promise<{ id: string; secret: string } | null> {
+  const [row] = await db.select({ studio: workspaces.studio, app_id: meta_apps.app_id, app_secret: meta_apps.app_secret })
+    .from(workspaces).leftJoin(meta_apps, eq(meta_apps.workspace_id, workspaces.id)).where(eq(workspaces.id, workspace_id));
   if (row?.studio) {
     const { FACEBOOK_APP_ID: id = '', FACEBOOK_APP_SECRET: secret } = process.env;
     return secret ? { id, secret } : null;
@@ -94,47 +84,42 @@ export async function metaApp(sql: postgres.Sql, workspace_id: string): Promise<
 }
 
 /** Meta's appsecret_proof: shows that a call with this token comes from the app the token belongs to. */
-export async function metaProof(sql: postgres.Sql, { workspace_id }: Owner, token: string): Promise<string> {
-  const app = await metaApp(sql, workspace_id);
+export async function metaProof(db: Db, { workspace_id }: Owner, token: string): Promise<string> {
+  const app = await metaApp(db, workspace_id);
   if (!app) throw new Error('No Meta app is set up for this account');
   return createHmac('sha256', app.secret).update(token).digest('hex');
 }
 
 /** Stores a customer's own Meta app. Sign-ins only work with the app that made them, so a different one signs its accounts out. */
-export async function saveMetaApp(sql: postgres.Sql, app: { workspace_id: string; id: string; name: string; secret: string }): Promise<void> {
+export async function saveMetaApp(db: Db, app: { workspace_id: string; id: string; name: string; secret: string }): Promise<void> {
   const { workspace_id, id, name } = app;
-  const secret = seal(app.secret, appOwner(workspace_id, id), 'secret');
-  await sql.begin(async tx => {
-    await tx`update accounts set access_token = null, reconnect = true, updated_at = now()
-      where workspace_id = ${workspace_id} and platform in ('facebook', 'instagram') and disconnected_at is null
-        and not exists (select 1 from meta_apps where workspace_id = ${workspace_id} and app_id = ${id})`;
-    await tx`insert into meta_apps (workspace_id, app_id, name, app_secret) values (${workspace_id}, ${id}, ${name}, ${secret})
-      on conflict (workspace_id) do update set app_id = excluded.app_id, name = excluded.name, app_secret = excluded.app_secret, updated_at = now()`;
+  const values = { app_id: id, name, app_secret: seal(app.secret, appOwner(workspace_id, id), 'secret') };
+  await db.transaction(async tx => {
+    await tx.update(accounts).set({ access_token: null, reconnect: true, updated_at: sql`now()` }).where(and(
+      eq(accounts.workspace_id, workspace_id), inArray(accounts.platform, ['facebook', 'instagram']), isNull(accounts.disconnected_at),
+      notExists(tx.select().from(meta_apps).where(and(eq(meta_apps.workspace_id, workspace_id), eq(meta_apps.app_id, id)))),
+    ));
+    await tx.insert(meta_apps).values({ workspace_id, ...values }).onConflictDoUpdate({ target: meta_apps.workspace_id, set: { ...values, updated_at: sql`now()` } });
   });
 }
 
 /** Save a finished sign-in. Connecting the same account again keeps its id, so everything linked to it still works. */
-export async function saveAccount(sql: postgres.Sql, input: Owner & {
+export async function saveAccount(db: Db, input: Owner & {
   name: string; username: string; picture: string; accessToken: string; expiresAt: Date | null; refreshToken: string | null;
 }): Promise<string> {
-  const access = seal(input.accessToken, input, 'access');
-  const refresh = input.refreshToken ? seal(input.refreshToken, input, 'refresh') : null;
+  const { workspace_id, platform, external_id, name, username, picture } = input;
+  const values = { name, username, picture, access_token: seal(input.accessToken, input, 'access'), access_expires_at: input.expiresAt };
+  const refresh_token = input.refreshToken ? seal(input.refreshToken, input, 'refresh') : null;
   // One statement, so it is already a transaction. Google leaves out the refresh token on some repeat sign-ins: keep the old one then.
-  const [row] = await sql<{ id: string }[]>`
-    insert into accounts (workspace_id, platform, external_id, name, username, picture, access_token, access_expires_at, refresh_token)
-    values (${input.workspace_id}, ${input.platform}, ${input.external_id}, ${input.name}, ${input.username}, ${input.picture},
-      ${access}, ${input.expiresAt}, ${refresh})
-    on conflict (workspace_id, platform, external_id) do update set
-      name = excluded.name, username = excluded.username, picture = excluded.picture,
-      access_token = excluded.access_token, access_expires_at = excluded.access_expires_at,
-      refresh_token = coalesce(excluded.refresh_token, accounts.refresh_token),
-      disabled = false, reconnect = false, disconnected_at = null, updated_at = now()
-    returning id`;
+  const [row] = await db.insert(accounts).values({ workspace_id, platform, external_id, ...values, refresh_token }).onConflictDoUpdate({
+    target: [accounts.workspace_id, accounts.platform, accounts.external_id],
+    set: { ...values, ...(refresh_token && { refresh_token }), disabled: false, reconnect: false, disconnected_at: null, updated_at: sql`now()` },
+  }).returning({ id: accounts.id });
   return row.id;
 }
 
 /** A plain token that works now. Renews and stores YouTube access when needed; throws when the account must be reconnected. */
-export async function accessToken(sql: postgres.Sql, account: Account): Promise<string> {
+export async function accessToken(db: Db, account: Account): Promise<string> {
   const { id, access_token, access_expires_at, refresh_token } = account;
   // Longer than any run, because the cover is set after an upload that can take minutes.
   if (access_token && (!access_expires_at || access_expires_at.getTime() - Date.now() > 330_000)) return unseal(access_token, account, 'access');
@@ -151,14 +136,14 @@ export async function accessToken(sql: postgres.Sql, account: Account): Promise<
   const result = await response.json().catch(() => null) as { access_token?: string; expires_in?: number; error?: string } | null;
 
   // Both updates match on the refresh token we used, so a reconnect that happened meanwhile wins.
+  const same = and(eq(accounts.id, id), eq(accounts.refresh_token, refresh_token));
   if (result?.error === 'invalid_grant') {
-    await sql`update accounts set reconnect = true, updated_at = now() where id = ${id} and refresh_token = ${refresh_token}`;
+    await db.update(accounts).set({ reconnect: true, updated_at: sql`now()` }).where(same);
     throw new SignInEnded('Google ended this sign-in.');
   }
   if (!response.ok || !result?.access_token || !result.expires_in) throw new Error(`YouTube sign-in renewal failed: HTTP ${response.status}`);
-  await sql`
-    update accounts set access_token = ${seal(result.access_token, account, 'access')},
-      access_expires_at = ${new Date(Date.now() + result.expires_in * 1000)}, updated_at = now()
-    where id = ${id} and refresh_token = ${refresh_token}`;
+  await db.update(accounts).set({
+    access_token: seal(result.access_token, account, 'access'), access_expires_at: new Date(Date.now() + result.expires_in * 1000), updated_at: sql`now()`,
+  }).where(same);
   return result.access_token;
 }

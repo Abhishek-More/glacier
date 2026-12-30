@@ -8,10 +8,12 @@ FROM node AS build
 COPY apps/dashboard/package.json apps/dashboard/
 COPY apps/distributor/package.json apps/distributor/
 COPY packages/accounts/package.json packages/accounts/
+COPY packages/database/package.json packages/database/
 COPY packages/publisher/package.json packages/publisher/
 COPY packages/storage/package.json packages/storage/
 RUN pnpm install --filter @glacier/dashboard... --frozen-lockfile
 COPY packages/accounts/*.ts packages/accounts/
+COPY packages/database/src packages/database/src
 COPY packages/publisher/*.ts packages/publisher/
 COPY packages/storage/*.ts packages/storage/
 COPY apps/distributor apps/distributor
@@ -33,9 +35,11 @@ FROM node AS services
 RUN apk add --no-cache postgresql17-client
 COPY apps/distributor/package.json apps/distributor/
 COPY packages/accounts/package.json packages/accounts/
+COPY packages/database/package.json packages/database/
 COPY packages/storage/package.json packages/storage/
 RUN pnpm install --filter @glacier/distributor... --prod --frozen-lockfile
 COPY packages/accounts/*.ts packages/accounts/
+COPY packages/database/src packages/database/src
 COPY packages/storage/*.ts packages/storage/
 COPY apps/distributor apps/distributor
 COPY apps/timer apps/timer

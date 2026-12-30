@@ -1,4 +1,6 @@
 import 'server-only';
+import { gt, sql } from '@glacier/database';
+import { posts } from '@glacier/database/schema';
 import { brandBestTimes } from './best-times';
 import { localTimes } from './brands';
 import { currentLinks } from './channel-mapping';
@@ -14,12 +16,12 @@ export async function postingTimes(): Promise<Record<string, PostingTimes>> {
   const [local, live] = await Promise.all([zone(), channels()]);
   const { brands, upcoming, links } = await read(async tx => {
     const [brands, upcoming, links] = await Promise.all([
-      tx<{ id: string; times: string[] }[]>`select n.id, ${localTimes(tx, local)} as times from niches n`,
+      tx.execute<{ id: string; times: string[] }>(sql`select n.id, ${localTimes(local)} as times from niches n`),
       // A video on three channels is one row for each of them. An hour back, because a post that just went out still fills its time.
-      tx<{ account: string; at: Date }[]>`select distinct account_id as account, publish_at as at from posts where publish_at > now() - interval '1 hour'`,
+      tx.selectDistinct({ account: posts.account_id, at: posts.publish_at }).from(posts).where(gt(posts.publish_at, sql`now() - interval '1 hour'`)),
       currentLinks(tx, live),
     ]);
-    return { brands: [...brands], upcoming: [...upcoming], links };
+    return { brands: [...brands], upcoming, links };
   });
   // Only a suggestion, so everything works without it.
   const best = brands.every(b => b.times.length) ? null : await settle(brandBestTimes());

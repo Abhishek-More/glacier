@@ -1,7 +1,7 @@
 import 'server-only';
-import { within } from '@glacier/accounts';
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, or, sql, within, type Tx } from '@glacier/database';
+import { alert_settings, manual_uploads, niches, tips, videos, workspaces } from '@glacier/database/schema';
 import { notFound } from 'next/navigation';
-import type postgres from 'postgres';
 import type { AlertSettings } from './alerts';
 import { demoDb, systemDb } from './db';
 import { ADMIN, session } from './session';
@@ -29,7 +29,6 @@ export type Visual = {
 };
 export type Beat = { narration: string; shotHint?: string };
 export type Script = { title: string; hook: string; caption: string; beats: (Beat & { visual?: Visual })[] };
-type Tx = postgres.TransactionSql;
 
 /**
  * Every dashboard read goes through here, and sees only the signed-in workspace. Signed-out visitors read the demo schema
@@ -38,7 +37,7 @@ type Tx = postgres.TransactionSql;
 export async function read<T>(fn: (tx: Tx) => Promise<T>) {
   const who = await session();
   return within(who ? systemDb() : demoDb(), who?.workspace ?? null, who?.member ?? null, async tx => {
-    if (!who) await tx`set local search_path to demo`;
+    if (!who) await tx.execute(sql`set local search_path to demo`);
     return fn(tx);
   }, 'read only');
 }
@@ -63,75 +62,85 @@ export async function studioPage() {
 
 /** The Google account this workspace belongs to. ADMIN fills in until its first sign-in, or without Google sign-in. Empty once it was removed. */
 export const owner = () => read(async tx => {
-  const [row] = await tx<{ email: string | null }[]>`select email from workspaces`;
+  const [row] = await tx.select({ email: workspaces.email }).from(workspaces);
   return row ? row.email ?? ADMIN : '';
 });
 
 /** A video counts as published once any of its posts is out. */
-export const videoDisplayStatus = (tx: Tx) => tx`case
-  when exists (select 1 from posts where id = any(v.post_ids) and state = 'published') then 'published' else v.status end`;
+export const videoDisplayStatus = sql<Video['status']>`case
+  when exists (select 1 from posts where id = any(${videos.post_ids}) and state = 'published') then 'published' else ${videos.status} end`;
+/** From its script, or from its narration before there is one. */
+export const videoTitle = sql<string | null>`coalesce(${videos.script}->>'title', ${videos.narration}->>'title')`;
 
-const videos = (tx: Tx, status = tx`v.status`) => tx`
-  select v.id, coalesce(v.script->>'title', v.narration->>'title') as title, t.mistake as tip, n.name as niche, ${status} as status,
-    v.created_at, v.duration_seconds, v.preview_url, v.thumbnail_url, v.post_ids
-  from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id`;
+const VIDEO = {
+  id: videos.id, title: videoTitle, tip: tips.mistake, niche: niches.name, status: videoDisplayStatus,
+  created_at: videos.created_at, duration_seconds: videos.duration_seconds, preview_url: videos.preview_url, thumbnail_url: videos.thumbnail_url, post_ids: videos.post_ids,
+};
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The name people see. The other one is what the brand was made with. */
+export const brandName = sql<string>`coalesce(nullif(${niches.brand_name}, ''), ${niches.name})`;
 
 export type LibraryFilter = { q?: string; status?: Video['status']; brand?: string; days?: number; oldest?: boolean };
 
 // ponytail: ilike scan over title and tip; add a trigram index if the library grows past a few thousand videos.
 export const library = (f: LibraryFilter, limit: number | null) => read(async tx => {
-  const status = videoDisplayStatus(tx);
   const like = f.q && `%${f.q.replace(/[\\%_]/g, '\\$&')}%`;
-  const scope = tx`where true
-    ${like ? tx`and (coalesce(v.script->>'title', v.narration->>'title') ilike ${like} or t.mistake ilike ${like})` : tx``}
-    ${f.brand ? tx`and n.id = ${f.brand}` : tx``}
-    ${f.days ? tx`and v.created_at > now() - make_interval(days => ${f.days})` : tx``}`;
-  const [list, counts, brands] = await Promise.all([
-    tx<Video[]>`${videos(tx, status)} ${scope} ${f.status ? tx`and ${status} = ${f.status}` : tx``}
-      order by v.created_at ${f.oldest ? tx`asc` : tx`desc`}, v.id limit ${limit}`,
-    tx<{ status: Video['status']; count: number }[]>`
-      select ${status} as status, count(*)::int as count from videos v join tips t on t.id = v.tip_id join niches n on n.id = t.niche_id ${scope} group by 1`,
-    tx<{ id: string; name: string }[]>`select id, coalesce(nullif(brand_name, ''), name) as name from niches order by 2`,
+  const scope = and(
+    like ? or(ilike(videoTitle, like), ilike(tips.mistake, like)) : undefined,
+    f.brand ? eq(niches.id, f.brand) : undefined,
+    f.days ? gt(videos.created_at, sql`now() - make_interval(days => ${f.days})`) : undefined,
+  );
+  const list = tx.select(VIDEO).from(videos).innerJoin(tips, eq(tips.id, videos.tip_id)).innerJoin(niches, eq(niches.id, tips.niche_id))
+    .where(and(scope, f.status && eq(videoDisplayStatus, f.status))).orderBy((f.oldest ? asc : desc)(videos.created_at), videos.id);
+  const [rows, counts, brands] = await Promise.all([
+    limit === null ? list : list.limit(limit),
+    tx.select({ status: videoDisplayStatus, count: count() }).from(videos).innerJoin(tips, eq(tips.id, videos.tip_id)).innerJoin(niches, eq(niches.id, tips.niche_id))
+      .where(scope).groupBy(sql`1`),
+    tx.select({ id: niches.id, name: brandName }).from(niches).orderBy(brandName),
   ]);
-  return { list: [...list], counts: new Map(counts.map(c => [c.status, c.count])), brands: [...brands] };
+  return { list: rows, counts: new Map(counts.map(c => [c.status, c.count])), brands };
 });
 
 export async function video(id: string) {
   if (!UUID.test(id)) return null;
   return read(async tx => {
-    const [[row], [extra]] = await Promise.all([
-      tx<Video[]>`${videos(tx, videoDisplayStatus(tx))} where v.id = ${id}`,
+    const [row] = await tx.select({
+      ...VIDEO, script: sql<Script | null>`${videos.script}`,
       // Files the public demo plays are never deleted.
-      tx<{ script: Script | null; kept: boolean }[]>`select script, exists(select from demo.clips c where c.preview_url = v.preview_url) as kept
-        from videos v where id = ${id}`,
-    ]);
-    return row ? { ...row, ...extra } : null;
+      kept: sql<boolean>`exists(select from demo.clips c where c.preview_url = ${videos.preview_url})`,
+    }).from(videos).innerJoin(tips, eq(tips.id, videos.tip_id)).innerJoin(niches, eq(niches.id, tips.niche_id)).where(eq(videos.id, id));
+    return row ?? null;
   });
 }
 
 export type PostVideo = { post: string; id: string; title: string; preview_url: string | null; thumbnail_url: string | null };
 // Post id -> the generated video it came from.
 export const postVideos = (ids: string[]) => read(async tx => new Map(
-  (await tx<PostVideo[]>`
+  (await tx.execute<PostVideo>(sql`
     select p as post, v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title, v.preview_url, v.thumbnail_url
-    from videos v join tips t on t.id = v.tip_id cross join unnest(v.post_ids) p join unnest(${ids}::text[]) wanted on wanted = p`).map(row => [row.post, row]),
+    from videos v join tips t on t.id = v.tip_id cross join unnest(v.post_ids) p join unnest(${sql.param(ids)}::text[]) wanted on wanted = p`)).map(row => [row.post, row]),
 ));
 
 /** An uploaded video's file -> its still. Older uploads have none, and the demo has no uploads. */
 export async function uploadStills(paths: string[]) {
   if (!paths.length || !await session()) return new Map<string, string>();
   return read(async tx => new Map(
-    (await tx<{ path: string; still_url: string }[]>`
-      select path, still_url from manual_uploads where path = any(${paths}::text[]) and still_url is not null`).map(row => [row.path, row.still_url]),
+    (await tx.select({ path: manual_uploads.path, still: sql<string>`${manual_uploads.still_url}` }).from(manual_uploads)
+      .where(and(inArray(manual_uploads.path, paths), isNotNull(manual_uploads.still_url)))).map(row => [row.path, row.still]),
   ));
 }
 
-export const alertSettings = () => read(tx => tx<AlertSettings[]>`select * from alert_settings`.then(rows => rows[0] ?? null));
+export const alertSettings = () => read(async tx => {
+  const { post_failed, channel_disconnected, queue_low, comments_waiting, post_live, email, checked_at, test_requested_at, error } = alert_settings;
+  // Named one by one, because the demo doesn't have them all.
+  const [row] = await tx.select({ post_failed, channel_disconnected, queue_low, comments_waiting, post_live, email, checked_at, test_requested_at, error }).from(alert_settings);
+  return row satisfies AlertSettings | undefined ?? null;
+});
 
 export const health = () => read(async tx => {
   const started = performance.now();
-  await tx`select 1`;
+  await tx.execute(sql`select 1`);
   return { latency: Math.round(performance.now() - started) };
 });

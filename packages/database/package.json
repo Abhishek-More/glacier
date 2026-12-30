@@ -6,13 +6,20 @@
   "scripts": {
     "migrate": "node --env-file-if-exists=../../.env src/migrate.ts",
     "lint": "oxlint -c ../../.oxlintrc.json",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "schema": "drizzle-kit pull && mv pulled/schema.ts src/schema.ts && rm -r pulled"
   },
   "dependencies": {
+    "drizzle-orm": "1.0.0-rc.6",
     "postgres": "^4.3.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "drizzle-kit": "1.0.0-rc.6",
     "typescript": "^7.1.2"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts"
   }
 }

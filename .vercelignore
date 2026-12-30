@@ -17,6 +17,8 @@
 /packages/*
 !/packages/accounts
 /packages/accounts/node_modules
+!/packages/database
+/packages/database/node_modules
 !/packages/publisher
 /packages/publisher/node_modules
 !/packages/storage

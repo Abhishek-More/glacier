@@ -1,3 +1,5 @@
+import { eq } from '@glacier/database';
+import { members } from '@glacier/database/schema';
 import { PencilLine, Search, Sparkles } from 'lucide-react';
 import { io } from 'next/cache';
 import { headers } from 'next/headers';
@@ -57,7 +59,7 @@ async function Allow({ searchParams }: Pick<PageProps<'/auth/authorize'>, 'searc
   if (!client) return broken;
   const { name, app } = client;
   const { member, role } = who;
-  const [me] = await read(tx => tx<{ email: string }[]>`select email from members where id = ${member}`);
+  const [me] = await read(tx => tx.select({ email: members.email }).from(members).where(eq(members.id, member)));
   const back = destination(request.redirect_uri);
   return <>
     <form action={allow} className={cn(CARD, 'space-y-5 sm:space-y-6')}>

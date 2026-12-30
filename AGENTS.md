@@ -4,6 +4,13 @@
 - Pushing to `main` deploys to production.
 - Before you push a dashboard change, run `pnpm --filter @glacier/dashboard lint` and `pnpm --filter @glacier/dashboard typecheck`.
 
+## Database
+
+- Query with Drizzle, imported from `@glacier/database`, with its tables from `@glacier/database/schema`. Use the builder for plain queries and its `sql` for the rest. A list inside `sql` needs `sql.param(list)`.
+- `packages/database/src/schema.ts` is generated. After adding a migration to `packages/database/db`, run `pnpm migrate`, then `pnpm --filter @glacier/database schema`, against a database of your own. A GitHub check fails when they differ.
+- Signed-out visitors read the `demo` schema, which lacks some columns, so pages they can open select columns by name.
+- Drizzle puts the query in its error messages. Use `reason(error)` for a message that is saved or shown, and `refusal(error)` for the Postgres code or constraint.
+
 ## Server actions, routes and MCP
 
 `/mcp` lets AI apps do what the pages do, through the same server actions, so permissions and checks live in the action only.

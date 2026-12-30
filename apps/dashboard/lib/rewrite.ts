@@ -1,4 +1,6 @@
 import 'server-only';
+import { eq, sql } from '@glacier/database';
+import { chat_spend, workspaces } from '@glacier/database/schema';
 import { isStudio, read, write } from './data';
 import { openai, refusal } from './openai';
 
@@ -57,8 +59,8 @@ function restore(edited: string, kept: string[]) {
 /** Why this month's allowance doesn't cover another request, or null. The same budget as chat; see checkBudget() in assistant.ts. */
 async function overBudget() {
   const studio = await isStudio();
-  const [row] = await read(tx => tx<{ budget: number; used: number }[]>`select ai_budget::float8 as budget, coalesce(s.usd, 0)::float8 as used
-    from workspaces left join chat_spend s on s.month = date_trunc('month', now())`);
+  const [row] = await read(async tx => tx.select({ budget: sql<number>`${workspaces.ai_budget}::float8`, used: sql<number>`coalesce(${chat_spend.usd}, 0)::float8` })
+    .from(workspaces).leftJoin(chat_spend, eq(chat_spend.month, sql`date_trunc('month', now())`)));
   if (row.used < (studio ? CAP : row.budget)) return null;
   return studio ? `This month’s $${CAP} chat budget is used up. It resets on the 1st, or raise CHAT_MONTHLY_USD.`
     : 'You’ve used this month’s AI allowance. It starts again on the 1st. Everything else in Glacier keeps working.';
@@ -81,8 +83,8 @@ export async function rewrite({ platform, text, how, ask, limit, disclosure }: R
     }, { signal: AbortSignal.timeout(30_000) });
     if (usage) {
       const usd = (usage.input_tokens * PRICE.input + usage.output_tokens * PRICE.output) / 1e6;
-      await write(tx => tx`insert into chat_spend (month, usd) values (date_trunc('month', now()), ${usd})
-        on conflict (workspace_id, month) do update set usd = chat_spend.usd + excluded.usd`);
+      await write(async tx => tx.insert(chat_spend).values({ month: sql`date_trunc('month', now())`, usd })
+        .onConflictDoUpdate({ target: [chat_spend.workspace_id, chat_spend.month], set: { usd: sql`${chat_spend.usd} + excluded.usd` } }));
     }
     if (status === 'incomplete') return fail('That answer got too long. Shorten the caption first.');
     const edited: unknown = JSON.parse(output_text).text;

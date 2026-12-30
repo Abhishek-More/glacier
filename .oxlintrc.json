@@ -17,5 +17,5 @@
     // Analytics compares `now` with `then`, which is an array.
     "unicorn/no-thenable": "off"
   },
-  "ignorePatterns": ["**/.next/**", "**/dist/**", "**/next-env.d.ts"]
+  "ignorePatterns": ["**/.next/**", "**/dist/**", "**/next-env.d.ts", "packages/database/src/schema.ts"]
 }

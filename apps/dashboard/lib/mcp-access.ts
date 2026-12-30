@@ -3,10 +3,12 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { lookup } from 'node:dns';
 import { get } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from '@glacier/database';
+import { mcp_connections, members, workspaces } from '@glacier/database/schema';
 import { z } from 'zod';
 import { read, write } from './data';
 import { systemDb } from './db';
-import { signature, studioNeedsLogin, type Session } from './session';
+import { signature, studioNeedsLogin, type Role, type Session } from './session';
 
 // OAuth 2.1 for /mcp: someone signed in allows an app once to act as them, then it renews its own access.
 /** The apps Glacier knows, by the client metadata address each one publishes. Any other app can ask too, and is shown as unknown. */
@@ -23,7 +25,7 @@ const known = (id: string): Client | null => Object.hasOwn(CLIENTS, id) ? CLIENT
 
 const CODE_MS = 60_000;
 const ACCESS_S = 3600;
-const IDLE = '90 days';
+const inUse = gt(mcp_connections.refreshed_at, sql`now() - interval '90 days'`);
 
 type Kind = 'code' | 'access' | 'refresh' | 'upload';
 /** `n` is when a code, access token or upload key expires, and which version a refresh token is. */
@@ -157,9 +159,8 @@ export function backToApp({ redirect_uri, state }: SignIn, origin: string, answe
 /** Records the signed-in member's yes and returns the one-time code. Call requireWrite() first. */
 export async function grant({ client_id, redirect_uri, code_challenge }: SignIn, name: string) {
   const id = await write(async tx => {
-    await tx`delete from mcp_connections where connected_at is null and created_at < now() - interval '10 minutes'`;
-    const [row] = await tx<{ id: string }[]>`insert into mcp_connections (client_id, name, redirect_uri, challenge)
-      values (${client_id}, ${name}, ${redirect_uri}, ${code_challenge}) returning id`;
+    await tx.delete(mcp_connections).where(and(isNull(mcp_connections.connected_at), lt(mcp_connections.created_at, sql`now() - interval '10 minutes'`)));
+    const [row] = await tx.insert(mcp_connections).values({ client_id, name, redirect_uri, challenge: code_challenge }).returning({ id: mcp_connections.id });
     return row.id;
   });
   return issue('code', id, Date.now() + CODE_MS);
@@ -171,30 +172,33 @@ const tokens = (id: string, version: number) => ({
 
 /** Trades a code or a refresh token for new tokens, or names the OAuth error. */
 export async function exchange(form: URLSearchParams) {
-  const sql = systemDb();
+  const db = systemDb();
   const client = form.get('client_id') ?? '';
   switch (form.get('grant_type')) {
     case 'authorization_code': {
       const code = verify('code', form.get('code'));
       if (!code) return { error: 'invalid_grant' };
       const challenge = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
-      const [row] = await sql<{ version: number }[]>`update mcp_connections set connected_at = now(), refreshed_at = now()
-        where id = ${code.id} and connected_at is null and client_id = ${client} and redirect_uri = ${form.get('redirect_uri') ?? ''} and challenge = ${challenge}
-        returning version`;
+      const [row] = await db.update(mcp_connections).set({ connected_at: sql`now()`, refreshed_at: sql`now()` }).where(and(
+        eq(mcp_connections.id, code.id), isNull(mcp_connections.connected_at), eq(mcp_connections.client_id, client),
+        eq(mcp_connections.redirect_uri, form.get('redirect_uri') ?? ''), eq(mcp_connections.challenge, challenge),
+      )).returning({ version: mcp_connections.version });
       return row ? tokens(code.id, row.version) : { error: 'invalid_grant' };
     }
     case 'refresh_token': {
       const token = verify('refresh', form.get('refresh_token'));
       if (!token) return { error: 'invalid_grant' };
       // The token before the current one still works for a minute and returns the current one, in case the app never got our answer.
-      const [row] = await sql<{ version: number }[]>`update mcp_connections set
-          version = ${token.n + 1}, refreshed_at = case when version = ${token.n} then now() else refreshed_at end
-        where id = ${token.id} and client_id = ${client} and connected_at is not null and refreshed_at > now() - ${IDLE}::interval
-          and (version = ${token.n} or (version = ${token.n + 1} and refreshed_at > now() - interval '1 minute'))
-        returning version`;
+      const { version, refreshed_at } = mcp_connections;
+      const [row] = await db.update(mcp_connections).set({
+        version: token.n + 1, refreshed_at: sql`case when ${version} = ${token.n} then now() else ${refreshed_at} end`,
+      }).where(and(
+        eq(mcp_connections.id, token.id), eq(mcp_connections.client_id, client), isNotNull(mcp_connections.connected_at), inUse,
+        or(eq(version, token.n), and(eq(version, token.n + 1), gt(refreshed_at, sql`now() - interval '1 minute'`))),
+      )).returning({ version });
       if (row) return tokens(token.id, row.version);
       // An older one coming back means someone else has a copy.
-      await sql`delete from mcp_connections where id = ${token.id} and version > ${token.n}`;
+      await db.delete(mcp_connections).where(and(eq(mcp_connections.id, token.id), gt(version, token.n)));
       return { error: 'invalid_grant' };
     }
     default: return { error: 'unsupported_grant_type' };
@@ -211,20 +215,19 @@ export const uploadKey = (connection: string) => issue('upload', connection, Dat
 export async function accessWorkspace(token: string, kind: 'access' | 'upload' = 'access') {
   const access = verify(kind, token);
   if (!access) return null;
-  const [row] = await systemDb()<(Session & { connection: string })[]>`
-    update mcp_connections c set last_used_at = now() from members m join workspaces w on w.id = m.workspace_id
-    where c.id = ${access.id} and c.connected_at is not null and m.id = c.member_id and m.workspace_id = c.workspace_id
-    returning w.id as workspace, m.id as member, m.role, w.studio, w.time_zone as zone, c.id as connection`;
-  return row ?? null;
+  const [row] = await systemDb().update(mcp_connections).set({ last_used_at: sql`now()` }).from(members).innerJoin(workspaces, eq(workspaces.id, members.workspace_id))
+    .where(and(eq(mcp_connections.id, access.id), isNotNull(mcp_connections.connected_at), eq(members.id, mcp_connections.member_id), eq(members.workspace_id, mcp_connections.workspace_id)))
+    .returning({ workspace: workspaces.id, member: members.id, role: members.role, studio: workspaces.studio, zone: workspaces.time_zone, connection: mcp_connections.id });
+  return row ? { ...row, role: row.role as Role } satisfies Session & { connection: string } : null;
 }
 
 /** Every app this member allowed, oldest first. `app` is null for apps Glacier doesn't know. */
 export async function connections() {
-  const rows = await read(tx => tx<{ id: string; client_id: string; name: string; since: Date; used: Date | null }[]>`
-    select id, client_id, name, connected_at as since, last_used_at as used from mcp_connections
-    where refreshed_at > now() - ${IDLE}::interval order by connected_at`);
+  const rows = await read(tx => tx.select({
+    id: mcp_connections.id, client_id: mcp_connections.client_id, name: mcp_connections.name, since: sql<Date>`${mcp_connections.connected_at}`, used: mcp_connections.last_used_at,
+  }).from(mcp_connections).where(inUse).orderBy(mcp_connections.connected_at));
   return rows.map(({ client_id, ...row }) => ({ ...row, app: null, ...known(client_id) }));
 }
 
 /** Call requireWrite() first. */
-export const endAccess = (ids: string[]) => write(tx => tx`delete from mcp_connections where id = any(${ids}::uuid[])`);
+export const endAccess = (ids: string[]) => write(tx => tx.delete(mcp_connections).where(inArray(mcp_connections.id, ids)));

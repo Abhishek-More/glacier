@@ -1,4 +1,6 @@
 import 'server-only';
+import { and, eq, inArray, sql } from '@glacier/database';
+import { chat_changes, chat_spend, workspaces } from '@glacier/database/schema';
 import type { FunctionTool, Response, ResponseInputItem, ResponseUsage } from 'openai/resources/responses/responses';
 import { z } from 'zod';
 import { CHANGE_TOOLS, DECISION_COLUMNS, type Offer } from './assistant-changes';
@@ -160,8 +162,8 @@ function replay(messages: Message[], uploads: Map<string, Upload>, named: Map<st
 
 /** Every card offered in a chat and what came of it, for the model. Cards an edit or a retry removed only count once decided. */
 async function offered(chat: string, messages: Message[]): Promise<ResponseInputItem[]> {
-  const rows = await read(tx => tx<(Decision & { id: string; view: ChangeView })[]>`select id, view, ${tx.unsafe(DECISION_COLUMNS)} from chat_changes
-    where chat_id = ${chat} order by created_at desc limit 20`);
+  const rows = await read(tx => tx.execute<Decision & { id: string; view: ChangeView }>(sql`select id, view, ${sql.raw(DECISION_COLUMNS)} from chat_changes
+    where chat_id = ${chat} order by created_at desc limit 20`));
   const visible = new Set(messages.flatMap(m => m.role === 'user' ? [] : m.parts.flatMap(p => p.type === 'change' ? p.id : [])));
   const cards = rows.filter(r => visible.has(r.id) || !['waiting', 'replaced'].includes(r.state)).reverse().map(({ view, state, results, reply }) => ({
     status: state === 'waiting' ? 'waiting for the operator to press the button' : state, button: view.confirm,
@@ -174,11 +176,11 @@ async function offered(chat: string, messages: Message[]): Promise<ResponseInput
 export async function save(chat: string | null, list: Offer[]) {
   const cards = list.map(offer => ({ ...offer, id: crypto.randomUUID() }));
   const replaced = await write(async tx => {
-    const old = await tx<{ id: string }[]>`update chat_changes set state = 'replaced', decided_at = now()
-      where chat_id is not distinct from ${chat}::uuid and state in ('waiting', 'failed') and targets && ${cards.flatMap(c => c.targets)}::text[] returning id`;
-    for (const { id, targets, action, view } of cards) {
-      await tx`insert into chat_changes (id, chat_id, targets, action, view) values (${id}, ${chat}, ${targets}, ${tx.json(action as never)}, ${tx.json(view as never)})`;
-    }
+    const old = await tx.update(chat_changes).set({ state: 'replaced', decided_at: sql`now()` }).where(and(
+      sql`${chat_changes.chat_id} is not distinct from ${chat}::uuid`, inArray(chat_changes.state, ['waiting', 'failed']),
+      sql`${chat_changes.targets} && ${sql.param(cards.flatMap(c => c.targets))}::text[]`,
+    )).returning({ id: chat_changes.id });
+    for (const { id, targets, action, view } of cards) await tx.insert(chat_changes).values({ id, chat_id: chat, targets, action, view });
     return old;
   });
   return { cards, replaced: Object.fromEntries(replaced.map(r => [r.id, { ...WAITING, state: 'replaced' }])) as Decisions };
@@ -187,14 +189,14 @@ export async function save(chat: string | null, list: Offer[]) {
 async function spend(usage: ResponseUsage) {
   const cached = usage.input_tokens_details?.cached_tokens ?? 0;
   const usd = ((usage.input_tokens - cached) * PRICE.input + cached * PRICE.cached + usage.output_tokens * PRICE.output) / 1e6;
-  await write(tx => tx`insert into chat_spend (month, usd) values (date_trunc('month', now()), ${usd})
-    on conflict (workspace_id, month) do update set usd = chat_spend.usd + excluded.usd`);
+  await write(async tx => tx.insert(chat_spend).values({ month: sql`date_trunc('month', now())`, usd })
+    .onConflictDoUpdate({ target: [chat_spend.workspace_id, chat_spend.month], set: { usd: sql`${chat_spend.usd} + excluded.usd` } }));
 }
 
 /** Throws once this month's budget is used up. Comment replies draw on a customer's too; see apps/distributor/comments/budget.mjs. */
 async function checkBudget(studio: boolean) {
-  const [row] = await read(tx => tx<{ budget: number; used: number }[]>`select ai_budget::float8 as budget, coalesce(s.usd, 0)::float8 as used
-    from workspaces left join chat_spend s on s.month = date_trunc('month', now())`);
+  const [row] = await read(async tx => tx.select({ budget: sql<number>`${workspaces.ai_budget}::float8`, used: sql<number>`coalesce(${chat_spend.usd}, 0)::float8` })
+    .from(workspaces).leftJoin(chat_spend, eq(chat_spend.month, sql`date_trunc('month', now())`)));
   if (studio && row.used >= CAP) throw new Shown(`This month's $${CAP} chat budget is used up. It resets on the 1st, or raise CHAT_MONTHLY_USD.`);
   if (!studio && row.used >= row.budget) throw new Shown('You’ve used this month’s AI allowance. It starts again on the 1st. Everything else in Glacier keeps working.');
 }

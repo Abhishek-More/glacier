@@ -1,3 +1,5 @@
+import { cost_receipts } from '@glacier/database/schema';
+
 // Only trusted senders in the dedicated billing inbox. Keep the amount and invoice number, not the message.
 export function receipt(email, senders) {
   if (email.authentication?.dmarc !== 'pass') return;
@@ -11,7 +13,7 @@ export function receipt(email, senders) {
   return { provider, id, usd: Number(amounts[0][1].replaceAll(',', '')) };
 }
 
-export async function receipts(sql, start, end) {
+export async function receipts(db, start, end) {
   const { RESEND_API_KEY: key, COSTS_INBOX: to, COSTS_SENDERS: senders } = process.env;
   if (!key || !to || !senders) return [];
   const trusted = JSON.parse(senders);
@@ -30,8 +32,8 @@ export async function receipts(sql, start, end) {
       const email = await get(`/${encodeURIComponent(id)}`);
       const item = receipt(email, trusted);
       if (!item) { skipped++; continue; }
-      await sql`insert into cost_receipts (provider,receipt_id,received_at,usd)
-        values (${item.provider},${item.id},${email.created_at},${item.usd}) on conflict do nothing`;
+      await db.insert(cost_receipts).values({ provider: item.provider, receipt_id: item.id, received_at: email.created_at, usd: item.usd })
+        .onConflictDoNothing();
     }
     if (!page.has_more) break;
     query.set('after', page.data.at(-1).id);

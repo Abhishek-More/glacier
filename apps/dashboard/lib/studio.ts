@@ -1,5 +1,7 @@
 import 'server-only';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { and, eq, sql } from '@glacier/database';
+import { members, workspaces } from '@glacier/database/schema';
 import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { systemDb } from './db';
@@ -95,19 +97,21 @@ export function googleSignIn(request: NextRequest) {
 
 /** The member a verified Google account signs in as. ADMIN always owns the operator's own workspace. */
 async function memberOf(email: string) {
-  const sql = systemDb();
+  const db = systemDb();
   if (email === ADMIN) {
     // The database makes the owner follow this address.
-    const { count } = await sql`update workspaces set email = ${email} where studio and not exists (
-      select 1 from members m join workspaces w on w.id = m.workspace_id where m.email = ${email} and not (w.studio and m.role = 'owner'))`;
-    if (!count) {
+    const own = await db.execute(sql`update workspaces set email = ${email} where studio and not exists (
+      select 1 from members m join workspaces w on w.id = m.workspace_id where m.email = ${email} and not (w.studio and m.role = 'owner')) returning id`);
+    if (!own.length) {
       console.error('ADMIN_EMAIL already belongs to another workspace');
       return undefined;
     }
   }
-  const [row] = await sql<{ id: string; workspace: string; owner: boolean }[]>`update members set joined_at = coalesce(joined_at, now())
-    where email = ${email} returning id, workspace_id as workspace, role = 'owner' as owner`;
-  if (row?.owner) await sql`update workspaces set joined_at = coalesce(joined_at, now()) where id = ${row.workspace} and not studio`;
+  const [row] = await db.update(members).set({ joined_at: sql`coalesce(${members.joined_at}, now())` }).where(eq(members.email, email))
+    .returning({ id: members.id, workspace: members.workspace_id, role: members.role });
+  if (row?.role === 'owner') {
+    await db.update(workspaces).set({ joined_at: sql`coalesce(${workspaces.joined_at}, now())` }).where(and(eq(workspaces.id, row.workspace), eq(workspaces.studio, false)));
+  }
   return row?.id;
 }
 
@@ -130,7 +134,7 @@ export async function reviewerSignIn(email: string, password: string) {
   if (!reviewerLogin()) return false;
   const [given, expected] = [password, REVIEWER_PASSWORD].map(value => Buffer.from(signature(value, 'reviewer')));
   if (!timingSafeEqual(given, expected) || email.trim().toLowerCase() !== REVIEWER) return false;
-  const [invited] = await systemDb()`select 1 from workspaces where email = ${REVIEWER} and not studio`;
+  const [invited] = await systemDb().select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.email, REVIEWER), eq(workspaces.studio, false)));
   const member = invited && await memberOf(REVIEWER);
   if (!member) return false;
   startSession(await cookies(), origin, member, { name: 'Reviewer', email: REVIEWER, picture: '' });

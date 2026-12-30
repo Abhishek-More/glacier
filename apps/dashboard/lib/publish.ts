@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import type postgres from 'postgres';
+import { and, eq, inArray, sql, type Tx } from '@glacier/database';
+import { manual_uploads, posts, tips, videos } from '@glacier/database/schema';
 import { z } from 'zod';
 import { MAX_CHANNELS, MAX_FIRST_COMMENT, occurrences, REPEATS, type PublishInput } from '../app/publishing/new/types';
 import { currentLinks } from './channel-mapping';
@@ -41,6 +42,14 @@ const Input = z.strictObject({
   repeat: z.strictObject({ every: z.literal([1, 7, 14, 28]), times: z.int().min(2, 'Repeat a post at least 2 times.').max(12, 'Repeat a post up to 12 times.') }).nullable().default(null),
 }) satisfies z.ZodType<PublishInput>;
 export type PublishRequest = z.input<typeof Input>;
+
+/**
+ * `from` + `where` for the library videos publishPosts() accepts (aliases v, t, d), shared by the composer and the video page; append
+ * `and ...` to narrow. Not in new/types.ts, which the browser loads.
+ */
+export const publishableRenders = sql`videos v join tips t on t.id = v.tip_id
+  left join lateral (select array_agg(p.account_id) as "postedTo" from posts p where p.video_id = v.id or p.id = any(v.post_ids)) d on true
+  where v.pipeline_niche_id is null and v.preview_url is not null and v.status in ('rendered', 'drafted', 'scheduled', 'published')`;
 
 // A video may go to more accounts later; the queue itself refuses a second post on the same one.
 function videoProblem(row: VideoRow | undefined, brandId: string | null) {
@@ -100,22 +109,23 @@ export async function publishPosts(input: PublishRequest, approval: boolean, sho
   };
 }
 
-async function add(tx: postgres.TransactionSql, { requestId, source, brandId, tags, cover, madeWithAi, type, destinations, firstComment }: z.output<typeof Input>, times: Date[], approval: boolean) {
+async function add(tx: Tx, { requestId, source, brandId, tags, cover, madeWithAi, type, destinations, firstComment }: z.output<typeof Input>, times: Date[], approval: boolean) {
   await keepUploads(tx);
   let media: string;
   const videoId = 'videoId' in source ? source.videoId : null;
   if ('videoId' in source) {
-    const [row] = await tx<VideoRow[]>`select v.status, v.pipeline_niche_id, v.preview_url, t.niche_id
-      from videos v join tips t on t.id = v.tip_id where v.id = ${source.videoId} for update of v`;
+    const [row] = await tx.select({ status: videos.status, pipeline_niche_id: videos.pipeline_niche_id, preview_url: videos.preview_url, niche_id: tips.niche_id })
+      .from(videos).innerJoin(tips, eq(tips.id, videos.tip_id)).where(eq(videos.id, source.videoId)).for('update', { of: videos });
     const problem = videoProblem(row, brandId);
     if (problem) throw new Refuse(problem);
     media = row.preview_url!;
   } else {
-    const [upload] = await tx<{ path: string }[]>`select path from manual_uploads where id = ${source.uploadId} and kind = 'video'`;
+    const [upload] = await tx.select({ path: manual_uploads.path }).from(manual_uploads).where(and(eq(manual_uploads.id, source.uploadId), eq(manual_uploads.kind, 'video')));
     if (!upload) throw new Refuse('This upload is no longer available. Upload the video again.');
     media = upload.path;
   }
-  const [image] = cover ? await tx<{ path: string }[]>`select path from manual_uploads where id = ${cover.uploadId} and kind = 'cover'` : [];
+  const [image] = cover
+    ? await tx.select({ path: manual_uploads.path }).from(manual_uploads).where(and(eq(manual_uploads.id, cover.uploadId), eq(manual_uploads.kind, 'cover'))) : [];
   if (cover && !image) throw new Refuse('This cover is no longer available. Choose it again.');
 
   const channels = await currentChannels(tx);
@@ -135,14 +145,14 @@ async function add(tx: postgres.TransactionSql, { requestId, source, brandId, ta
       account_id: d.id, video_id: videoId, state: type === 'draft' ? 'draft' : 'queued',
       title: d.title, caption: [d.caption, hashtags].filter(Boolean).join('\n\n'), visibility: key === 'youtube' ? d.visibility : 'public',
       made_with_ai: madeWithAi, media_url: media, cover_url: image?.path ?? null, cover_ms: cover?.ms ?? null, needs_approval: approval,
-      options: tx.json(platformOptions(key, d.options)), first_comment: firstComment,
+      options: platformOptions(key, d.options), first_comment: firstComment,
     };
   });
   const rows = times.flatMap((publish_at, i) => once.map(row => ({ ...row, publish_at, request_id: requestOf(requestId, i) })));
   // Waits for a copy of this request that is still saving, then skips what it added.
-  const added = await tx<{ id: string; account_id: string }[]>`insert into posts ${tx(rows)} on conflict do nothing returning id, account_id`;
+  const added = await tx.insert(posts).values(rows).onConflictDoNothing().returning({ id: posts.id, account_id: posts.account_id });
   if (added.length !== rows.length) {
-    const [sent] = await tx`select 1 from posts where request_id = ${requestId} and account_id in ${tx(once.map(r => r.account_id))} limit 1`;
+    const [sent] = await tx.select({ id: posts.id }).from(posts).where(and(eq(posts.request_id, requestId), inArray(posts.account_id, once.map(r => r.account_id)))).limit(1);
     if (sent && !added.length) throw new Refuse('This was already saved. Check Publishing.', true);
     const taken = once.filter(r => added.filter(a => a.account_id === r.account_id).length < times.length).map(r => channels.find(c => c.id === r.account_id)!.name);
     throw new Refuse(`This video already has a post on ${taken.join(', ')}. Nothing was added.`);

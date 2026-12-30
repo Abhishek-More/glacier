@@ -1,5 +1,6 @@
+import { and, desc, eq, inArray, isNotNull, reason, refusal, sql } from '@glacier/database';
+import { chats, manual_uploads } from '@glacier/database/schema';
 import { after } from 'next/server';
-import postgres from 'postgres';
 import { z } from 'zod';
 import { answer, nameChat } from '../../lib/assistant';
 import { DECISION_COLUMNS } from '../../lib/assistant-changes';
@@ -27,17 +28,20 @@ export async function GET(request: Request) {
   if (await isDemo()) return fail(401, 'Sign in to see your chats.');
   const id = new URL(request.url).searchParams.get('id');
   if (id === null) {
-    return Response.json(await read(tx => tx`select id, title, updated_at from chats order by updated_at desc limit 200`), { headers: { 'Cache-Control': 'no-store' } });
+    const list = await read(async tx => tx.select({ id: chats.id, title: chats.title, updated_at: chats.updated_at }).from(chats).orderBy(desc(chats.updated_at)).limit(200));
+    return Response.json(list, { headers: { 'Cache-Control': 'no-store' } });
   }
   if (!z.uuid().safeParse(id).success) return fail(404, 'This chat no longer exists.');
-  const [chat] = await read(tx => tx`select title, messages, run is not null and run_at > now() - make_interval(secs => ${maxDuration}) as running from chats where id = ${id}`);
+  const [chat] = await read(async tx => tx.select({
+    title: chats.title, messages: chats.messages, running: sql<boolean | null>`${chats.run} is not null and ${chats.run_at} > now() - make_interval(secs => ${maxDuration})`,
+  }).from(chats).where(eq(chats.id, id)));
   if (!chat) return fail(404, 'This chat no longer exists.');
-  const changes = await read(tx => tx<(Decision & { id: string })[]>`select id, ${tx.unsafe(DECISION_COLUMNS)} from chat_changes where chat_id = ${id}`);
+  const changes = await read(tx => tx.execute<Decision & { id: string }>(sql`select id, ${sql.raw(DECISION_COLUMNS)} from chat_changes where chat_id = ${id}`));
   return Response.json({ ...chat, changes: Object.fromEntries(changes.map(({ id: change, ...decision }) => [change, decision])) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
-  try { await requireWrite('viewer'); } catch (error) { return fail(403, (error as Error).message); }
+  try { await requireWrite('viewer'); } catch (error) { return fail(403, reason(error)); }
   const parsed = Send.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, `Write a message of up to ${MAX_MESSAGE} characters.`);
   const { id, text, keep, videos, mentions } = parsed.data;
@@ -45,19 +49,19 @@ export async function POST(request: Request) {
   const save = await writer();
   const run = crypto.randomUUID();
   // The browser only names an upload; where its file is comes from the record made when it was stored.
-  const stored = new Map(videos.length ? (await read(tx => tx<{ id: string; path: string }[]>`select id, path from manual_uploads where id = any(${videos.map(v => v.id)}::uuid[])`))
+  const stored = new Map(videos.length ? (await read(async tx => tx.select({ id: manual_uploads.id, path: manual_uploads.path }).from(manual_uploads).where(inArray(manual_uploads.id, videos.map(v => v.id)))))
     .map(u => [u.id, u.path]) : []);
   if (videos.some(v => !stored.has(v.id))) return fail(400, 'An attached video is no longer available. Attach it again.');
   const message: Message = { role: 'user', text, ...(videos.length && { videos: videos.map(v => ({ ...v, url: stored.get(v.id)! })) }), ...(mentions.length && { mentions }) };
   const topic = text || videos[0].name;
   // `keep` drops the messages an edit or a retry replaces.
-  const chat = await save(async tx => (await tx<{ messages: Message[] }[]>`
-    insert into chats (id, title, messages, run, run_at) values (${id}, ${topic.slice(0, 60)}, ${tx.json([message] as never)}, ${run}, now())
+  const chat = await save(async tx => (await tx.execute<{ messages: Message[] }>(sql`
+    insert into chats (id, title, messages, run, run_at) values (${id}, ${topic.slice(0, 60)}, ${sql.param([message], chats.messages)}, ${run}, now())
     on conflict (id) do update set run = excluded.run, run_at = now(), updated_at = now(),
       messages = coalesce((select jsonb_agg(m order by n) from jsonb_array_elements(chats.messages) with ordinality e(m, n) where n <= ${keep}), '[]') || excluded.messages
-    returning messages`)[0]).catch(error => {
+    returning messages`))[0]).catch(error => {
     // The address names someone else's chat, which row security won't let this member continue.
-    if (error instanceof postgres.PostgresError && error.code === '42501') return null;
+    if (refusal(error)?.code === '42501') return null;
     throw error;
   });
   if (!chat) return fail(404, 'This chat no longer exists.');
@@ -76,16 +80,17 @@ export async function POST(request: Request) {
   async function work() {
     // Stopping, or sending again from another tab, takes the run away from this request.
     const watch = setInterval(async () => {
-      const [row] = await save(tx => tx`select 1 from chats where id = ${id} and run = ${run}`).catch(() => [1]);
+      const [row] = await save(async tx => tx.select({ id: chats.id }).from(chats).where(and(eq(chats.id, id), eq(chats.run, run)))).catch(() => [1]);
       if (!row) stopped.abort();
     }, 2000);
     const naming = messages.length > 1 ? null : nameChat(topic).then(async title => {
-      await save(tx => tx`update chats set title = ${title} where id = ${id}`);
+      await save(async tx => tx.update(chats).set({ title }).where(eq(chats.id, id)));
       send({ title });
     }).catch(console.error);
     try {
       const reply = await answer(id, messages, stopped.signal, AbortSignal.timeout((maxDuration - 20) * 1000), send);
-      await save(tx => tx`update chats set messages = messages || ${tx.json([reply] as never)}, run = null, updated_at = now() where id = ${id} and run = ${run}`);
+      await save(async tx => tx.update(chats).set({ messages: sql`${chats.messages} || ${sql.param([reply], chats.messages)}`, run: null, updated_at: sql`now()` })
+        .where(and(eq(chats.id, id), eq(chats.run, run))));
       send({ done: true });
       await naming;
     } catch (error) {
@@ -102,11 +107,12 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  try { await requireWrite('viewer'); } catch (error) { return fail(403, (error as Error).message); }
+  try { await requireWrite('viewer'); } catch (error) { return fail(403, reason(error)); }
   const parsed = Stop.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, 'Reload the page and try again.');
   const { id, reply } = parsed.data;
-  const { count } = await write(tx => tx`update chats set run = null, updated_at = now(),
-    messages = messages || ${tx.json([{ ...(reply ?? { role: 'assistant', steps: [], parts: [] }), stopped: true }] as never)} where id = ${id} and run is not null`);
+  const stopped = [{ ...(reply ?? { role: 'assistant', steps: [], parts: [] }), stopped: true }];
+  const { count } = await write(async tx => tx.update(chats).set({ run: null, updated_at: sql`now()`, messages: sql`${chats.messages} || ${sql.param(stopped, chats.messages)}` })
+    .where(and(eq(chats.id, id), isNotNull(chats.run))));
   return Response.json({ stopped: count > 0 });
 }

@@ -1,3 +1,4 @@
+import { meta_apps } from '@glacier/database/schema';
 import { ArrowUpRight, Check } from 'lucide-react';
 import { headers } from 'next/headers';
 import Link from 'next/link';
@@ -56,7 +57,7 @@ async function Guide({ searchParams }: Pick<PageProps<'/brands/meta'>, 'searchPa
   const [studio, owner, { brand: asked }] = await Promise.all([isStudio(), can('owner'), searchParams]);
   // The brand someone was connecting when they were sent here.
   const brand = typeof asked === 'string' && UUID.test(asked) ? asked : null;
-  const [app] = studio ? [] : await read(tx => tx<{ app_id: string; name: string }[]>`select app_id, name from meta_apps`);
+  const [app] = studio ? [] : await read(async tx => tx.select({ app_id: meta_apps.app_id, name: meta_apps.name }).from(meta_apps));
   // Straight to the right page once the app is known. Before that, Meta's list of apps.
   const link = (path: string) => app ? `${META}${app.app_id}/${path}/` : META;
   const origin = publicOrigin(await headers());

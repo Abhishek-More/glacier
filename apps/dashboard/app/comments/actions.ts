@@ -1,7 +1,8 @@
 'use server';
 
+import { and, eq, reason, refusal, sql } from '@glacier/database';
+import { comment_templates, comments, publication_control } from '@glacier/database/schema';
 import { revalidatePath } from 'next/cache';
-import postgres from 'postgres';
 import { z } from 'zod';
 import { applySettings, BankContent, isId, lockSettings, seenSettings, type Mode, type Reply, type State } from '../../lib/comments';
 import { write } from '../../lib/data';
@@ -9,15 +10,14 @@ import { requireWrite } from '../../lib/studio';
 
 export type Result = { ok: boolean; text: string; version?: string } | null;
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const SAVE_FAILED = 'Could not save. Check the dashboard database permissions and migrations.';
 
 async function guarded(run: () => Promise<Result>): Promise<Result> {
-  try { await requireWrite(); } catch (error) { return { ok: false, text: message(error) }; }
+  try { await requireWrite(); } catch (error) { return { ok: false, text: reason(error) }; }
   try {
     return await run();
   } catch (error) {
-    if (error instanceof postgres.PostgresError && error.constraint_name === 'comment_settings_active') {
+    if (refusal(error)?.constraint_name === 'comment_settings_active') {
       return { ok: false, text: 'Someone else on Glacier already handles comments for one of these channels. They have to turn it off or disconnect it first.' };
     }
     console.error(error);
@@ -33,7 +33,7 @@ export async function setCommentsPaused(_: Result, form: FormData): Promise<Resu
   return guarded(async () => {
     const choice = form.get('paused');
     if (choice !== 'true' && choice !== 'false') return { ok: false, text: 'Reload the page and try again.' };
-    await write(tx => tx`update publication_control set comments_paused = ${choice === 'true'}`);
+    await write(async tx => tx.update(publication_control).set({ comments_paused: choice === 'true' }));
     return { ok: true, text: choice === 'true' ? 'Comments paused.' : 'Comments resumed.' };
   });
 }
@@ -89,8 +89,8 @@ export async function saveBank(form: FormData): Promise<Result> {
     if (id) {
       const version = form.get('version');
       if (!isId(id) || typeof version !== 'string') return { ok: false, text: 'Reload the page and try again.' };
-      const { count } = await write(tx => tx`update comment_templates set first_comment = ${first_comment}, replies = ${tx.json(replies)},
-        approved_at = null, updated_at = now() where id = ${id} and xmin::text = ${version}`);
+      const { count } = await write(async tx => tx.update(comment_templates).set({ first_comment, replies, approved_at: null, updated_at: sql`now()` })
+        .where(and(eq(comment_templates.id, id), sql`xmin::text = ${version}`)));
       if (!count) return { ok: false, text: 'This set changed since you opened it. Reload and review it again.' };
       return { ok: true, text: 'Saved as a draft. Review it, then approve.' };
     }
@@ -98,12 +98,12 @@ export async function saveBank(form: FormData): Promise<Result> {
     const brand = form.get('brand');
     // A video bank belongs to the video's brand; a brand default has no video.
     const [created] = await write(async tx => video
-      ? isId(video) ? await tx`insert into comment_templates (niche_id, video_id, first_comment, replies)
-          select t.niche_id, v.id, ${first_comment}, ${tx.json(replies)} from videos v join tips t on t.id = v.tip_id where v.id = ${video}
-          on conflict do nothing returning id` : []
-      : isId(brand) ? await tx`insert into comment_templates (niche_id, first_comment, replies)
-          select id, ${first_comment}, ${tx.json(replies)} from niches where id = ${brand}
-          on conflict do nothing returning id` : []);
+      ? isId(video) ? await tx.execute(sql`insert into comment_templates (niche_id, video_id, first_comment, replies)
+          select t.niche_id, v.id, ${first_comment}, ${sql.param(replies, comment_templates.replies)} from videos v join tips t on t.id = v.tip_id where v.id = ${video}
+          on conflict do nothing returning id`) : []
+      : isId(brand) ? await tx.execute(sql`insert into comment_templates (niche_id, first_comment, replies)
+          select id, ${first_comment}, ${sql.param(replies, comment_templates.replies)} from niches where id = ${brand}
+          on conflict do nothing returning id`) : []);
     if (!created) return { ok: false, text: 'A set was created in the meantime, or this video or brand no longer exists. Reload to review it.' };
     return { ok: true, text: 'Saved as a draft. Review it, then approve.' };
   });
@@ -116,8 +116,8 @@ export async function approveBank(_: Result, form: FormData): Promise<Result> {
     const version = form.get('version');
     if (!isId(id) || typeof version !== 'string') return { ok: false, text: 'Reload the page and try again.' };
     return write(async tx => {
-      const [bank] = await tx<{ first_comment: string; replies: unknown }[]>`
-        select first_comment, replies from comment_templates where id = ${id} and xmin::text = ${version} for update`;
+      const [bank] = await tx.select({ first_comment: comment_templates.first_comment, replies: comment_templates.replies })
+        .from(comment_templates).where(and(eq(comment_templates.id, id), sql`xmin::text = ${version}`)).for('update');
       if (!bank) return { ok: false, text: 'This set changed since you opened it. Reload and review it again.' };
       const checked = BankContent.safeParse(bank);
       if (!checked.success) return { ok: false, text: `Fix this set before approving: ${checked.error.issues[0].message}` };
@@ -127,7 +127,7 @@ export async function approveBank(_: Result, form: FormData): Promise<Result> {
       if (checked.data.first_comment !== bank.first_comment || fields(checked.data.replies) !== fields(bank.replies as Reply[])) {
         return { ok: false, text: 'Save this set once (it trims extra spaces), then approve it.' };
       }
-      await tx`update comment_templates set approved_at = now() where id = ${id}`;
+      await tx.update(comment_templates).set({ approved_at: sql`now()` }).where(eq(comment_templates.id, id));
       return { ok: true, text: 'Approved. Only this saved version is used.' };
     });
   });
@@ -138,7 +138,8 @@ export async function revokeBank(_: Result, form: FormData): Promise<Result> {
     const id = form.get('id');
     const version = form.get('version');
     if (!isId(id) || typeof version !== 'string') return { ok: false, text: 'Reload the page and try again.' };
-    const { count } = await write(tx => tx`update comment_templates set approved_at = null where id = ${id} and xmin::text = ${version}`);
+    const { count } = await write(async tx => tx.update(comment_templates).set({ approved_at: null })
+      .where(and(eq(comment_templates.id, id), sql`xmin::text = ${version}`)));
     if (!count) return { ok: false, text: 'This set changed. Reload and review it again.' };
     return { ok: true, text: 'Approval revoked. Nothing from this set is sent until it is approved again.' };
   });
@@ -163,15 +164,15 @@ export async function moderate(form: FormData): Promise<Result> {
     const stale = { ok: false, text: 'This comment changed since you opened it. Reload and check it again.' };
     if (move.to !== 'ready') {
       // Dropping another reply to a comment that already got one leaves it as it was: replied.
-      const { count } = await write(tx => tx`update comments c set updated_at = now(),
+      const moved = await write(tx => tx.execute(sql`update comments c set updated_at = now(),
           state = case when ${name === 'ignore'} and reply_id is not null then 'replied' else ${move.to} end,
           response = case when ${name === 'ignore'} and reply_id is not null
             then (select s.body from comments s where s.channel_id = c.channel_id and s.external_id = c.reply_id) else response end,
           manual = case when ${move.to === 'review'} then false else manual end,
           error = case when ${move.to === 'failed'} then 'Marked not sent by an operator' when ${name === 'ignore'} and reply_id is not null then null else error end
-        where id = ${id} and state in ${tx(move.from)}
-          ${name === 'undo' ? tx`and manual and xmin::text = ${String(form.get('version'))}` : tx``}`);
-      return count ? { ok: true, text: move.done } : stale;
+        where id = ${id} and state in ${move.from}
+          ${name === 'undo' ? sql`and manual and xmin::text = ${String(form.get('version'))}` : sql``} returning id`));
+      return moved.length ? { ok: true, text: move.done } : stale;
     }
     // Answering again has to be asked for: a page still showing the comment as unanswered must not send a second reply.
     const seen: State = form.get('seen') === 'replied' ? 'replied' : 'review';
@@ -180,16 +181,16 @@ export async function moderate(form: FormData): Promise<Result> {
     if (text.length > 500) return { ok: false, text: 'Keep replies to 500 characters.' };
     return write(async tx => {
       // Settings and pause are read under lock: a manual reply is only queued while this channel is live and nothing is paused.
-      const [row] = await tx<{ mode: Mode; paused: boolean }[]>`
+      const [row] = await tx.execute<{ mode: Mode; paused: boolean }>(sql`
         select s.mode, p.comments_paused as paused
         from comments c join comment_settings s on s.channel_id = c.channel_id
         cross join publication_control p
-        where c.id = ${id} and c.state = ${seen} for update of c, s for share of p`;
+        where c.id = ${id} and c.state = ${seen} for update of c, s for share of p`);
       if (!row) return stale;
       if (row.mode !== 'live') return { ok: false, text: 'This brand isn’t live. Set Sending to Live in its settings first.' };
       if (row.paused) return { ok: false, text: 'Comments are paused. Resume them before replying.' };
-      const [queued] = await tx<{ version: string }[]>`update comments set state = 'ready', manual = true, response = ${text},
-        error = null, updated_at = now() where id = ${id} returning xmin::text as version`;
+      const [queued] = await tx.update(comments).set({ state: 'ready', manual: true, response: text, error: null, updated_at: sql`now()` })
+        .where(eq(comments.id, id)).returning({ version: sql<string>`xmin::text` });
       return { ok: true, text: move.done, version: queued.version };
     });
   });

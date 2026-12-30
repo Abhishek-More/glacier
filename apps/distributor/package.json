@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@glacier/accounts": "workspace:*",
+    "@glacier/database": "workspace:*",
     "@glacier/storage": "workspace:*",
     "openai": "7.82.1",
     "postgres": "^4.3.0"

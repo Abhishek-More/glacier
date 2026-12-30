@@ -1,4 +1,6 @@
-import { back, backfilled, daily, hourly, KEEP, number, pacificDay, reached, saveAudience, saveFollowers } from './history.mjs';
+import { and, desc, eq, isNotNull, isNull, sql } from '@glacier/database';
+import { youtube_daily, youtube_videos } from '@glacier/database/schema';
+import { back, backfilled, daily, hourly, incoming, KEEP, number, pacificDay, reached, saveAudience, saveFollowers } from './history.mjs';
 import { MOST, oldest, saveListing } from './native-posts.mjs';
 import { count, curve, saveDetails, saveVideos } from './video-counters.mjs';
 
@@ -58,17 +60,17 @@ async function history(account, start, end) {
   }));
 }
 
-const saveDays = (db, rows) => db`insert into youtube_daily ${db(rows)} on conflict (integration_id, day) do update set
-  views = excluded.views, shorts_engaged = excluded.shorts_engaged, watch_minutes = excluded.watch_minutes, average_seconds = excluded.average_seconds,
-  likes = excluded.likes, comments = excluded.comments, shares = excluded.shares, subscribers_gained = excluded.subscribers_gained,
-  subscribers_lost = excluded.subscribers_lost, synced_at = excluded.synced_at`;
+const saveDays = (db, rows) => db.insert(youtube_daily).values(rows).onConflictDoUpdate({
+  target: [youtube_daily.integration_id, youtube_daily.day],
+  set: incoming('views', 'shorts_engaged', 'watch_minutes', 'average_seconds', 'likes', 'comments', 'shares', 'subscribers_gained', 'subscribers_lost', 'synced_at'),
+});
 
 // Totals before the first reading, by taking away what came after each day. YouTube rounds the total, so these are close, not exact.
-const fillFollowers = (db, id) => db`insert into follower_daily
+const fillFollowers = (db, id) => db.execute(sql`insert into follower_daily
   select y.integration_id, y.day, greatest(0, f.followers - coalesce(sum(y.subscribers_gained - y.subscribers_lost)
     over (order by y.day desc rows between unbounded preceding and 1 preceding), 0))
   from youtube_daily y, (select day, followers from follower_daily where integration_id = ${id} order by day limit 1) f
-  where y.integration_id = ${id} and y.day <= f.day on conflict do nothing`;
+  where y.integration_id = ${id} and y.day <= f.day on conflict do nothing`);
 
 async function channel(account) {
   const { items } = await data(account, 'channels', { part: 'snippet,contentDetails,statistics', id: account.external_id,
@@ -119,7 +121,7 @@ export async function counters(db, accounts, updates) {
       return { ...post, published_at: stats ? new Date(video.snippet.publishedAt) : post.published_at,
         views: count(stats?.viewCount), likes: count(stats?.likeCount), comments: count(stats?.commentCount) };
     });
-    if (rows.length) await saveVideos(db, 'youtube_videos', rows);
+    if (rows.length) await saveVideos(db, youtube_videos, rows);
   }
   if (posts.length) console.log(`Checked ${posts.length} YouTube videos on ${accounts.length} channels`);
   if (mismatched) throw new Error(`${mismatched} YouTube videos are on another channel`);
@@ -147,10 +149,11 @@ async function recent(db, account, now) {
 async function details(db, account, now) {
   const day = 86_400_000;
   // Without views it is private or gone, and a report must not ask for it.
-  const rows = await db`select post_id, video_id, published_at, retention is null as curveless from youtube_videos
-    where integration_id = ${account.id} and views is not null and (details_at is null or details_at <
-      ${lastReport(now)}::timestamptz - case when published_at < now() - interval '90 days' then interval '6 days' else interval '0' end)
-    order by details_at nulls first, published_at desc`;
+  const { post_id, video_id, published_at, integration_id, views, details_at, retention } = youtube_videos;
+  const rows = await db.select({ post_id, video_id, published_at, curveless: isNull(retention) }).from(youtube_videos)
+    .where(and(eq(integration_id, account.id), isNotNull(views), sql`(${details_at} is null or ${details_at} <
+      ${lastReport(now)}::timestamptz - case when ${published_at} < now() - interval '90 days' then interval '6 days' else interval '0' end)`))
+    .orderBy(sql`${details_at} nulls first`, desc(published_at));
   const old = row => now - row.published_at;
   const curved = Map.groupBy(rows, row => old(row) >= 2 * day && (row.curveless || old(row) <= 45 * day));
   // A curve is a request per video, so ten a run. The others stay due and follow in the next runs.
@@ -164,7 +167,7 @@ async function details(db, account, now) {
   const read = await Promise.allSettled(curves.map(row =>
     report(account, pacificDay(row.published_at), today, 'elapsedVideoTimeRatio', 'audienceWatchRatio', { filters: `video==${row.video_id}` })));
   const byVideo = new Map(totals.map(([id, ...values]) => [id, values.map(number)]));
-  await saveDetails(db, 'youtube_videos', batch.map(({ post_id, video_id }, i) => {
+  await saveDetails(db, youtube_videos, batch.map(({ post_id, video_id }, i) => {
     const [, minutes, average_seconds, average_percent, shares, follows] = byVideo.get(video_id) ?? [];
     const points = (read[i]?.value ?? []).toSorted((a, b) => a[0] - b[0]).map(([, ratio]) => number(ratio));
     return { post_id, shares, follows, average_seconds, average_percent, watch_seconds: minutes == null ? null : minutes * 60,

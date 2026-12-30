@@ -1,3 +1,8 @@
+import { and, eq, exists, gt, isNotNull, isNull, ne, notExists, notInArray, or, sql } from '@glacier/database';
+import {
+  accounts, audience, facebook_daily, facebook_videos, follower_daily, instagram_daily, instagram_videos, native_posts, posts, youtube_daily, youtube_videos,
+} from '@glacier/database/schema';
+
 const hour = 3_600_000;
 const day = 24 * hour;
 const pacific = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
@@ -34,37 +39,46 @@ export const series = body => (body?.data?.[0]?.values ?? [])
   .map(({ end_time, value }) => [pacificDay(Date.parse(end_time) - 1), number(value)])
   .filter(([, value]) => value != null);
 
+/** A value for raw SQL that takes jsonb. The column only says how to send it. */
+export const json = value => sql.param(value, posts.options);
+
+/** For an upsert: these columns take the new row's values. */
+export const incoming = (...columns) => Object.fromEntries(columns.map(column => [column, sql`excluded.${sql.identifier(column)}`]));
+
 /** Only fills days that are already saved. */
-export const saveReach = (db, table, id, days) => days.length && db`
-  update ${db(table)} t set reach = d.reach from jsonb_to_recordset(${db.json(days.map(([day, reach]) => ({ day, reach })))}) d(day date, reach bigint)
-  where t.integration_id = ${id} and t.day = d.day and t.reach is distinct from d.reach`;
+export const saveReach = (db, table, id, days) => days.length && db.execute(sql`
+  update ${table} t set reach = d.reach from jsonb_to_recordset(${json(days.map(([day, reach]) => ({ day, reach })))}) d(day date, reach bigint)
+  where t.integration_id = ${id} and t.day = d.day and t.reach is distinct from d.reach`);
 
 /** Null when the account hides its count. */
 export async function saveFollowers(db, account, followers) {
   // Signed out for longer than the usual reads go back, so there is a gap to load again.
-  const [row] = await db`update accounts set followers = ${followers}, followers_at = now(),
-    backfilled_to = case when followers_at < now() - interval '60 days' then null else backfilled_to end
-    where id = ${account.id} returning backfilled_to`;
+  const [row] = await db.update(accounts).set({
+    followers, followers_at: sql`now()`,
+    backfilled_to: sql`case when ${accounts.followers_at} < now() - interval '60 days' then null else ${accounts.backfilled_to} end`,
+  }).where(eq(accounts.id, account.id)).returning({ backfilled_to: accounts.backfilled_to });
   account.backfilled_to = row?.backfilled_to;
-  if (followers != null) await db`insert into follower_daily values (${account.id}, (now() at time zone 'America/Los_Angeles')::date, ${followers})
-    on conflict (integration_id, day) do update set followers = excluded.followers`;
+  if (followers != null) {
+    await db.insert(follower_daily).values({ integration_id: account.id, day: sql`(now() at time zone 'America/Los_Angeles')::date`, followers })
+      .onConflictDoUpdate({ target: [follower_daily.integration_id, follower_daily.day], set: incoming('followers') });
+  }
 }
 
 /** Past totals. A reading made on the day itself wins. */
-export const saveFollowerDays = (db, id, days) => days.length && db`
-  insert into follower_daily ${db(days.map(([day, followers]) => ({ integration_id: id, day, followers })))} on conflict do nothing`;
+export const saveFollowerDays = (db, id, days) => days.length &&
+  db.insert(follower_daily).values(days.map(([day, followers]) => ({ integration_id: id, day, followers }))).onConflictDoNothing();
 
 /** Replaces everything known about who follows or watches an account. */
-export const saveAudience = (db, id, rows) => db.begin(async tx => {
-  await tx`delete from audience where integration_id = ${id}`;
-  if (rows.length) await tx`insert into audience ${tx(rows.map(([kind, key, percent]) => ({ integration_id: id, kind, key, percent })))}`;
+export const saveAudience = (db, id, rows) => db.transaction(async tx => {
+  await tx.delete(audience).where(eq(audience.integration_id, id));
+  if (rows.length) await tx.insert(audience).values(rows.map(([kind, key, percent]) => ({ integration_id: id, kind, key, percent })));
 });
 
-export const reached = (db, account, date) => db`update accounts set backfilled_to = ${date} where id = ${account.id}`;
+export const reached = (db, account, date) => db.update(accounts).set({ backfilled_to: date }).where(eq(accounts.id, account.id));
 
 /** The oldest day asked for so far. `recent` is where the usual reads start, which is as far as a new account has got. */
 export async function backfilled(db, account, recent) {
-  if (account.backfilled_to) return account.backfilled_to.toISOString().slice(0, 10);
+  if (account.backfilled_to) return account.backfilled_to;
   await reached(db, account, recent);
   return recent;
 }
@@ -75,18 +89,23 @@ export async function backfilled(db, account, recent) {
  * YouTube readings, which confirm that.
  */
 export async function cleanup(db) {
-  const kept = db`select id from accounts where (disconnected_at is null or disconnected_at > now() - interval '7 days')
-    and (platform <> 'youtube' or coalesce(followers_at, created_at) > now() - interval '30 days')`;
-  const videos = ['youtube_videos', 'facebook_videos', 'instagram_videos'];
-  for (const table of [...videos, 'youtube_daily', 'facebook_daily', 'instagram_daily', 'follower_daily', 'native_posts', 'audience']) {
-    await db`delete from ${db(table)} where integration_id not in (${kept})`;
+  const kept = db.select({ id: accounts.id }).from(accounts).where(and(
+    or(isNull(accounts.disconnected_at), gt(accounts.disconnected_at, sql`now() - interval '7 days'`)),
+    or(ne(accounts.platform, 'youtube'), sql`coalesce(${accounts.followers_at}, ${accounts.created_at}) > now() - interval '30 days'`),
+  ));
+  const videos = [youtube_videos, facebook_videos, instagram_videos];
+  for (const table of [...videos, youtube_daily, facebook_daily, instagram_daily, follower_daily, native_posts, audience]) {
+    await db.delete(table).where(notInArray(table.integration_id, kept));
   }
   // So that connecting it again loads everything again.
-  await db`update accounts set backfilled_to = null where backfilled_to is not null and id not in (${kept})`;
+  await db.update(accounts).set({ backfilled_to: null }).where(and(isNotNull(accounts.backfilled_to), notInArray(accounts.id, kept)));
+  const one = { one: sql`1` }, published = eq(posts.state, 'published');
   for (const table of videos) {
     // Before any published post exists here, the saved counters belong to posts still waiting to be imported.
-    await db`delete from ${db(table)} v where exists (select 1 from posts where state = 'published')
-      and not exists (select 1 from posts p where p.id = v.post_id and p.account_id = v.integration_id and p.state = 'published')
-      and not exists (select 1 from native_posts n where n.id = v.post_id)`;
+    await db.delete(table).where(and(
+      exists(db.select(one).from(posts).where(published)),
+      notExists(db.select(one).from(posts).where(and(eq(posts.id, table.post_id), eq(posts.account_id, table.integration_id), published))),
+      notExists(db.select(one).from(native_posts).where(eq(native_posts.id, table.post_id))),
+    ));
   }
 }

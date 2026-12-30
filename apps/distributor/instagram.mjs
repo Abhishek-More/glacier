@@ -1,3 +1,5 @@
+import { and, eq, sql } from '@glacier/database';
+import { instagram_daily, instagram_videos } from '@glacier/database/schema';
 import { answer, graph, list } from './facebook.mjs';
 import { back, backfilled, daily, hourly, KEEP, number, pacificDay, reached, saveAudience, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
 import { saveListing, title } from './native-posts.mjs';
@@ -28,17 +30,21 @@ const dayRows = (account, days, answers, gains, reach) => days.map((date, i) => 
 });
 
 // A failed read must not erase a number saved earlier.
-const saveDays = (db, rows) => db`insert into instagram_daily ${db(rows)} on conflict (integration_id, day) do update set
-  views = coalesce(excluded.views, instagram_daily.views), likes = coalesce(excluded.likes, instagram_daily.likes),
-  comments = coalesce(excluded.comments, instagram_daily.comments), followers = coalesce(excluded.followers, instagram_daily.followers),
-  reach = coalesce(excluded.reach, instagram_daily.reach), synced_at = excluded.synced_at`;
+const saveDays = (db, rows) => db.insert(instagram_daily).values(rows).onConflictDoUpdate({
+  target: [instagram_daily.integration_id, instagram_daily.day],
+  set: {
+    views: sql`coalesce(excluded.views, instagram_daily.views)`, likes: sql`coalesce(excluded.likes, instagram_daily.likes)`,
+    comments: sql`coalesce(excluded.comments, instagram_daily.comments)`, followers: sql`coalesce(excluded.followers, instagram_daily.followers)`,
+    reach: sql`coalesce(excluded.reach, instagram_daily.reach)`, synced_at: sql`excluded.synced_at`,
+  },
+});
 
 /** The account's follower total and daily numbers: what to ask for, and how to save the answers. */
 async function numbers(db, account, now) {
   const id = account.external_id, today = pacificDay(now);
   // Instagram revises a day for up to 48 hours. Older days are only read again, once a day, while a number is missing.
-  const saved = await db`select to_char(day, 'YYYY-MM-DD') as day from instagram_daily where integration_id = ${account.id}
-    and (num_nulls(views, likes, comments) = 0 or synced_at > now() - interval '1 day')`;
+  const saved = await db.select({ day: instagram_daily.day }).from(instagram_daily).where(and(eq(instagram_daily.integration_id, account.id),
+    sql`(num_nulls(${instagram_daily.views}, ${instagram_daily.likes}, ${instagram_daily.comments}) = 0 or ${instagram_daily.synced_at} > now() - interval '1 day')`));
   const known = new Set(saved.map(row => row.day));
   const days = Array.from({ length: 60 }, (_, i) => back(today, i + 1)).filter((date, i) => i < 3 || !known.has(date));
   const windows = !account.backfilled_to || days.at(-1) < back(today, 29) ? [[29, 0], [58, 29], [60, 58]] : [[29, 0]];
@@ -57,7 +63,7 @@ async function numbers(db, account, now) {
     await saveFollowerDays(db, account.id, rest.splice(0, windows.length).flatMap(series));
     const rows = dayRows(account, days, rest, new Map(series(gains)), new Map(reach));
     await saveDays(db, rows);
-    await saveReach(db, 'instagram_daily', account.id, reach);
+    await saveReach(db, instagram_daily, account.id, reach);
     const missing = rows.filter(row => row.views == null).length;
     console.log(`${account.id}: checked Instagram account, ${missing} of ${days.length} days without views`);
   } };
@@ -77,7 +83,7 @@ async function profile(db, account, now, posts) {
     return { ...post, details: post.details && media, published_at: media?.timestamp ? new Date(media.timestamp) : post.published_at,
       views: number(insights?.data?.[0]?.values?.[0]?.value), likes: number(media?.like_count), comments: number(media?.comments_count) };
   });
-  if (videos.length) await saveVideos(db, 'instagram_videos', videos);
+  if (videos.length) await saveVideos(db, instagram_videos, videos);
   await details(db, account, videos.filter(video => video.details));
   const failed = posts.length - videos.length;
   if (failed) throw new Error(`${failed} Instagram posts could not be read; retained previous counts`);
@@ -98,7 +104,7 @@ async function details(db, account, videos) {
     return { post_id, reach: values.reach, saves: values.saved, shares: values.shares, skip_percent: values.reels_skip_rate,
       average_seconds: average == null ? null : average / 1000, watch_seconds: total == null ? null : total / 1000 };
   });
-  if (rows.length) await saveDetails(db, 'instagram_videos', rows);
+  if (rows.length) await saveDetails(db, instagram_videos, rows);
 }
 
 async function listing(db, account, now) {
