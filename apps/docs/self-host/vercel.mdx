@@ -85,7 +85,7 @@ The repository also has a GitHub Action that runs new migrations when they reach
   <Tab title="Hobby">
     Vercel's own timer only runs [once a day](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing) on Hobby. Use a free Cloudflare Worker instead.
 
-    1. In `apps/timer/wrangler.jsonc`, change `GLACIER_URL` to your dashboard's address.
+    1. In `apps/timer/wrangler.jsonc`, set `GLACIER_URL` to your dashboard's address, such as `https://glacier.example.com`.
     2. Deploy it, and give it the same `CRON_SECRET` as the dashboard:
 
     ```sh

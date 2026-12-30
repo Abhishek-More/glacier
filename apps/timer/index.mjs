@@ -1,6 +1,7 @@
 // Glacier's clock. A free Cloudflare Worker for Vercel Hobby, whose own cron runs once a day; Docker installs run docker.mjs instead.
 export default {
   async scheduled({ scheduledTime }, { GLACIER_URL, CRON_SECRET }) {
+    if (!GLACIER_URL) throw new Error('Set GLACIER_URL to the address of your dashboard.');
     const minute = new Date(scheduledTime).getUTCMinutes();
     const run = async job => {
       const response = await fetch(new URL(`/cron/${job}`, GLACIER_URL), { headers: { Authorization: `Bearer ${CRON_SECRET}` } });

@@ -1,13 +1,11 @@
 import 'server-only';
-import { eq, sql } from '@glacier/database';
-import { chat_spend, workspaces } from '@glacier/database/schema';
-import { isStudio, read, write } from './data';
+import { reserve } from './ai-budget';
 import { openai, refusal } from './openai';
 
 const MODEL = 'gpt-6-luna';
 // US dollars per million tokens.
 const PRICE = { input: 0.125, output: 0.5 };
-const CAP = Number(process.env.CHAT_MONTHLY_USD) || 20;
+const MAX_OUTPUT = 4000;
 
 const REQUESTS = {
   shorter: 'Make it clearly shorter. Keep the main point.',
@@ -56,36 +54,25 @@ function restore(edited: string, kept: string[]) {
   return text.replace(/⟦\d*⟧/g, '').trim();
 }
 
-/** Why this month's allowance doesn't cover another request, or null. The same budget as chat; see checkBudget() in assistant.ts. */
-async function overBudget() {
-  const studio = await isStudio();
-  const [row] = await read(async tx => tx.select({ budget: sql<number>`${workspaces.ai_budget}::float8`, used: sql<number>`coalesce(${chat_spend.usd}, 0)::float8` })
-    .from(workspaces).leftJoin(chat_spend, eq(chat_spend.month, sql`date_trunc('month', now())`)));
-  if (row.used < (studio ? CAP : row.budget)) return null;
-  return studio ? `This month’s $${CAP} chat budget is used up. It resets on the 1st, or raise CHAT_MONTHLY_USD.`
-    : 'You’ve used this month’s AI allowance. It starts again on the 1st. Everything else in Glacier keeps working.';
-}
-
 /** Edits a caption. Links, hashtags and disclosures never reach the model, so it can't change them. */
 export async function rewrite({ platform, text, how, ask, limit, disclosure }: Rewrite): Promise<Rewritten> {
   const fail = (message: string): Rewritten => ({ ok: false, message });
   if (!process.env.OPENAI_API_KEY) return fail('Set OPENAI_API_KEY on the dashboard to rewrite with AI.');
   const { held, kept } = hold(text, disclosure.trim());
   if (!/\p{L}/u.test(held)) return fail('There’s nothing here to rewrite. Links, hashtags and disclosures stay as they are.');
-  const over = await overBudget();
-  if (over) return fail(over);
+  const request = { instructions: INSTRUCTIONS, input: JSON.stringify({ request: how === 'custom' ? ask : REQUESTS[how], platform, limit, text: held }) };
+  const budget = await reserve(PRICE, request, MAX_OUTPUT);
+  if ('over' in budget) return fail(budget.over);
   try {
     const { status, output_text, usage } = await openai().responses.create({
-      model: MODEL, store: false, reasoning: { effort: 'none' }, max_output_tokens: 4000, instructions: INSTRUCTIONS,
-      input: JSON.stringify({ request: how === 'custom' ? ask : REQUESTS[how], platform, limit, text: held }),
+      model: MODEL, ...request, store: false, reasoning: { effort: 'none' }, max_output_tokens: MAX_OUTPUT,
       text: { format: { type: 'json_schema', name: 'caption', strict: true,
         schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } } },
-    }, { signal: AbortSignal.timeout(30_000) });
-    if (usage) {
-      const usd = (usage.input_tokens * PRICE.input + usage.output_tokens * PRICE.output) / 1e6;
-      await write(async tx => tx.insert(chat_spend).values({ month: sql`date_trunc('month', now())`, usd })
-        .onConflictDoUpdate({ target: [chat_spend.workspace_id, chat_spend.month], set: { usd: sql`${chat_spend.usd} + excluded.usd` } }));
-    }
+    }, { signal: AbortSignal.timeout(30_000) }).catch(async (error: unknown) => {
+      await budget.settle();
+      throw error;
+    });
+    await budget.settle(usage);
     if (status === 'incomplete') return fail('That answer got too long. Shorten the caption first.');
     const edited: unknown = JSON.parse(output_text).text;
     if (typeof edited !== 'string' || !edited.trim()) return fail('The rewrite came back empty. Try again.');

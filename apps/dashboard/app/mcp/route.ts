@@ -73,15 +73,24 @@ async function offeredSlots(ref: string) {
   return new Set(rows.map(r => `${r.brand} ${r.date}`));
 }
 
-/** The change in one line. confirm_change has to repeat it, so the approval prompt shows what will happen and not just an id. */
-function label({ confirm, items = [], rows = [], reply, comment }: ChangeView) {
+const LINKS = /(?:https?:\/\/|www\.)\S+|@[\w.]+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:\/\S*)?/gi;
+/** On one line. Text past `max` is counted, and its links and handles are still named, so nothing can hide at the end. */
+function brief(text: string, max: number) {
+  const line = text.replace(/\s+/g, ' ').trim();
+  if (line.length <= max) return line;
+  const links = new Set([...line.matchAll(LINKS)].filter(m => m.index + m[0].length > max).map(m => m[0]));
+  return `${line.slice(0, max)}… (${line.length - max} more characters${links.size ? `, with ${[...links].join(' ')}` : ''})`;
+}
+
+/** The whole change in one line, with every word that will be public. confirm_change has to repeat it, so the approval prompt shows what will happen and not just an id. */
+function label({ confirm, items = [], rows = [], reply, comment, text }: ChangeView) {
   const parts = [
-    ...items.map(i => [i.title, i.detail, i.from ? `${i.from} to ${i.to}` : i.to, i.day].filter(Boolean).join(', ')),
-    ...rows.map(r => `${r.label}: ${r.from ? `${r.from} to ` : ''}${r.to}`),
-    ...(comment ? [reply ?? comment.body.slice(0, 100)] : []),
-  ].map(part => part.replace(/\s+/g, ' ').slice(0, 500));
-  const shown = parts.slice(0, 5).join('; ');
-  return `${confirm}: ${shown}${parts.length > 5 ? `; and ${parts.length - 5} more` : ''}`.trim();
+    ...items.map(i => brief([i.title, i.detail, i.from ? `${i.from} to ${i.to}` : i.to, i.day].filter(Boolean).join(', '), 500)),
+    ...rows.map(r => `${r.label}: ${r.from ? `${brief(r.from, 100)} to ` : ''}${brief(r.to, 1000)}`),
+    ...(comment ? [reply === undefined ? brief(comment.body, 100) : brief(reply, 1000)] : []),
+    ...(text ? [`Text: ${brief(text, 4000)}`] : []),
+  ];
+  return `${confirm}: ${parts.join('; ')}`.trim();
 }
 
 type Result = Record<string, unknown>;

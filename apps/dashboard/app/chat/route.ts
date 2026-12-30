@@ -20,9 +20,11 @@ const Send = z.object({
   videos: z.array(z.object({ id: z.uuid(), name: z.string().min(1).max(255) })).max(MAX_VIDEOS),
   mentions: z.array(z.object({ kind: z.enum(['brand', 'channel', 'video']), id: z.string().min(1).max(100), name: z.string().min(1).max(500) })).max(MAX_MENTIONS).default([]),
 }).refine(message => message.text || message.videos.length);
+/** Characters of JSON. Well past any real reply, but the browser writes this one and the model reads it back, which costs money. */
+const MAX_STOPPED = 200_000;
 const Stop = z.object({ id: z.uuid(), reply: z.object({
   role: z.literal('assistant'), steps: z.array(z.string()), parts: z.array(z.looseObject({ type: z.enum(['text', 'posts', 'videos', 'comments', 'change']) })),
-}).nullable() });
+}).refine(reply => JSON.stringify(reply).length <= MAX_STOPPED).nullable() });
 
 export async function GET(request: Request) {
   if (await isDemo()) return fail(401, 'Sign in to see your chats.');

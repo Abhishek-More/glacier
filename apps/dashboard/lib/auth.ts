@@ -25,6 +25,8 @@ export const ADMIN = process.env.ADMIN_EMAIL?.trim().toLowerCase() ?? '';
 const vercel = VERCEL_ENV === 'production' ? VERCEL_PROJECT_PRODUCTION_URL : VERCEL_BRANCH_URL ?? VERCEL_URL;
 /** Where people open this dashboard. Signing in only works there, because Google and AI apps are told one address. */
 export const ORIGIN = new URL(DASHBOARD_URL || (vercel ? `https://${vercel}` : `http://localhost:${PORT}`)).origin;
+/** Whether this is the service Glacier Socials LLC runs. Its terms and policies cover nobody else's Glacier. */
+export const HOSTED = ORIGIN === 'https://dashboard.glaciersocials.com';
 /** Display only (sidebar footer), readable by the browser; access is decided by the session alone. */
 export const PROFILE = 'glacier-profile';
 const DAY = 86_400;

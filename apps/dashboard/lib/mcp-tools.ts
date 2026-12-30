@@ -241,10 +241,12 @@ export const CHANGES = {
 
       const moment = (date: Date) => `${local.date.format(date)}, ${local.clock.format(date)}, ${local.label}`;
       const rows = [
-        ...(title !== null ? [{ label: 'Title', to: title }] : []), ...(caption !== null ? [{ label: 'Caption', to: caption.slice(0, 100) || 'None' }] : []),
+        ...(title !== null ? [{ label: 'Title', to: title }] : []), ...(caption !== null ? [{ label: 'Caption', to: caption.length > 100 ? `${caption.slice(0, 100)}…` : caption || 'None' }] : []),
         ...(at || approve ? [{ label: approve ? 'Goes out' : 'Time', from: at ? moment(new Date(changed[0].publishDate)) : undefined, to: moment(at ?? new Date(changed[0].publishDate)) }] : []),
         ...(made_with_ai !== null ? [{ label: 'Made with AI', to: made_with_ai ? 'Yes' : 'No' }] : []), ...(file ? [{ label: 'Video', to: file.name }] : []),
         ...(remove_cover ? [{ label: 'Cover', to: 'None' }] : []), ...extraRows(extras),
+        // Whoever approves a draft approves the comment already written for it too.
+        ...(approve && settings.first_comment === null ? [...new Set(changed.map(p => p.firstComment).filter(Boolean))].map(to => ({ label: 'First comment', to })) : []),
       ];
       if (!rows.length) return { error: 'Say what to change.' };
       context.offer({

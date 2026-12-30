@@ -6,5 +6,5 @@
   "compatibility_date": "2026-12-19",
   "workers_dev": false,
   "triggers": { "crons": ["* * * * *"] },
-  "vars": { "GLACIER_URL": "https://dashboard.glaciersocials.com" }
+  "vars": { "GLACIER_URL": "" }
 }

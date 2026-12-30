@@ -6,7 +6,7 @@ import { Button } from '../../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card';
 import { Input } from '../../../components/ui/input';
 import { Label } from '../../../components/ui/label';
-import { reviewerLogin, signedQuery } from '../../../lib/auth';
+import { HOSTED, reviewerLogin, signedQuery } from '../../../lib/auth';
 import { signInReviewer } from '../actions';
 
 const EXPIRED = 'That sign-in expired. Try again.', DENIED = 'Glacier is invite-only for now, and that Google account hasn’t been invited.';
@@ -34,9 +34,9 @@ export default function Page({ searchParams }: PageProps<'/auth/login'>) {
             <Suspense fallback={<Google href="/auth/google" />}><Form searchParams={searchParams} /></Suspense>
           </CardContent>
         </Card>
-        <p className="text-center text-xs text-balance text-muted-foreground">
+        {HOSTED && <p className="text-center text-xs text-balance text-muted-foreground">
           By continuing, you agree to our <a className="underline" href="https://glaciersocials.com/terms">Terms of Service</a> and <a className="underline" href="https://glaciersocials.com/privacy">Privacy Policy</a>.
-        </p>
+        </p>}
         <Link href="/" className="self-center font-medium text-primary hover:underline">View the demo</Link>
       </div>
     </div>

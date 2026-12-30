@@ -7,6 +7,7 @@ import { CopyButton } from '../../../components/client';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { Shell, ShellLoading } from '../../../components/shell';
 import { buttonVariants } from '../../../components/ui/button';
+import { HOSTED } from '../../../lib/auth';
 import { isStudio, read, UUID } from '../../../lib/data';
 import { can, publicOrigin } from '../../../lib/studio';
 import { connectHref } from '../connection';
@@ -22,12 +23,8 @@ export default function Page({ searchParams }: PageProps<'/brands/meta'>) {
   return <Suspense fallback={<ShellLoading {...frame} />}><Shell {...frame} back={{ href: '/brands', label: 'Brands' }}><Guide searchParams={searchParams} /></Shell></Suspense>;
 }
 
-/** These describe the service Glacier Socials LLC runs, so nobody else's Glacier may hand them out. */
-const HOSTED = 'https://dashboard.glaciersocials.com';
-const legalPages = (origin: string) => ({
-  privacy: process.env.PRIVACY_URL || (origin === HOSTED ? 'https://glaciersocials.com/privacy' : null),
-  deletion: process.env.DATA_DELETION_URL || (origin === HOSTED ? 'https://glaciersocials.com/data-deletion' : null),
-});
+const privacy = process.env.PRIVACY_URL || (HOSTED ? 'https://glaciersocials.com/privacy' : null);
+const deletion = process.env.DATA_DELETION_URL || (HOSTED ? 'https://glaciersocials.com/data-deletion' : null);
 
 const Open = ({ href, children }: { href: string; children: string }) =>
   <a href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'lg', className: 'self-start' })}>{children}<ArrowUpRight aria-hidden /></a>;
@@ -61,7 +58,6 @@ async function Guide({ searchParams }: Pick<PageProps<'/brands/meta'>, 'searchPa
   // Straight to the right page once the app is known. Before that, Meta's list of apps.
   const link = (path: string) => app ? `${META}${app.app_id}/${path}/` : META;
   const origin = publicOrigin(await headers());
-  const { privacy, deletion } = legalPages(origin);
   return <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
     <div className="space-y-2 leading-relaxed">
       <p>Meta owns Facebook and Instagram. Before Glacier can post for you, Meta wants you to have your own “app”. It’s just a page of settings on Meta’s website. It’s free, there’s no coding, and you only do this once.</p>
