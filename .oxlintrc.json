@@ -2,11 +2,27 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc", "react", "nextjs", "import"],
   "categories": { "correctness": "error" },
+  "options": { "typeAware": true },
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
     "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "destructuredArrayIgnorePattern": "^_", "ignoreRestSiblings": true }],
     "no-unused-expressions": ["error", { "allowShortCircuit": true, "allowTernary": true }],
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
+    "preserve-caught-error": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/await-thenable": "error",
+    // Async event handlers are fine.
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+    // Mostly false alarms here, such as reading text fields from a form.
+    "typescript/no-base-to-string": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/unbound-method": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/require-array-sort-compare": "off",
 
     // For the React Compiler, which this app doesn't use.
     "react/set-state-in-effect": "off",

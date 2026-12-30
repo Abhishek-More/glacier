@@ -61,7 +61,7 @@ const edit = () => {
   getSelection().collapseToEnd();
 };
 section.addEventListener('click', e => {
-  if (e.target.closest('.approve')) send();
+  if (e.target.closest('.approve')) void send();
   else if (e.target.closest('.edit')) edit();
 });
 section.addEventListener('beforeinput', e => {
@@ -77,7 +77,7 @@ section.addEventListener('input', () => { $('.reply small').textContent = 'Your 
 section.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || !e.target.matches('.suggestion')) return;
   e.preventDefault();
-  send();
+  void send();
 });
 
 // --- The heap

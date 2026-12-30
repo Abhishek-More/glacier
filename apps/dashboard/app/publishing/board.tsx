@@ -3,18 +3,17 @@
 import { ChevronLeft, ChevronRight, CircleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { startTransition, useEffect, useRef, useState } from 'react';
-import { BrandMark, Dot, Empty, Status } from '../../components/bits';
+import { BrandMark, Dot, Empty } from '../../components/bits';
 import { FilterMenu } from '../../components/filter-menu';
-import { PlatformIcon } from '../../components/platform-icon';
 import { Thumbnail } from '../../components/thumbnail';
 import { Views } from '../../components/views';
-import { useZone } from '../../components/zone';
 import { Button } from '@/components/ui/button';
-import { chartColor, compact, count } from '../../lib/format';
+import { chartColor, count } from '../../lib/format';
 import type { Tag } from '../../lib/tags';
 import { cn } from '../../lib/utils';
-import { dayLabel, shift, VIDEO_STATE, weekLabel, type BrandItem, type VideoItem, type View } from './model';
+import { dayLabel, shift, weekLabel, type BrandItem, type VideoItem, type View } from './model';
 import { Panel } from './panel';
+import { Platforms, VideoRow } from './video-row';
 
 export type BoardProps = {
   view: View; day: string; /** The first day shown. */ first: string; today: string;
@@ -26,15 +25,6 @@ export type BoardProps = {
 };
 /** What the panel shows: a brand's day, or one of its videos, found by any of its posts because its day can change. */
 export type Opened = { brandId: string; day: string; post?: string };
-
-export const useTime = () => {
-  const timeZone = useZone();
-  return (at: number | string) => new Date(at).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
-};
-
-export function Platforms({ keys, size = 14 }: { keys: string[]; size?: number }) {
-  return <span className="flex shrink-0 items-center gap-1">{[...new Set(keys)].map(key => <PlatformIcon key={key} identifier={key} size={size} />)}</span>;
-}
 
 export function Board(props: BoardProps) {
   const { view, day, first, today, brands, videos, counts, tags, tag, openPost } = props;
@@ -175,27 +165,5 @@ function BrandCard({ brand, videos, words, wide, selected, onOpen, className }: 
         {i === most - 1 && rest(most, 'max-md:hidden')}{i === phoneMost - 1 && rest(phoneMost, 'md:hidden')}
       </Thumbnail>)}
     </span>
-  </button>;
-}
-
-/** A video in a list. `dated` adds its day, where the list isn't about one. */
-export function VideoRow({ video, brand, dated, onOpen }: { video: VideoItem; brand?: BrandItem; dated?: boolean; onOpen: () => void }) {
-  const time = useTime();
-  const [label, tone] = VIDEO_STATE[video.state];
-  const failed = video.posts.filter(p => p.state === 'ERROR');
-  const out = failed.length > 0 ? video.posts.filter(p => p.state === 'PUBLISHED') : [];
-  return <button type="button" data-nav-row onClick={onOpen} className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-2.5 text-left ring-inset hover:bg-muted/60 focus-ring md:px-5">
-    <Thumbnail still={video.still} file={video.file} className="h-13.5 w-10" />
-    <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
-      <span className="line-clamp-2 font-medium wrap-anywhere">{video.title}</span>
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
-        {dated && brand && <span className="flex items-center gap-1.5"><BrandMark brand={brand} className="size-4" />{brand.name}</span>}
-        {dated && dayLabel(video.day, { month: 'short', day: 'numeric' })} {time(video.at)}<Platforms keys={video.posts.map(p => p.channel.identifier)} />
-        <Status tone={tone}>{label}</Status>
-        {out.length > 0 ? <span className="flex items-center gap-1.5">Went out on <Platforms keys={out.map(p => p.channel.identifier)} /></span>
-          : video.state === 'live' && video.views !== null && <span>{compact(video.views)} views so far</span>}
-      </span>
-    </span>
-    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
   </button>;
 }

@@ -28,11 +28,12 @@ import { editProblem, mayChange, textLimit, textProblem, type Operation } from '
 import { instant, wall } from '../../lib/slots';
 import { cn } from '../../lib/utils';
 import { changePosts, saveVideo, type SaveInput } from './actions';
-import { Platforms, VideoRow, type BoardProps, type Opened } from './board';
+import type { BoardProps, Opened } from './board';
 import { dayLabel, NO_BRAND, VIDEO_STATE, type BrandItem, type PostBrief, type PostDetails, type PostItem, type VideoItem } from './model';
 import { Hashtags } from './new/hashtags';
 import { RewriteMenu } from './new/rewrite';
 import { uploadVideo } from './new/upload';
+import { Platforms, VideoRow } from './video-row';
 
 type Props = BoardProps & {
   opened: Opened; /** False while it slides away. */ open: boolean; onClosed: () => void;

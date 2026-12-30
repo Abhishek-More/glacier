@@ -44,7 +44,7 @@ async function request(label, url, init = {}) {
   try {
     response = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT) });
   } catch (cause) {
-    throw new Error(`${label} failed (${cause?.name === 'TimeoutError' ? 'timeout' : 'network'})`);
+    throw new Error(`${label} failed (${cause?.name === 'TimeoutError' ? 'timeout' : 'network'})`, { cause });
   }
   const body = await response.json().catch(() => null);
   if (response.ok && body && !body.error) return body;

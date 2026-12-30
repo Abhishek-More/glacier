@@ -42,13 +42,14 @@ const RULES = [
       'app/chat.tsx': 6, // The message box places its own buttons.
       'app/comments/controls.tsx': 4,
       'app/connect.tsx': 2,
-      'app/publishing/board.tsx': 3,
+      'app/publishing/board.tsx': 2,
       'app/publishing/new/editor.tsx': 1, // Lies invisibly over the brand it holds.
       'app/publishing/new/list.tsx': 1, // The same, over the day.
       'app/publishing/new/row.tsx': 4,
       'app/publishing/new/stage.tsx': 1,
       'app/publishing/new/start.tsx': 1,
       'app/publishing/tags/manage.tsx': 1,
+      'app/publishing/video-row.tsx': 1,
       'components/chip-field.tsx': 2,
       'components/cover-picker.tsx': 2,
     },

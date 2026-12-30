@@ -53,7 +53,8 @@ export class Refs {
     return named;
   }
 
-  find(ref: string): Found | undefined | Promise<Found | undefined> { return this.items.get(ref.trim()); }
+  /** Async because AI apps' refs are looked up in the database. */
+  async find(ref: string): Promise<Found | undefined> { return this.items.get(ref.trim()); }
 
   /** The items a [[posts:p1,p2]] marker names, or null when it names none we know. */
   block(kind: string, refs: string): Block | null {

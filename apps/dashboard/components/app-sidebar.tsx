@@ -3,11 +3,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { BookOpen, EllipsisVertical, LogOut, Search, SquarePen, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { unstable_rethrow, usePathname } from 'next/navigation';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { signOut } from '../app/auth/actions';
 import { openChat } from '../app/chat-session';
 import type { Role } from '../lib/session';
+import { Message } from './bits';
 import { CommandMenu } from './command-menu';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import {
@@ -115,6 +116,7 @@ const profileCookie = () => document.cookie.match(/(?:^|; )glacier-profile=([^;]
 function NavUser({ role }: { role?: Role }) {
   const { isMobile } = useSidebar();
   const queries = useQueryClient();
+  const [stuck, setStuck] = useState(false);
   const raw = useSyncExternalStore(noop, profileCookie, () => '');
   if (!raw) return null;
   const user = JSON.parse(decodeURIComponent(raw)) as Profile;
@@ -124,9 +126,24 @@ function NavUser({ role }: { role?: Role }) {
       <AvatarFallback>{user.name[0]?.toUpperCase()}</AvatarFallback>
     </Avatar>
   );
+  async function leave() {
+    setStuck(false);
+    openChat(null);
+    try {
+      await signOut();
+    } catch (error) {
+      // Signing out ends in a redirect, which arrives as an error too.
+      unstable_rethrow(error);
+      setStuck(true);
+    } finally {
+      // Nothing loaded in between stays for the next person.
+      queries.clear();
+    }
+  }
   return (
     <SidebarMenu>
       <SidebarMenuItem>
+        <Message className="px-2 pb-2 text-xs">{stuck && 'You’re still signed in. Try signing out again.'}</Message>
         <DropdownMenu>
           <DropdownMenuTrigger render={<SidebarMenuButton className="h-8 pl-1 aria-expanded:bg-sidebar-accent aria-expanded:text-foreground" />}>
             {avatar('sm')}
@@ -146,8 +163,7 @@ function NavUser({ role }: { role?: Role }) {
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            {/* Cleared once signed out, so nothing loaded in between stays for the next person. */}
-            <DropdownMenuItem onClick={() => { openChat(null); signOut().finally(() => queries.clear()); }}><LogOut />Sign out</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void leave()}><LogOut />Sign out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

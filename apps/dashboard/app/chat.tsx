@@ -323,7 +323,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
   useEffect(() => {
     if (status !== 'idle' || !queued) return;
     setQueued(null);
-    send(queued, messages.length);
+    void send(queued, messages.length);
   }, [status, queued, messages.length, send]);
 
   useEffect(() => {
@@ -372,7 +372,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
     setNamed([]);
     if (busy) return setQueued(queued ? { text: `${queued.text}\n${draft.text}`.trim(), videos: [...queued.videos, ...draft.videos], mentions: [...queued.mentions, ...draft.mentions].slice(0, MAX_MENTIONS) } : draft);
     setEditing(false);
-    send(draft, editing ? lastQuestion : messages.length);
+    void send(draft, editing ? lastQuestion : messages.length);
   }
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing || mentions.onKey(event)) return;
@@ -387,7 +387,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
     }
   }
   const retry = question ? () => send(question, lastQuestion) : undefined;
-  const say = (words: string) => { send({ text: words, videos: [], mentions: [] }, messages.length); };
+  const say = (words: string) => { void send({ text: words, videos: [], mentions: [] }, messages.length); };
 
   const spoken = messages.at(-1);
   return <div className="@container/main relative isolate flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl"

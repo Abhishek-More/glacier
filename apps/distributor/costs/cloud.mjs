@@ -24,7 +24,7 @@ async function call(label, url, init = {}, parse = response => response.json()) 
   try {
     response = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT) });
   } catch (cause) {
-    throw new Error(`${label} failed (${cause?.name === 'TimeoutError' ? 'timeout' : 'network'})`);
+    throw new Error(`${label} failed (${cause?.name === 'TimeoutError' ? 'timeout' : 'network'})`, { cause });
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);

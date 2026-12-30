@@ -9,10 +9,9 @@ import { FilterMenu } from '../../components/filter-menu';
 import { Info, Times } from '../../components/info';
 import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
-import { PageHeader } from '../../components/shell';
+import { Fresh, PageHeader } from '../../components/shell';
 import { Button } from '../../components/ui/button';
 import { PopoverDescription } from '../../components/ui/popover';
-import { Fresh } from '../../components/shell';
 import { ZoneProvider } from '../../components/zone';
 import {
   brands, commentControl, commentUrl, conversation, inbox, isId, PAGE_SIZE, QUEUES, savedReplies, STATES,
