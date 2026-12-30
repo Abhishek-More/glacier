@@ -1,3 +1,4 @@
+import { RateLimit } from '@glacier/accounts/jobs';
 import { call, mediaSize, Refused, sendMedia, SignedOut, uploadFailed, type Job, type Release } from './platform.ts';
 
 const VERSION = 'v27.0';
@@ -13,6 +14,7 @@ async function answer<T>(response: Response, what = 'video'): Promise<T> {
   const body = await response.json().catch(() => null) as (T & { error?: GraphError; debug_info?: { message?: string; retriable?: boolean } }) | null;
   if (response.ok && body && !body.error) return body;
   const { code, is_transient, message, error_user_msg } = body?.error ?? {};
+  if (response.status === 429) throw new RateLimit(response.headers.get('retry-after'));
   if (code === 190) throw new SignedOut('Meta no longer accepts this sign-in.');
   if (response.ok || response.status >= 500 || response.status === 408 || response.status === 429 || is_transient || body?.debug_info?.retriable
     || LATER.includes(code ?? 0)) throw new Error(`Meta failed (${[response.status, code].filter(Boolean).join(' ')})`);

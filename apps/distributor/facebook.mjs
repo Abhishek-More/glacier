@@ -1,3 +1,4 @@
+import { RateLimit } from '@glacier/accounts/jobs';
 import { sql } from '@glacier/database';
 import { facebook_daily, facebook_videos } from '@glacier/database/schema';
 import { back, backfilled, daily, hourly, incoming, KEEP, number, pacificDay, reached, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
@@ -23,9 +24,20 @@ export async function graph(token, paths) {
       body: new URLSearchParams({ batch: JSON.stringify(batch.map(relative_url => ({ method: 'GET', relative_url }))) }),
       redirect: 'error', signal: AbortSignal.timeout(60_000),
     });
+    if (response.status === 429) throw new RateLimit(response.headers.get('retry-after'));
     if (!response.ok) throw new Error(`Meta HTTP ${response.status}`);
     const answers = await response.json();
     if (!Array.isArray(answers) || answers.length !== batch.length) throw new Error('Incomplete Meta batch');
+    // Graph can return HTTP 200 for a batch containing individually throttled requests.
+    // Stop before the next batch and honor the longest requested delay.
+    let limit;
+    for (const item of answers) {
+      if (item?.code !== 429) continue;
+      const header = item.headers?.find(h => h.name?.toLowerCase() === 'retry-after');
+      const error = new RateLimit(header?.value ?? response.headers.get('retry-after'));
+      if (!limit || error.seconds > limit.seconds) limit = error;
+    }
+    if (limit) throw limit;
     results.push(...answers);
   }
   return results;

@@ -1,3 +1,4 @@
+import { claimChannel, finishChannel, throttle } from '@glacier/accounts/jobs';
 import { accessToken, metaProof } from '@glacier/accounts';
 import { and, between, eq, exists, getColumns, inArray, isNotNull, isNull, lt, lte, ne, or, reason, refusal, sql } from '@glacier/database';
 import { accounts, channels, comment_settings, comment_templates, comments, niches, posts, publication_control, videos } from '@glacier/database/schema';
@@ -213,7 +214,8 @@ async function registered(db) {
 }
 
 async function run(db, until) {
-  const connected = await registered(db);
+  const connected = await exclusive(db, 'glacier-comment-registration', () => registered(db));
+  if (!connected) return false;
   await db.update(comments).set({ state: 'unknown', error: 'Interrupted send. Check the platform.', updated_at: sql`now()` })
     .where(and(eq(comments.state, 'sending'), lt(comments.updated_at, sql`now() - interval '10 minutes'`)));
   await db.delete(comments).where(lt(comments.created_at, sql`now() - interval '30 days'`));
@@ -242,6 +244,9 @@ async function run(db, until) {
       return !!from && Date.parse(p.publishDate) > +from && !(channel.last_sync_at - p.out_at > 10 * 60_000);
     });
     if (!firstDue && !channel.queued && !channel.poll_due) return;
+    const lease = await claimChannel(db, key, 'comments', firstDue || channel.queued);
+    if (!lease) return;
+    let unsuccessful = true;
     // Before trying, so a channel that fails or runs out of time doesn't go first again.
     await configure(db, channel.channel_id, { last_sync_at: sql`now()` });
     try {
@@ -279,9 +284,11 @@ async function run(db, until) {
           console.error('Comment processing failed', job.id);
         }
       }
+      unsuccessful = failed;
       await configure(db, channel.channel_id, { error: failed ? 'Some comments could not be checked. Retrying on the next sweep.' : null });
     } catch (error) {
       if (error.limited) {
+        if (error.status === 429) await throttle(db, key, error.retrySeconds);
         await configure(db, channel.channel_id, {
           limited_until: sql`now() + interval '1 hour'`, error: 'Platform quota reached. Waiting an hour before retrying.',
         });
@@ -289,20 +296,22 @@ async function run(db, until) {
       }
       console.error('Native sync failed for integration', key, reason(error));
       await configure(db, channel.channel_id, { error: 'Native sync failed. Check account access and quota.' });
+    } finally {
+      await finishChannel(db, lease, unsuccessful, 10);
     }
   });
-  await suggest(db, until);
-  await generate(db, until);
+  await exclusive(db, 'glacier-comment-suggestions', async () => {
+    await suggest(db, until);
+    await generate(db, until);
+  });
+  return true;
 }
 
-/**
- * Loads new comments, then sends first comments and approved replies. Starts nothing new after `until` (ms).
- * Two runs at once could answer a viewer twice, so a second one leaves right away and returns false. The lock lives in its
- * own transaction: it ends with the run, and the timeout frees it if the run was cut off.
- */
-export const syncComments = (db, until) => db.transaction(async lock => {
+// Shared setup and AI generation still need one owner. Network polling and dispatch use per-channel leases.
+const exclusive = (db, name, work) => db.transaction(async lock => {
   await lock.execute(sql`set local idle_in_transaction_session_timeout = '6min'`);
-  const [{ free }] = await lock.execute(sql`select pg_try_advisory_xact_lock(hashtext('glacier-comments')) as free`);
-  if (free) await run(db, until);
-  return free;
+  const [{ free }] = await lock.execute(sql`select pg_try_advisory_xact_lock(hashtext(${name})) as free`);
+  if (free) return work();
 });
+
+export const syncComments = run;

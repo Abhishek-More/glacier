@@ -1,3 +1,4 @@
+import { RateLimit } from '@glacier/accounts/jobs';
 import { and, desc, eq, isNotNull, isNull, sql } from '@glacier/database';
 import { youtube_daily, youtube_videos } from '@glacier/database/schema';
 import { back, backfilled, daily, hourly, incoming, KEEP, number, pacificDay, reached, saveAudience, saveFollowers } from './history.mjs';
@@ -15,6 +16,7 @@ async function get({ token }, url, params) {
   const response = await fetch(`${url}?${new URLSearchParams(params)}`, {
     headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(20_000),
   });
+  if (response.status === 429) throw new RateLimit(response.headers.get('retry-after'));
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw Object.assign(new Error(`YouTube ${url.split('/').at(-1)} HTTP ${response.status}`), { status: response.status, reason: body?.error?.errors?.[0]?.reason });

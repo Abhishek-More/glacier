@@ -1,3 +1,4 @@
+import { RateLimit } from '@glacier/accounts/jobs';
 import { call, mediaSize, Refused, sendMedia, SignedOut, type Job, type Release } from './platform.ts';
 
 const INSERT = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
@@ -11,6 +12,7 @@ const redirect = 'manual';
 async function refuse(response: Response): Promise<never> {
   const body = await response.json().catch(() => null) as { error?: { message?: string; errors?: { reason?: string }[] } } | null;
   const reason = body?.error?.errors?.[0]?.reason ?? '';
+  if (response.status === 429) throw new RateLimit(response.headers.get('retry-after'));
   if (response.status === 401) throw new SignedOut('YouTube no longer accepts this sign-in.');
   if (LIMITS.includes(reason)) throw new Refused('YouTube’s daily upload limit is reached. Try again tomorrow.');
   if (response.status >= 500 || response.status === 408 || response.status === 429 || reason === 'rateLimitExceeded') throw new Error(`YouTube failed (${response.status})`);
