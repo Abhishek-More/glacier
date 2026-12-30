@@ -41,7 +41,7 @@ Glacier is the dashboard. The brands it manages are separate identities.
 
 ## Evidence on Hand
 
-`components/nav.tsx` contains the Glacier mark and navigation. `app/chat.tsx` contains the Overview chat and `lib/assistant-tools.ts` what it can look up. `lib/assistant-changes.ts` contains what it can offer to change. `app/publishing/`, `app/videos/` and `app/analytics/` show the operator's workflows and reporting terminology.
+`components/nav.tsx` contains the Glacier mark and navigation. `app/chat.tsx` contains the Overview chat and `lib/assistant-tools.ts` what it can look up. `lib/assistant-changes.ts` contains what it can offer to change. `lib/mcp-tools.ts` adds the rest of what the pages do for AI apps connected over `/mcp`, except connecting channels, the team and the time zone. `app/publishing/`, `app/videos/` and `app/analytics/` show the operator's workflows and reporting terminology.
 
 ## Product Principles
 

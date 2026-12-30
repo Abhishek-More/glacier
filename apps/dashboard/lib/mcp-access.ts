@@ -25,8 +25,8 @@ const CODE_MS = 60_000;
 const ACCESS_S = 3600;
 const IDLE = '90 days';
 
-type Kind = 'code' | 'access' | 'refresh';
-/** `n` is when a code or access token expires, and which version a refresh token is. */
+type Kind = 'code' | 'access' | 'refresh' | 'upload';
+/** `n` is when a code, access token or upload key expires, and which version a refresh token is. */
 function issue(kind: Kind, id: string, n: number) {
   const value = `${id}.${n}`;
   return `${value}.${signature(value, `mcp-${kind}`)}`;
@@ -201,17 +201,20 @@ export async function exchange(form: URLSearchParams) {
   }
 }
 
+/** Lets whoever holds it upload files for an hour as this connection, and nothing else. The app's model sees it, unlike the access token. */
+export const uploadKey = (connection: string) => issue('upload', connection, Date.now() + ACCESS_S * 1000);
+
 /**
  * The member an /mcp request acts for, with their role as it is now. Null when access was never given or was taken back,
  * or once that member was removed.
  */
-export async function accessWorkspace(token: string) {
-  const access = verify('access', token);
+export async function accessWorkspace(token: string, kind: 'access' | 'upload' = 'access') {
+  const access = verify(kind, token);
   if (!access) return null;
-  const [row] = await systemDb()<Session[]>`
+  const [row] = await systemDb()<(Session & { connection: string })[]>`
     update mcp_connections c set last_used_at = now() from members m join workspaces w on w.id = m.workspace_id
     where c.id = ${access.id} and c.connected_at is not null and m.id = c.member_id and m.workspace_id = c.workspace_id
-    returning w.id as workspace, m.id as member, m.role, w.studio, w.time_zone as zone`;
+    returning w.id as workspace, m.id as member, m.role, w.studio, w.time_zone as zone, c.id as connection`;
   return row ?? null;
 }
 

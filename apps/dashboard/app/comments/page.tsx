@@ -13,12 +13,10 @@ import { Button } from '../../components/ui/button';
 import { Fresh } from '../../components/shell';
 import { ZoneProvider } from '../../components/zone';
 import {
-  brands, commentControl, conversation, inbox, isId, PAGE_SIZE, QUEUES, savedReplies, STATES,
+  brands, commentControl, commentUrl, conversation, inbox, isId, PAGE_SIZE, QUEUES, savedReplies, STATES,
   type Comment, type State,
 } from '../../lib/comments';
-import { ago, platform, today } from '../../lib/format';
-import { posts, settle } from '../../lib/posts';
-import { isDemo } from '../../lib/session';
+import { ago, platform } from '../../lib/format';
 import { can, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { zone } from '../../lib/zone';
@@ -150,18 +148,8 @@ async function Inbox({ query, label, found: { rows, total, page }, paused, edito
   </AnsweredProvider>;
 }
 
-async function postUrl(c: Comment) {
-  if (await isDemo()) return c.preview_url;
-  if (c.platform === 'youtube') return `https://www.youtube.com/watch?v=${encodeURIComponent(c.post_id)}&lc=${encodeURIComponent(c.external_id)}`;
-  if (c.platform === 'facebook') return `https://www.facebook.com/${encodeURIComponent(c.post_id)}`;
-  if (c.platform !== 'instagram') return null;
-  const feed = await settle(posts(today()));
-  const url = feed?.find(p => p.integration.id === c.integration && p.releaseId === c.post_id)?.releaseURL;
-  return url && /^https:\/\/(www\.)?instagram\.com\//i.test(url) ? url : null;
-}
-
 async function Detail({ comment: c }: { comment: Comment }) {
-  const [url, messages] = await Promise.all([postUrl(c), conversation(c)]);
+  const [url, messages] = await Promise.all([commentUrl(c), conversation(c)]);
   const network = platform(c.platform).name;
   const several = messages.filter(m => !m.ours).length > 1;
   const post = <>

@@ -6,10 +6,11 @@ import { MAX_REPLY, type ChangeResult, type Decision } from '../lib/chat';
 import { alertSettings, read, write } from '../lib/data';
 import { platform } from '../lib/format';
 import { requireWrite } from '../lib/studio';
-import { saveBrand } from './brands/actions';
-import { moderate, saveComments, setCommentsPaused } from './comments/actions';
-import { changePost } from './publishing/actions';
+import { createBrand, deleteBrand, moveChannel, renameBrand, saveBrand } from './brands/actions';
+import { approveBank, moderate, revokeBank, saveBank, saveComments, setCommentsPaused } from './comments/actions';
+import { changePost, saveVideo } from './publishing/actions';
 import { publish } from './publishing/new/actions';
+import { changeTag, createTag, deleteTag } from './publishing/tags/actions';
 import { changeAlerts } from './settings/actions';
 
 /** `action` comes back changed when a second try should do less, or an undo becomes possible. */
@@ -51,9 +52,9 @@ async function run(action: Action): Promise<Outcome> {
   switch (action.type) {
     case 'posts': return changePosts(action);
     case 'comment': {
-      const result = await moderate(form({ id: action.id, move: action.move, text: action.text ?? '' }));
-      if (!result?.ok) return one(false, action.move === 'reply' ? 'Reply not sent' : 'Not ignored', result?.text);
-      return action.move === 'reply' ? one(true, 'Reply queued', action.text, undefined, { ...action, version: result.version }) : one(true, 'Comment ignored');
+      const result = await moderate(form({ id: action.id, move: action.move, text: action.text ?? '', seen: action.seen ?? '' }));
+      if (!result?.ok) return one(false, action.move === 'reply' ? 'Reply not sent' : action.move === 'ignore' ? 'Not ignored' : 'Nothing changed', result?.text);
+      return action.move === 'reply' ? one(true, 'Reply queued', action.text, undefined, { ...action, version: result.version }) : one(true, action.move === 'ignore' ? 'Comment ignored' : result.text);
     }
     case 'publish': {
       const { ok, message } = await publish(action.input);
@@ -76,6 +77,28 @@ async function run(action: Action): Promise<Outcome> {
       const rules = { ...currentAlerts(await alertSettings()), ...action.rules };
       const result = await changeAlerts(null, form(Object.fromEntries(Object.entries(rules).filter(([, on]) => on).map(([key]) => [key, 'on']))));
       return one(!!result?.ok, result?.ok ? 'Alerts saved' : 'Alerts not saved', result?.ok ? undefined : result?.text, '/settings');
+    }
+    case 'edit': {
+      const { ok, message } = await saveVideo(action.input);
+      return one(ok, ok ? message : 'Not saved', ok ? action.title : plain(message), `/publishing?post=${encodeURIComponent(action.input.posts[0].id)}`);
+    }
+    case 'replies': {
+      const fields = form(action.fields);
+      const result = action.what === 'save' ? await saveBank(fields) : await (action.what === 'approve' ? approveBank : revokeBank)(null, fields);
+      return one(!!result?.ok, result?.ok ? result.text : 'Nothing changed', result?.ok ? action.name : result?.text, `/brands/${action.brandId}/replies`);
+    }
+    case 'tag': {
+      const result = await { create: createTag, change: changeTag, delete: deleteTag }[action.what](action.tag);
+      return one(result.ok, result.ok ? `Tag ${action.what}d` : 'Tag not saved', result.ok ? result.tag.name : result.message);
+    }
+    case 'setup': {
+      const fields = form(action.fields);
+      if (action.what === 'create') {
+        const made = await createBrand(fields);
+        return 'id' in made ? one(true, 'Brand made', action.name, `/brands/${made.id}`) : one(false, 'Brand not made', made.problem);
+      }
+      const problem = action.what === 'rename' ? await renameBrand(fields) : action.what === 'move' ? await moveChannel(fields) : await deleteBrand(action.fields.brand);
+      return one(!problem, problem ? 'Nothing changed' : { rename: 'Brand renamed', move: 'Channel moved', delete: 'Brand deleted' }[action.what], problem || action.name, '/brands');
     }
   }
 }

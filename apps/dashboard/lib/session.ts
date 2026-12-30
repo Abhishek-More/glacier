@@ -18,8 +18,8 @@ export type Role = (typeof ROLES)[number];
 /** `member` is null only in local development without sign-in. `studio` and `zone` are the workspace's; see isStudio() and zone(). */
 export type Session = { workspace: string; member: string | null; role: Role; studio: boolean; zone: string };
 
-/** Set only while /mcp runs a request whose token it checked: the member who allowed the app, and the dashboard's public origin. */
-export const viaMcp = new AsyncLocalStorage<Session & { origin: string }>();
+/** Set only while /mcp runs a request whose token it checked: the member who allowed the app, which of their connections it is, and the dashboard's public origin. */
+export const viaMcp = new AsyncLocalStorage<Session & { connection: string; origin: string }>();
 
 export function studioNeedsLogin() { return !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && secret && ADMIN); }
 

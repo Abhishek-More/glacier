@@ -37,7 +37,8 @@ const Save = z.object({
       options: PostOptions,
     }).optional(),
   })).min(1).max(MAX_CHANNELS),
-  tags: z.array(z.uuid()).max(50, 'Use up to 50 tags.'),
+  /** Left out to keep each post's own. */
+  tags: z.array(z.uuid()).max(50, 'Use up to 50 tags.').optional(),
   /** The rest is for every post that has `words`, and left out to keep what it has. */
   firstComment: z.string().trim().max(500, 'Keep the first comment to 500 characters.').optional(),
   cover: z.object({ uploadId: z.uuid(), ms: z.number().int().min(0).nullable() }).nullable().optional(),
@@ -196,7 +197,7 @@ export async function saveVideo(input: SaveInput): Promise<Result> {
       else await tx`update posts set publish_at = ${new Date(when)} where id = ${id}`;
       if (post.videoId) await syncVideo(tx, post.videoId, `${LABEL.schedule} \u00b7 ${name} on ${platform(identifier).name}`);
     }
-    await setTags(tx, seen.map(p => p.id), tags);
+    if (tags) await setTags(tx, seen.map(p => p.id), tags);
     return schedule ? 'Scheduled.' : 'Saved.';
   });
 }

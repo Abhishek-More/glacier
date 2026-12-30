@@ -15,7 +15,7 @@ import { cn } from '../../../lib/utils';
 import { allow } from '../../connect-actions';
 
 const LOOK = { icon: Search, title: 'Look things up', detail: 'Posts, videos, comments, analytics and costs' };
-const CHANGE = { icon: PencilLine, title: 'Make changes', detail: 'Publish, move and cancel posts, answer comments and change settings' };
+const CHANGE = { icon: PencilLine, title: 'Make changes', detail: 'Publish, edit and cancel posts, answer comments, and change brands, tags and settings' };
 /** An app can do what the person who allows it can. */
 const ACCESS: Record<Role, (typeof LOOK)[]> = {
   viewer: [LOOK], contributor: [LOOK, { ...CHANGE, title: 'Write drafts', detail: 'An editor or the owner approves them before they go out' }],
@@ -80,7 +80,7 @@ async function Allow({ searchParams }: Pick<PageProps<'/auth/authorize'>, 'searc
         <p>It calls itself “{name}” and returns to {back}. Any app can use any name. Only allow it if you just started this yourself.</p>
       </div>}
       <p className="rounded-lg bg-muted px-3.5 py-3">{app === 'chatgpt' ? 'Set Glacier’s permission in ChatGPT to Allow read-only tools, so it asks you before each change. It also reads comments from strangers.'
-        : app ? 'Claude asks you before each change. Keep it that way: it also reads comments from strangers.'
+        : app ? 'Claude asks you before each change. Only turn that off if you want it to work by itself: it also reads comments from strangers.'
         : 'Set it to ask you before each change. It also reads comments from strangers.'}</p>
       <div className="grid grid-cols-2 gap-2.5">
         <a href={backToApp(request, origin, { error: 'access_denied' })} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }))}>Cancel</a>

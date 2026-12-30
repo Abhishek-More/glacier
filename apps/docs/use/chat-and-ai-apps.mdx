@@ -57,6 +57,15 @@ The chat uses your [monthly AI allowance](/help/limits#monthly-ai-allowance).
 
 You can ask the same things inside Claude, ChatGPT or another AI app, without opening Glacier. The app can do what your role allows, and nothing more.
 
+It can also do things the chat can't:
+
+- write, edit and approve posts in full, with tags, covers, first comments and each platform's settings
+- write, approve and revoke your first comments and replies, and turn comments off, to preview or live
+- make, rename and delete brands, move channels between them, and manage tags
+- export your analytics
+
+Connecting channels, your team and the time zone stay in Glacier.
+
 Each person on a team connects their own apps.
 
 On **Overview**, press the overlapping logos at the top right to start.
@@ -117,10 +126,27 @@ If you use your own copy of Glacier, copy the address from this window instead o
   </Tab>
 </Tabs>
 
-You can't upload a video from these apps. Do that in Glacier.
+### Upload a video
+
+An app that can run commands on your computer, such as Claude Code, can upload MP4 files from it. Say which file to post, and for which brand. Other apps can only post videos that are already in Glacier.
+
+### Let Claude work by itself
+
+Claude normally asks you before each change. To let it finish a job without you, for example every morning:
+
+- **Claude Code:** allow Glacier's tools, and tell it what to do.
+
+  ```sh
+  claude -p "Check Glacier. Retry failed posts and tell me what you changed." --allowedTools "mcp__glacier__*"
+  ```
+
+  To let it upload videos too, it also needs permission to run commands.
+- **Claude on the web, desktop or phone:** in Claude's connector settings, set Glacier's `confirm_change` tool to be allowed every time.
+
+Say exactly what it may do. To keep it to certain changes, connect it as a teammate with a smaller role: everything a [contributor](/use/team#choose-a-role) posts waits for your approval.
 
 <Warning>
-  Always approve changes yourself. These apps read comments written by strangers, and a comment could try to talk the AI into a change. In Claude, don't set Glacier's changes to be allowed every time. In ChatGPT's settings, set Glacier's permission to **Allow read-only tools**. ChatGPT then asks you before each change.
+  These apps read comments written by strangers, and a comment could try to talk the AI into a change. When you approve each change yourself, you can stop that. When Claude works by itself, nobody does. In ChatGPT's settings, set Glacier's permission to **Allow read-only tools**, so it asks you before each change.
 </Warning>
 
 ## Disconnect an AI app

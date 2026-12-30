@@ -2,28 +2,31 @@ import 'server-only';
 import { z } from 'zod';
 import { loadReport } from '../app/analytics/report';
 import { loadInsights } from '../app/analytics/insights';
-import { parseRange, span } from '../app/analytics/range';
+import { parseRange, shift, span } from '../app/analytics/range';
 import type { Offer } from './assistant-changes';
 import { brandSettings } from './brands';
 import { channelLinks } from './channel-mapping';
 import { ALERTS } from './alerts';
 import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
-import { accounts, commentControl, inbox, QUEUES, sharedSettings, type Comment } from './comments';
+import { accounts, commentControl, inbox, PAGE_SIZE, QUEUES, sharedSettings, type Comment } from './comments';
 import { costs } from './costs';
 import { alertSettings, library, postVideos, video, type Video } from './data';
 import { platform, today } from './format';
-import { channels, excerpt, POST_STATE, posts, settle, type Post } from './posts';
+import { nativeSyncs, videoCounters } from './native-analytics';
+import { channels, excerpt, POST_STATE, postsBetween, postsById, released, settle, timer, type Post } from './posts';
+import { postsIn } from './publishing';
 import type { Role } from './session';
 import { tags } from './tags';
 import { zone } from './zone';
 
 const MAX_ROWS = 40;
 /** Writes days and moments on the workspace's clock. */
-async function dates() {
+export async function dates() {
   const timeZone = await zone();
   const day = new Intl.DateTimeFormat('en-CA', { timeZone });
-  const moment = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  return { day: (date: Date | string) => day.format(new Date(date)), when: (date: Date | string) => moment.format(new Date(date)) };
+  const parts = { timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const;
+  const moment = new Intl.DateTimeFormat('en-US', parts), dated = new Intl.DateTimeFormat('en-US', { ...parts, year: 'numeric' }), year = day.format(new Date()).slice(0, 4);
+  return { day: (date: Date | string) => day.format(new Date(date)), when: (date: Date | string) => (day.format(new Date(date)).startsWith(year) ? moment : dated).format(new Date(date)) };
 }
 const has = (text: string | null | undefined, part: string) => !!text?.toLowerCase().includes(part.toLowerCase());
 
@@ -80,13 +83,13 @@ export const state = (p: Post) => POST_STATE[p.state][0];
 /** One item per video and time, like the calendar. */
 export async function postItems(refs: Refs, list: Post[]) {
   const videos = list.length ? await settle(postVideos(list.map(p => p.id))) : null;
-  const groups = Map.groupBy(list, p => `${videos?.get(p.id)?.id ?? p.id} ${p.publishDate}`);
+  const groups = Map.groupBy(list, p => `${videos?.get(p.id)?.id ?? p.media} ${p.publishDate}`);
   return [...groups.values()].map(group => {
     const [first] = group;
     const found = videos?.get(first.id);
     const open = group.find(p => state(p) === 'Failed') ?? first;
     return refs.add('posts', {
-      id: first.id, at: first.publishDate, title: found?.title || excerpt(first.content).slice(0, 120) || 'Untitled post',
+      id: first.id, at: first.publishDate, title: found?.title || group.find(p => p.title)?.title || excerpt(first.content).slice(0, 120) || 'Untitled post',
       account: [...new Set(group.map(p => p.integration.name))].join(', '), preview: found?.preview_url ?? found?.thumbnail_url ?? null,
       href: `/publishing?post=${encodeURIComponent(open.id)}`,
       channels: group.map(p => ({ id: p.id, platform: p.integration.providerIdentifier, state: state(p), error: state(p) === 'Failed' ? p.error?.slice(0, 200) ?? null : null })),
@@ -104,6 +107,38 @@ export const commentItem = (c: Comment) => ({
 export const text = (description: string) => z.string().nullable().describe(description);
 const BRAND = text('Brand, niche or channel name. Null for all.');
 
+/** The posts a listing covers: every draft or failed one when no days are given, otherwise the days, or 30 around today. Null if they can't be read or span over a year. */
+async function postsFor(from: string | null, to: string | null, state: string | null) {
+  if (!from && !to && state === 'Draft') return postsIn('DRAFT');
+  if (!from && !to && state === 'Failed') return postsIn('ERROR');
+  if ([from, to].some(day => day && !z.iso.date().safeParse(day).success)) return null;
+  const now = today();
+  const first = from ?? shift(to && to < now ? to : now, -30), last = to ?? shift(from && from > now ? from : now, 30);
+  if (first > last || shift(first, 366) < last) return null;
+  // A day more on each side, because these are UTC and the caller's days aren't.
+  return postsBetween(`${shift(first, -1)}T00:00:00.000Z`, `${shift(last, 2)}T00:00:00.000Z`);
+}
+
+/** What read_analytics and its export filter by. */
+export const REPORT = {
+  from: text('First day, YYYY-MM-DD, up to two years back.'), to: text('Last day, YYYY-MM-DD. Null from and to give the last 30 days.'),
+  brand: BRAND, platform: z.enum(['youtube', 'instagram', 'facebook']).nullable().describe('Null for all.'),
+  tag: text('A post tag. Narrows posts only, not account totals. Null for all.'),
+};
+export async function reportFor({ from, to, brand, platform: network, tag }: z.infer<z.ZodObject<typeof REPORT>>, brands: Directory) {
+  const match = brandOf(brands, brand);
+  if (brand && !match) return { error: `No brand called ${brand}.` };
+  const known = tag ? await tags() : [];
+  const label = known.find(t => t.name.toLowerCase() === tag?.trim().toLowerCase());
+  if (tag && !label) return { error: `No tag called ${tag}.${known.length ? ` There are: ${known.map(t => t.name).join(', ')}.` : ''}` };
+  const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today()), today(),
+    { brands: match ? [match.id] : [], platforms: network ? [network] : [], tag: label?.id ?? null });
+  if (!report) return { error: "The numbers can't be loaded right now." };
+  // The report ignores a filter that names no connected account, which would pass off everything as the answer.
+  if ((match && !report.filter.brands.length) || (network && !report.filter.platforms.length) || !report.accounts.length) return { error: 'No connected accounts match that.' };
+  return { report };
+}
+
 /** `slots` are the free times already offered in this reply, so several videos don't land on the same one. */
 export type Context = { refs: Refs; uploads: Map<string, Upload>; slots: Set<string>; brands: Directory; offer: (offer: Offer) => void };
 /** `needs` is the least role that can confirm what the tool offers. runTool() refuses it to anyone else. */
@@ -113,13 +148,14 @@ export const tool = <T extends z.ZodObject>(definition: Tool<T>) => definition;
 export const TOOLS = {
   list_posts: tool({
     doing: 'Reading the schedule', did: 'Read the schedule',
-    about: 'Scheduled, draft, published and failed social posts from 30 days ago to 30 days ahead. Dates are days in the workspace’s time zone, inclusive.',
+    about: 'Scheduled, draft, published and failed social posts. Without days it covers 30 days either side of today, or every Draft or Failed post when that state is asked for. Days are in the workspace’s time zone, inclusive, and span up to a year.',
     input: z.object({
-      from: text('First day, YYYY-MM-DD. Null for no limit.'), to: text('Last day, YYYY-MM-DD. Null for no limit.'),
+      from: text('First day, YYYY-MM-DD.'), to: text('Last day, YYYY-MM-DD.'),
       state: z.enum(['Scheduled', 'Draft', 'Publishing', 'Published', 'Failed']).nullable(), brand: BRAND, search: text('Words in the title. Null for any.'),
     }),
     async run({ from, to, state: wanted, brand, search }, { refs, brands }) {
-      const [data, { day, when }] = await Promise.all([posts(today()), dates()]);
+      const [data, { day, when }] = await Promise.all([postsFor(from, to, wanted), dates()]);
+      if (!data) return { error: 'Give days as YYYY-MM-DD, first day first, up to a year apart.' };
       const match = brandOf(brands, brand);
       if (brand && !match) return { error: `No brand called ${brand}.` };
       const ids = match && new Set(match.accounts.map(a => a.id));
@@ -143,12 +179,13 @@ export const TOOLS = {
     about: 'Videos in the library, newest first, with counts per status.',
     input: z.object({
       status: z.enum(['rendered', 'drafted', 'scheduled', 'published']).nullable(),
-      brand: BRAND, search: text('Words in the title or topic. Null for any.'), limit: z.number().int().describe('1 to 40'),
+      brand: BRAND, search: text('Words in the title or topic. Null for any.'), days: z.number().int().min(1).nullable().describe('Only videos made in the last so many days. Null for all.'),
+      oldest_first: z.boolean().nullable(), limit: z.number().int().describe('1 to 40'),
     }),
-    async run({ status, brand, search, limit }, { refs, brands }) {
+    async run({ status, brand, search, days, oldest_first, limit }, { refs, brands }) {
       const match = brandOf(brands, brand);
       if (brand && !match) return { error: `No brand called ${brand}.` };
-      const { list, counts } = await library({ q: search ?? undefined, status: status ?? undefined, brand: match?.id },
+      const { list, counts } = await library({ q: search ?? undefined, status: status ?? undefined, brand: match?.id, days: days ?? undefined, oldest: !!oldest_first },
         Math.max(1, Math.min(limit, MAX_ROWS)));
       const { when } = await dates();
       return { counts: Object.fromEntries(counts), videos: list.map(v => {
@@ -158,51 +195,46 @@ export const TOOLS = {
     },
   }),
   read_video: tool({
-    doing: 'Reading the script', did: 'Read the script', about: 'One video in full: script and caption.',
+    doing: 'Reading the script', did: 'Read the script', about: 'One video in full: script, caption and its posts with their all-time numbers.',
     input: z.object({ ref: z.string().describe('A video ref from list_videos.') }),
     async run({ ref }, { refs }) {
       const found = await refs.find(ref);
       const row = found?.kind === 'videos' ? await video(found.item.id) : null;
       if (!row) return { error: 'Unknown video. Use list_videos first.' };
-      return { title: row.title, topic: row.tip, brand: row.niche, status: row.status, seconds: row.duration_seconds, hook: row.script?.hook, caption: row.script?.caption, script: row.script?.beats.map(b => b.narration) };
+      const [linked, { when }] = await Promise.all([row.post_ids.length ? postsById(row.post_ids) : [], dates()]);
+      const counters = await videoCounters(linked.filter(released), linked.filter(p => !released(p)).map(p => p.id));
+      return { posts: linked.map(p => {
+        const n = counters.get(p.id);
+        return { platform: platform(p.integration.providerIdentifier).name, state: state(p), time: when(p.publishDate), url: p.releaseURL, error: p.error, views: n?.views ?? null, likes: n?.likes ?? null, comments: n?.comments ?? null };
+      }), title: row.title, topic: row.tip, brand: row.niche, status: row.status, seconds: row.duration_seconds, hook: row.script?.hook, caption: row.script?.caption, script: row.script?.beats.map(b => b.narration) };
     },
   }),
   list_comments: tool({
     doing: 'Reading comments', did: 'Read comments',
     about: 'Viewer comments with their suggested or sent replies, newest first. review means waiting for the operator.',
-    input: z.object({ queue: z.enum(['review', 'issues', 'queued', 'all']), brand: BRAND, search: text('Words in the comment or video title. Null for any.') }),
-    async run({ queue, brand, search }, { refs, brands }) {
+    input: z.object({ queue: z.enum(['review', 'issues', 'queued', 'all']), brand: BRAND, platform: z.enum(['youtube', 'instagram', 'facebook']).nullable().describe('Null for all.'),
+      search: text('Words in the comment or video title. Null for any.'), page: z.number().int().min(1).nullable().describe(`${PAGE_SIZE} comments a page. Null for the first.`) }),
+    async run({ queue, brand, platform: network, search, page: asked }, { refs, brands }) {
       const match = brandOf(brands, brand);
       if (brand && !match) return { error: `No brand called ${brand}.` };
+      const wanted = asked ?? 1;
       const [{ rows, count, total }, control, { when }] = await Promise.all([
-        inbox({ states: QUEUES[queue], brand: match?.id, q: search ?? undefined, page: 1 }), commentControl(), dates(),
+        inbox({ states: QUEUES[queue], brand: match?.id, platform: network ?? undefined, q: search ?? undefined, page: wanted }), commentControl(), dates(),
       ]);
-      return { total, waiting: count(QUEUES.review), sending_paused: control.paused, comments: rows.map(c => {
+      return { total, page: wanted, pages: Math.ceil(total / PAGE_SIZE), waiting: count(QUEUES.review), sending_paused: control.paused, comments: rows.slice((wanted - 1) * PAGE_SIZE, wanted * PAGE_SIZE).map(c => {
         const item = refs.add('comments', commentItem(c));
         return { ref: item.ref, viewer_wrote: c.body.slice(0, 500), video: c.title, brand: c.brand, platform: platform(c.platform).name, time: when(c.occurred_at),
-          status: c.state, [c.state === 'review' ? 'suggested_reply' : 'reply']: c.response, link: item.href };
+          status: c.state, [c.state === 'review' ? 'suggested_reply' : 'reply']: c.response, ...(c.error && { error: c.error }), link: item.href };
       }) };
     },
   }),
   read_analytics: tool({
     doing: 'Checking the numbers', did: 'Checked the numbers',
     about: 'Views, likes, comments, followers and engagement by brand and account, compared with the period before, plus the top posts with their all-time numbers, how tags compare, the best hours to post and what stands out. Days are UTC. Null means the platform has not reported it, not zero.',
-    input: z.object({
-      from: text('First day, YYYY-MM-DD, up to two years back.'), to: text('Last day, YYYY-MM-DD. Null from and to give the last 30 days.'),
-      brand: BRAND, platform: z.enum(['youtube', 'instagram', 'facebook']).nullable().describe('Null for all.'),
-      tag: text('A post tag. Narrows posts only, not account totals. Null for all.'),
-    }),
-    async run({ from, to, brand, platform: network, tag }, { brands }) {
-      const match = brandOf(brands, brand);
-      if (brand && !match) return { error: `No brand called ${brand}.` };
-      const known = tag ? await tags() : [];
-      const label = known.find(t => t.name.toLowerCase() === tag?.trim().toLowerCase());
-      if (tag && !label) return { error: `No tag called ${tag}.${known.length ? ` There are: ${known.map(t => t.name).join(', ')}.` : ''}` };
-      const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today()), today(),
-        { brands: match ? [match.id] : [], platforms: network ? [network] : [], tag: label?.id ?? null });
-      if (!report) return { error: "The numbers can't be loaded right now." };
-      // The report ignores a filter that names no connected account, which would pass off everything as the answer.
-      if ((match && !report.filter.brands.length) || (network && !report.filter.platforms.length) || !report.accounts.length) return { error: 'No connected accounts match that.' };
+    input: z.object(REPORT),
+    async run(input, { brands }) {
+      const { report, error } = await reportFor(input, brands);
+      if (!report) return { error };
       const [insights, { when }] = await Promise.all([settle(loadInsights(report, today())), dates()]);
       const round = (n: number | null) => n == null ? null : Math.round(n * 10) / 10;
       const row = (r: typeof report.total) => ({ views: r.views, views_change_percent: round(r.change), likes: r.likes, comments: r.comments,
@@ -236,11 +268,13 @@ export const TOOLS = {
     },
   }),
   read_health: tool({
-    doing: 'Checking connections', did: 'Checked connections', about: 'Whether the social accounts and comment checks are working.',
+    doing: 'Checking connections', did: 'Checked connections', about: 'Whether publishing, the social accounts, comment checks and analytics are working. While publishing is stopped, nothing scheduled goes out.',
     input: z.object({}),
     async run() {
-      const [connected, replies, { when }] = await Promise.all([settle(channels()), settle(accounts()), dates()]);
+      const [clock, connected, replies, synced, { when }] = await Promise.all([settle(timer()), settle(channels()), settle(accounts()), settle(nativeSyncs()), dates()]);
       return {
+        publishing: clock ? { status: clock.stopped ? 'stopped' : 'working', last_checked: clock.last && when(clock.last) } : 'unknown',
+        analytics: synced?.accounts.map(a => ({ account: connected?.find(c => c.id === a.id)?.name, platform: platform(a.platform).name, last_updated: when(a.synced) })) ?? 'unknown',
         accounts: connected?.map(c => ({ account: c.name, platform: platform(c.identifier).name, status: c.disabled ? 'turned off' : c.reconnect ? 'needs reconnecting' : 'connected' })) ?? 'unknown',
         comment_checks: replies?.filter(a => a.mode !== 'off').map(a => ({ brand: a.brand, platform: platform(a.platform).name, last_checked: a.last_poll_at && when(a.last_poll_at), error: a.error })) ?? 'unknown',
       };

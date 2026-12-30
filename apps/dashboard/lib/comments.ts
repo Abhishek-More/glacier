@@ -2,6 +2,9 @@ import 'server-only';
 import type postgres from 'postgres';
 import { z } from 'zod';
 import { read } from './data';
+import { today } from './format';
+import { posts, settle } from './posts';
+import { isDemo } from './session';
 
 export const STATES = ['review', 'quarantined', 'pending', 'ready', 'sending', 'shadow', 'replied', 'failed', 'unknown', 'ignored'] as const;
 export type State = (typeof STATES)[number];
@@ -175,6 +178,17 @@ export const conversation = ({ id, channel_id, external_id, thread_id }: Comment
       and not (t.state = 'replied' and exists (select 1 from thread m where m.state in ('sent', 'own') and (m.external_id = t.reply_id or m.body = t.response)))
     order by at`];
 });
+
+/** Where a comment's post is on its platform, or null. */
+export async function commentUrl(c: Comment) {
+  if (await isDemo()) return c.preview_url;
+  if (c.platform === 'youtube') return `https://www.youtube.com/watch?v=${encodeURIComponent(c.post_id)}&lc=${encodeURIComponent(c.external_id)}`;
+  if (c.platform === 'facebook') return `https://www.facebook.com/${encodeURIComponent(c.post_id)}`;
+  if (c.platform !== 'instagram') return null;
+  const feed = await settle(posts(today()));
+  const url = feed?.find(p => p.integration.id === c.integration && p.releaseId === c.post_id)?.releaseURL;
+  return url && /^https:\/\/(www\.)?instagram\.com\//i.test(url) ? url : null;
+}
 
 /** A brand's library videos that can have replies of their own, and whether they do. */
 export const replyVideos = (brand: string) => read(tx => tx<{ id: string; title: string; has_bank: boolean }[]>`
