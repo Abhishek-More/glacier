@@ -1,5 +1,6 @@
 import 'server-only';
 import { isStudio, read, write } from './data';
+import { openai, refusal } from './openai';
 
 const MODEL = 'gpt-6-luna';
 // US dollars per million tokens.
@@ -63,10 +64,6 @@ async function overBudget() {
     : 'You’ve used this month’s AI allowance. It starts again on the 1st. Everything else in Glacier keeps working.';
 }
 
-type Answer = {
-  status?: string; output?: { content?: { text?: string }[] }[]; usage?: { input_tokens: number; output_tokens: number };
-};
-
 /** Edits a caption. Links, hashtags and disclosures never reach the model, so it can't change them. */
 export async function rewrite({ platform, text, how, ask, limit, disclosure }: Rewrite): Promise<Rewritten> {
   const fail = (message: string): Rewritten => ({ ok: false, message });
@@ -76,31 +73,24 @@ export async function rewrite({ platform, text, how, ask, limit, disclosure }: R
   const over = await overBudget();
   if (over) return fail(over);
   try {
-    const response = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
-      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: MODEL, store: false, reasoning: { effort: 'none' }, max_output_tokens: 4000, instructions: INSTRUCTIONS,
-        input: JSON.stringify({ request: how === 'custom' ? ask : REQUESTS[how], platform, limit, text: held }),
-        text: { format: { type: 'json_schema', name: 'caption', strict: true,
-          schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } } },
-      }),
-    });
-    if (!response.ok) {
-      console.error('OpenAI', response.status, (await response.text()).slice(0, 500));
-      return fail(response.status === 429 ? 'OpenAI is busy or out of credit. Try again in a minute.' : 'OpenAI refused the request.');
-    }
-    const { status, output, usage } = await response.json() as Answer;
+    const { status, output_text, usage } = await openai().responses.create({
+      model: MODEL, store: false, reasoning: { effort: 'none' }, max_output_tokens: 4000, instructions: INSTRUCTIONS,
+      input: JSON.stringify({ request: how === 'custom' ? ask : REQUESTS[how], platform, limit, text: held }),
+      text: { format: { type: 'json_schema', name: 'caption', strict: true,
+        schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } } },
+    }, { signal: AbortSignal.timeout(30_000) });
     if (usage) {
       const usd = (usage.input_tokens * PRICE.input + usage.output_tokens * PRICE.output) / 1e6;
       await write(tx => tx`insert into chat_spend (month, usd) values (date_trunc('month', now()), ${usd})
         on conflict (workspace_id, month) do update set usd = chat_spend.usd + excluded.usd`);
     }
     if (status === 'incomplete') return fail('That answer got too long. Shorten the caption first.');
-    const edited: unknown = JSON.parse(output?.flatMap(o => o.content ?? []).map(c => c.text ?? '').join('') ?? '').text;
+    const edited: unknown = JSON.parse(output_text).text;
     if (typeof edited !== 'string' || !edited.trim()) return fail('The rewrite came back empty. Try again.');
     return { ok: true, text: restore(edited, kept) };
   } catch (error) {
+    const refused = refusal(error);
+    if (refused) return fail(refused);
     console.error('Rewrite failed:', error);
     return fail('Couldn’t rewrite this right now. Your text is unchanged.');
   }

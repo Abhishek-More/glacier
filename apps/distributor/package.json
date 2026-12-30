@@ -2,7 +2,9 @@
   "name": "@glacier/distributor",
   "private": true,
   "type": "module",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "exports": {
     "./alerts": "./comments/alerts.mjs",
     "./analytics": "./analytics.mjs",
@@ -17,6 +19,7 @@
   "dependencies": {
     "@glacier/accounts": "workspace:*",
     "@glacier/storage": "workspace:*",
+    "openai": "7.82.1",
     "postgres": "^4.3.0"
   }
 }

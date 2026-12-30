@@ -1,3 +1,5 @@
+import OpenAI from 'openai';
+
 // Only our scripts feed bank generation, and viewer comments can only select an intent from it.
 // suggestReply is the exception: it reads the comment, so a person must always send what it writes.
 const MODEL = 'gpt-6-luna';
@@ -10,29 +12,22 @@ const MAX_NARRATION = 12_000;
 // US dollars per million tokens, developers.openai.com/api/docs/models/gpt-6-luna (checked 2026-12-24). Input as a cache write.
 const PRICE = { input: 0.125, output: 0.5 };
 
+let client;
+
 // `budget` (budget.mjs) is checked first and charged after. Without one the call is the operator's own.
 async function respond(name, instructions, input, schema, maxTokens, budget) {
-  const { OPENAI_API_KEY } = process.env;
-  if (!OPENAI_API_KEY) throw new Error('Set OPENAI_API_KEY in .env');
+  if (!process.env.OPENAI_API_KEY) throw new Error('Set OPENAI_API_KEY in .env');
   if (budget && !await budget.left()) throw new Error(`OpenAI ${name} skipped: this month's allowance is used up`);
-  const response = await fetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: MODEL, store: false, reasoning: { effort: 'none' }, max_output_tokens: maxTokens, instructions, input,
-      text: { format: { type: 'json_schema', name, strict: true, schema } },
-    }),
-    redirect: 'error', signal: AbortSignal.timeout(60_000),
-  });
-  if (!response.ok) throw new Error(`OpenAI ${name} failed (${response.status})`);
-  const body = await response.json();
+  // The worker tries again by itself, so the SDK doesn't. It would send OPENAI_PROJECT_ID along, which is for costs/cloud.mjs.
+  client ??= new OpenAI({ project: null, organization: null, maxRetries: 0, fetchOptions: { redirect: 'error' } });
+  const body = await client.responses.create({
+    model: MODEL, store: false, reasoning: { effort: 'none' }, max_output_tokens: maxTokens, instructions, input,
+    text: { format: { type: 'json_schema', name, strict: true, schema } },
+  }, { signal: AbortSignal.timeout(60_000) }).catch(error => { throw new Error(`OpenAI ${name} failed (${error.status ?? error.message})`); });
   if (budget && body.usage) await budget.spend((body.usage.input_tokens * PRICE.input + body.usage.output_tokens * PRICE.output) / 1e6);
   if (body.status !== 'completed') throw new Error(`OpenAI ${name} ${body.status ?? 'failed'}`);
-  const content = body.output?.find(item => item.type === 'message')?.content ?? [];
-  if (content.some(part => part.type === 'refusal')) throw new Error(`OpenAI ${name} refused`);
-  const text = content.find(part => part.type === 'output_text')?.text;
-  if (typeof text !== 'string') throw new Error(`OpenAI ${name} returned no text`);
-  return JSON.parse(text);
+  if (!body.output_text) throw new Error(`OpenAI ${name} refused or returned no text`);
+  return JSON.parse(body.output_text);
 }
 
 // Emoji sequences legitimately join with ZWJ; any other invisible or control character is suspicious.
