@@ -40,8 +40,8 @@ export async function runJob(request: Request, job: string, db: () => Db, tick =
     analytics: async () => ({ failed: await syncAnalytics(db()) }),
     async costs() {
       // The hourly tick also handles housekeeping, away from the publishing deadline.
-      const [ok] = await Promise.all([syncCosts(db(), new Date()), maintain(db())]);
-      return { ok };
+      const [ok, maintained] = await Promise.all([syncCosts(db(), new Date()), maintain(db())]);
+      return { ok: ok && maintained };
     },
   };
   const secret = process.env.CRON_SECRET;
@@ -54,7 +54,7 @@ export async function runJob(request: Request, job: string, db: () => Db, tick =
   try {
     const result = await JOBS[job]();
     console.info(JSON.stringify({ job, ms: Date.now() - start, result }));
-    return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
+    return Response.json(result, { status: 'ok' in result && result.ok === false ? 503 : 200, headers: { 'Cache-Control': 'no-store' } });
   } catch {
     console.error(JSON.stringify({ job, ms: Date.now() - start, failed: true }));
     return Response.json({ error: 'Job failed.' }, { status: 500 });
@@ -67,6 +67,7 @@ async function maintain(db: Db) {
     sweepUploads(db), sweepLibrary(db), sweepSignIns(db),
   ]);
   for (const result of results) if (result.status === 'rejected') console.error('Maintenance failed');
+  return results.every(result => result.status === 'fulfilled');
 }
 
 // Expired direct sessions cannot be finished. Keep the reservation until storage confirms cleanup.
@@ -122,4 +123,4 @@ async function sweepLibrary(db: Db) {
 }
 
 const removeAll = (files: { path: string }[]) =>
-  Promise.all(files.map(({ path }) => remove(path).catch(error => console.error('Could not delete an old upload:', error.message))));
+  Promise.all(files.map(({ path }) => remove(path)));

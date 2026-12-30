@@ -69,7 +69,7 @@ Each publish tick checks Postgres directly, so frequent ticks can keep a sleepin
 
 ## Overlapping runs
 
-Apply migration 057 before updating either runner. Stop the old comment runner before switching versions.
+Apply migrations 057 and 061 before updating either runner. The one-hour missed-post window restarts after a platform cooldown that delayed the post. Stop the old comment runner before switching versions.
 Analytics and comments claim each channel separately for up to six minutes. Failed channels back off for 5, 10, 20, 40 and then 60 minutes, checked on the next timer tick.
 A newly published post or queued reply can bring a healthy channel forward. A platform HTTP 429 sets a shared cooldown on that channel.
 The existing timer intervals and publishing claims still apply. Avoid running two schedulers.
