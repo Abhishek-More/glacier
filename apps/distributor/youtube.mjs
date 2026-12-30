@@ -13,7 +13,10 @@ async function get({ token }, url, params) {
   const response = await fetch(`${url}?${new URLSearchParams(params)}`, {
     headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(20_000),
   });
-  if (!response.ok) throw Object.assign(new Error(`YouTube ${url.split('/').at(-1)} HTTP ${response.status}`), { status: response.status });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw Object.assign(new Error(`YouTube ${url.split('/').at(-1)} HTTP ${response.status}`), { status: response.status, reason: body?.error?.errors?.[0]?.reason });
+  }
   return response.json();
 }
 
@@ -80,14 +83,29 @@ async function followers(db, account, now) {
   await saveFollowers(db, account, statistics.hiddenSubscriberCount ? null : count(statistics.subscriberCount));
 }
 
+/** Asks as the first of `accounts` that YouTube accepts, and drops the ones it refuses, such as a suspended channel. */
+async function asAny(accounts, resource, params) {
+  for (;;) {
+    try {
+      return await data(accounts[0], resource, params);
+    } catch (error) {
+      // Quotas are for all channels together, so another one wouldn't help.
+      const refused = error.status === 401 || (error.status === 403 && !/quota|limit/i.test(error.reason ?? ''));
+      if (!refused || accounts.length < 2) throw error;
+      accounts.shift();
+    }
+  }
+}
+
 /** The due videos of a workspace's channels, 50 to a request whichever channel they are on. */
 export async function counters(db, accounts, updates) {
   const channels = new Map(accounts.map(account => [account.id, account.external_id]));
   const posts = accounts.flatMap(account => updates.get(account.id) ?? []).sort((a, b) => b.published_at - a.published_at).slice(0, 2000);
+  const readers = [...accounts];
   let mismatched = 0;
   for (let i = 0; i < posts.length; i += 50) {
     const batch = posts.slice(i, i + 50);
-    const { items } = await data(accounts[0], 'videos', { part: 'snippet,statistics,status', id: batch.map(p => p.video_id).join(','),
+    const { items } = await asAny(readers, 'videos', { part: 'snippet,statistics,status', id: batch.map(p => p.video_id).join(','),
       fields: 'items(id,snippet(channelId,publishedAt),statistics(viewCount,likeCount,commentCount),status(privacyStatus))' });
     const videos = new Map(items.map(v => [v.id, v]));
     const rows = batch.flatMap(post => {

@@ -136,7 +136,8 @@ export async function saveAccount(sql: postgres.Sql, input: Owner & {
 /** A plain token that works now. Renews and stores YouTube access when needed; throws when the account must be reconnected. */
 export async function accessToken(sql: postgres.Sql, account: Account): Promise<string> {
   const { id, access_token, access_expires_at, refresh_token } = account;
-  if (access_token && (!access_expires_at || access_expires_at.getTime() - Date.now() > 120_000)) return unseal(access_token, account, 'access');
+  // Longer than any run, because the cover is set after an upload that can take minutes.
+  if (access_token && (!access_expires_at || access_expires_at.getTime() - Date.now() > 330_000)) return unseal(access_token, account, 'access');
   if (account.platform !== 'youtube' || !refresh_token) throw new SignInEnded('This sign-in expired.');
 
   const client = googleClient();

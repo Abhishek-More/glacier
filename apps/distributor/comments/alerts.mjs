@@ -34,9 +34,13 @@ async function send(to, message, id) {
   if (!response.ok) throw new Error(`Resend failed (${response.status}): ${(await response.text()).slice(0, 200)}`);
 }
 
-/** One pass over every workspace that asked for emails. `deliver(to, message, id)` is replaceable for tests. */
-export async function alerts(db, options = {}) {
-  for (const { workspace_id } of await db`select workspace_id from alert_settings`) {
+/**
+ * One pass over every workspace that asked for emails, longest waiting first. Starts none after `until` (ms).
+ * `deliver(to, message, id)` is replaceable for tests.
+ */
+export async function alerts(db, { until = Infinity, ...options } = {}) {
+  for (const { workspace_id } of await db`select workspace_id from alert_settings order by checked_at nulls first`) {
+    if (Date.now() > until) return;
     // Each query runs limited to the workspace, so nobody is emailed about someone else's posts.
     const sql = (...query) => within(db, workspace_id, null, tx => tx(...query));
     await check(sql, workspace_id, options).catch(error => console.error('Alert check failed for a workspace', error.message));
@@ -57,7 +61,8 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
     const sent = new Set((await sql`select key from alert_sends where key = any(${keys}::text[])`).map(r => r.key));
     const fresh = items.filter(i => !sent.has(i.key));
     if (!fresh.length) return;
-    await deliver(settings.email, { subject: subject(fresh), items: fresh, action, url: link(path(fresh)) }, `${workspace}:${fresh.map(i => i.key).sort().join()}`);
+    // `since` tells a problem that came back apart from one that is being sent again.
+    await deliver(settings.email, { subject: subject(fresh), items: fresh, action, url: link(path(fresh)) }, `${workspace}:${fresh.map(i => i.since ? `${i.key}:${+i.since}` : i.key).sort().join()}`);
     await sql`insert into alert_sends (key) select unnest(${fresh.map(i => i.key)}::text[]) on conflict do nothing`;
   }
   const cleared = (prefix, current) => sql`delete from alert_sends where starts_with(key, ${prefix}) and key <> all(${current.map(i => i.key)}::text[])`;
@@ -78,7 +83,7 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
             coalesce(v.script->>'title', v.narration->>'title') as title
           from posts p join accounts a on a.id = p.account_id left join videos v on v.id = p.video_id
           where p.publish_at between ${new Date(+now - 14 * DAY)} and ${new Date(+now + 2 * DAY)} order by p.publish_at, p.id`,
-        sql`select id, name, platform from accounts where reconnect and not disabled and disconnected_at is null order by created_at, id`,
+        sql`select id, name, platform, updated_at from accounts where reconnect and not disabled and disconnected_at is null order by created_at, id`,
       ]);
       // The publisher marks a late post as failed itself. When it stops running, nothing else would say so.
       const stuck = p => p.state === 'queued' && p.publish_at < now - HOUR / 2 && p.publish_at > since;
@@ -107,7 +112,7 @@ async function check(sql, workspace, { now = new Date(), deliver = send }) {
       if (settings.channel_disconnected) {
         const broken = signedOut.map(c => {
           const queued = posts.filter(p => p.account_id === c.id && p.state === 'queued' && p.publish_at > now).length;
-          return { key: `channel:${c.id}`, title: `${c.name} on ${NAMES[c.platform]}`,
+          return { key: `channel:${c.id}`, since: c.updated_at, title: `${c.name} on ${NAMES[c.platform]}`,
             detail: queued ? `${plural(queued, 'post')} in the next 2 days can’t go out.` : 'New posts can’t go out.' };
         });
         await cleared('channel:', broken);

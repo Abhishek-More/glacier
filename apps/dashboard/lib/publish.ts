@@ -8,7 +8,7 @@ import { write } from './data';
 import { count, platform, zoneLabel } from './format';
 import { platformOptions, PostOptions } from './post-options';
 import { currentChannels } from './posts';
-import { expireDue, syncVideo } from './queue';
+import { expireDue, keepUploads, syncVideo } from './queue';
 import { setTags } from './tags';
 import { knownZone, zone } from './zone';
 
@@ -101,6 +101,7 @@ export async function publishPosts(input: PublishRequest, approval: boolean, sho
 }
 
 async function add(tx: postgres.TransactionSql, { requestId, source, brandId, tags, cover, madeWithAi, type, destinations, firstComment }: z.output<typeof Input>, times: Date[], approval: boolean) {
+  await keepUploads(tx);
   let media: string;
   const videoId = 'videoId' in source ? source.videoId : null;
   if ('videoId' in source) {

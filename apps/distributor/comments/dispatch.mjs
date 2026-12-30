@@ -41,6 +41,11 @@ async function decide(sql, channel, job, post, own) {
   if (job.manual) return { intent: null, text: job.response };
   if (own) return { intent: null, text: own };
   if (job.external_id && !(post.newest && automatic(channel, job))) return { state: 'review' };
+  if (job.external_id) {
+    const [answered] = await sql`select 1 from comments where channel_id = ${channel.channel_id} and thread_id = ${job.external_id} and state = 'own' limit 1`;
+    // Someone already replied on the platform itself.
+    if (answered) return { state: 'review' };
+  }
   if (job.author_id) {
     const [frequent] = await sql`select 1 from comments where channel_id = ${channel.channel_id}
       and author_id = ${job.author_id} and state in ('replied','unknown','shadow')
@@ -89,7 +94,8 @@ async function send(sql, channel, api, job, own) {
       from comments where channel_id = ${s.channel_id} and state in ('sent','replied','unknown')
         and updated_at > now() - interval '24 hours'`;
     // A person can keep a conversation going past the limit per viewer.
-    if (limits.total >= s.daily_limit || (!job.manual && limits.viewer >= 3)) return finish(tx, job, 'review', 'Daily limit reached.');
+    // The inbox doesn't show first comments, so one waits for room instead of for a person.
+    if (limits.total >= s.daily_limit || (!job.manual && limits.viewer >= 3)) return finish(tx, job, job.external_id ? 'review' : 'pending', 'Daily limit reached.');
     let id;
     try {
       id = await api.send(job.post_id, job.external_id, job.response, job.thread_id);

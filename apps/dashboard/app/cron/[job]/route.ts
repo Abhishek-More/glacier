@@ -14,11 +14,12 @@ const RUN_MS = 270_000;
 const JOBS: Record<string, () => Promise<object>> = {
   publish: () => tick(RUN_MS),
   async comments() {
-    const { RESEND_API_KEY, TOKEN_KEY, OPENAI_API_KEY } = process.env;
+    const { RESEND_API_KEY, TOKEN_KEY, OPENAI_API_KEY } = process.env, start = Date.now();
     // Email alerts need no connected accounts, so they go out even while comments are off, and first, so nothing delays them.
-    if (RESEND_API_KEY) await alerts(systemDb()).catch((error: Error) => console.error('Alert check failed', error.message));
+    if (RESEND_API_KEY) await alerts(systemDb(), { until: start + 60_000 }).catch((error: Error) => console.error('Alert check failed', error.message));
     if (!TOKEN_KEY || !OPENAI_API_KEY) return { off: true };
-    return { ran: await syncComments(systemDb(), Date.now() + 210_000) };
+    // From the start, so slow emails can't push a reply past maxDuration while it is being sent.
+    return { ran: await syncComments(systemDb(), start + 210_000) };
   },
   analytics: async () => ({ failed: await syncAnalytics(systemDb()) }),
   costs: async () => ({ ok: await syncCosts(systemDb(), new Date()) }),

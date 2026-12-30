@@ -10,8 +10,11 @@ const PLATFORMS: Record<Platform, (job: Job) => Promise<Release>> = { youtube, f
 const COVERS: Partial<Record<Platform, (job: Job, id: string, image: Blob) => Promise<void>>> = { youtube: youtubeCover, facebook: facebookCover };
 // Retries after 2, 4, 8, 16 and 32 minutes, then a person decides.
 const ATTEMPTS = 6;
-// ponytail: five at once keeps a run inside its time; the rest go out on the next minute.
+// Five at once keeps a run inside its time. It takes five more for a minute, and then the next run does, so a busy hour isn't
+// held to five posts a minute.
+// ponytail: more than an hour of posts in line still counts as missed below. Take more at once if a workspace ever queues thousands.
 const BATCH = 5;
+const TAKE_MS = 60_000;
 
 // Files this app serves itself are read over loopback: a home network often can't reach its own public address.
 function readable(url: string) {
@@ -51,19 +54,8 @@ export async function nextDue(sql: postgres.Sql): Promise<Date | null> {
   return at;
 }
 
-/**
- * Publishes what is due and carries on with posts a platform is still processing. Safe to call at any time and more than
- * once: each post belongs to one run, and a crashed run's posts are picked up when its claim ends.
- * `ms` is how long this run may take; claims outlast it.
- */
-export async function publishDue(sql: postgres.Sql, ms: number): Promise<Summary> {
-  // After a long outage a burst of old posts would be worse than none, so a person picks new times.
-  const missed = await sql`
-    update posts set state = 'failed', updated_at = now(),
-      error = 'Glacier wasn’t running when this was due, so it didn’t go out. Publish it now or pick a new time.'
-    where state = 'queued' and publish_at < now() - interval '1 hour'`;
-  const claim = randomUUID();
-  const posts = await sql<Post[]>`
+/** The next few due posts, which now belong to `claim`. */
+const take = (sql: postgres.Sql, claim: string, ms: number) => sql<Post[]>`
     update posts set state = 'publishing', claim = ${claim}, claimed_until = now() + ${ms + 60_000} * interval '1 millisecond', updated_at = now()
     where id in (
       select p.id from posts p join (
@@ -78,14 +70,29 @@ export async function publishDue(sql: postgres.Sql, ms: number): Promise<Summary
         and p.state in ('queued', 'publishing') and (p.claimed_until is null or p.claimed_until < now())
       order by next.turn, next.due limit ${BATCH} for update of p skip locked)
     returning id, account_id, title, caption, visibility, made_with_ai, options, media_url, cover_url, cover_ms, upload, upload_started_at, attempts`;
-  const signal = AbortSignal.timeout(ms);
-  // One post losing the database must not cut the others short. Its claim ends and the next run asks the platform.
-  const results = await Promise.allSettled(posts.map(post => publish(sql, post, claim, signal)));
+
+/**
+ * Publishes what is due and carries on with posts a platform is still processing. Safe to call at any time and more than
+ * once: each post belongs to one run, and a crashed run's posts are picked up when its claim ends.
+ * `ms` is how long this run may take; claims outlast it.
+ */
+export async function publishDue(sql: postgres.Sql, ms: number): Promise<Summary> {
+  // After a long outage a burst of old posts would be worse than none, so a person picks new times.
+  const missed = await sql`
+    update posts set state = 'failed', updated_at = now(),
+      error = 'Glacier wasn’t running when this was due, so it didn’t go out. Publish it now or pick a new time.'
+    where state = 'queued' and publish_at < now() - interval '1 hour'`;
+  const signal = AbortSignal.timeout(ms), until = Date.now() + TAKE_MS;
   const summary: Summary = { published: 0, waiting: 0, failed: missed.count };
-  for (const result of results) {
-    if (result.status === 'rejected') console.error('Could not record a post:', result.reason);
-    summary[result.status === 'fulfilled' ? result.value : 'waiting']++;
-  }
+  do {
+    const claim = randomUUID(), posts = await take(sql, claim, ms);
+    if (!posts.length) break;
+    // One post losing the database must not cut the others short. Its claim ends and the next run asks the platform.
+    for (const result of await Promise.allSettled(posts.map(post => publish(sql, post, claim, signal)))) {
+      if (result.status === 'rejected') console.error('Could not record a post:', result.reason);
+      summary[result.status === 'fulfilled' ? result.value : 'waiting']++;
+    }
+  } while (Date.now() < until);
   return summary;
 }
 

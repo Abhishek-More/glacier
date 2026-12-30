@@ -1,4 +1,5 @@
 import { accessToken, metaProof } from '@glacier/accounts';
+import { inLanes } from '../lanes.mjs';
 import { title } from '../native-posts.mjs';
 import { provider } from './providers.mjs';
 import { draftBank, suggestReply } from './ai.mjs';
@@ -8,6 +9,10 @@ import { dispatch } from './dispatch.mjs';
 const HOUR = 3_600_000;
 const MONTH = 30 * 24 * HOUR;
 const FULL_PASS = 4 * HOUR;
+// Kept back from loading and sending, so suggested replies are written even when there are more channels than time.
+const SUGGEST_MS = 30_000;
+// Channels worked through at the same time. Sending holds a database connection, so keep this below systemDb()'s in apps/dashboard/lib/db.ts.
+const LANES = 4;
 
 function samePost(platform, post, release) {
   if (post.id === release.releaseId || post.aliases?.includes(release.releaseId)) return true;
@@ -25,7 +30,7 @@ function samePost(platform, post, release) {
 // Posts that went out in the last 31 days, by account id.
 async function published(sql) {
   const posts = await sql`
-    select id, account_id, publish_at, title, media_url, release_id as "releaseId", release_url as "releaseURL", video_id as "videoId",
+    select id, account_id, publish_at, coalesce(published_at, publish_at) as out_at, title, media_url, release_id as "releaseId", release_url as "releaseURL", video_id as "videoId",
       first_comment as "firstComment" from posts
     where state = 'published' and publish_at between now() - interval '31 days' and now()
       and (release_id is not null or release_url is not null)`;
@@ -40,7 +45,7 @@ const firstFrom = (s, post) => post.firstComment ? s.enabled_at : s.first_enable
 
 // Facebook and Instagram take one request per post, so their older posts wait for a full pass over the last 30 days.
 // YouTube lists a whole channel at once.
-async function ingest(sql, s, api, recent, now) {
+async function ingest(sql, s, api, recent, now, until) {
   for (const post of recent.values()) {
     const from = firstFrom(s, post);
     if (!post.newest || !post.released || !from || !(new Date(post.publishedAt) > from)) continue;
@@ -54,6 +59,8 @@ async function ingest(sql, s, api, recent, now) {
   const posts = [...recent.values()].filter(p => full || p.newest || s.platform === 'youtube').map(p => p.id);
   if (posts.length) {
     for await (const comment of api.threads(since, posts, full)) {
+      // Not marked as read, so the next run reads it again. The other channels go first then.
+      if (Date.now() > until) return;
       const post = recent.get(comment.postId);
       if (!post || !comment.id) continue;
       // Facebook leaves the author out of most viewers' comments, but never out of the Page's own.
@@ -213,20 +220,24 @@ async function run(sql, until) {
       and not p.comments_paused order by s.last_sync_at nulls first`;
   if (!channels.length) return;
   const releases = await published(sql);
-  for (const channel of channels) {
-    if (Date.now() > until) return;
+  // ponytail: one run handles hundreds of channels. Past that they are read less often, never skipped; then start one run per workspace.
+  const enough = until - SUGGEST_MS;
+  await inLanes(channels, LANES, enough, async channel => {
     const key = channel.integration_id;
     const posts = releases.get(key) ?? [];
     const firstDue = posts.some(p => {
       const from = firstFrom(channel, p);
-      return !!from && Date.parse(p.publishDate) > +from;
+      // A post from before the last sync has its row already, and `queued` says whether that one still waits.
+      return !!from && Date.parse(p.publishDate) > +from && !(channel.last_sync_at - p.out_at > 10 * 60_000);
     });
-    if (!firstDue && !channel.queued && !channel.poll_due) continue;
+    if (!firstDue && !channel.queued && !channel.poll_due) return;
+    // Before trying, so a channel that fails or runs out of time doesn't go first again.
+    await sql`update comment_settings set last_sync_at = now() where channel_id = ${channel.channel_id}`;
     try {
       const account = await linked(sql, channel);
       if (!account) {
         await sql`update comment_settings set error = ${connectionError} where channel_id = ${channel.channel_id}`;
-        continue;
+        return;
       }
       const api = await connect(sql, account);
       // A slow batch can outlive a disconnect or a new sign-in. A routine YouTube renewal is neither.
@@ -241,12 +252,12 @@ async function run(sql, until) {
         recent.set(post.id, { ...post, newest: index < 5, videoId: release?.videoId ?? null, released: !!release,
           title: title(release?.title || post.text), preview: release?.media_url ?? null, firstComment: release?.firstComment ?? '' });
       }
-      await ingest(sql, channel, api, recent, now);
+      await ingest(sql, channel, api, recent, now, enough);
       const jobs = await sql`select * from comments where channel_id = ${channel.channel_id}
         and state in ('pending','ready') order by external_id is not null, created_at limit 100`;
       let failed = false;
       for (const job of jobs) {
-        if (Date.now() > until) break;
+        if (Date.now() > enough) break;
         try {
           const canonical = [...recent.values()].find(p => p.aliases?.includes(job.post_id));
           if (canonical && !recent.has(job.post_id)) job.post_id = canonical.id;
@@ -257,19 +268,18 @@ async function run(sql, until) {
           console.error('Comment processing failed', job.id);
         }
       }
-      await sql`update comment_settings set last_sync_at = ${now},
-        error = ${failed ? 'Some comments could not be checked. Retrying on the next sweep.' : null}
+      await sql`update comment_settings set error = ${failed ? 'Some comments could not be checked. Retrying on the next sweep.' : null}
         where channel_id = ${channel.channel_id}`;
     } catch (error) {
       if (error.limited) {
         await sql`update comment_settings set limited_until = now() + interval '1 hour',
           error = 'Platform quota reached. Waiting an hour before retrying.' where channel_id = ${channel.channel_id}`;
-        continue;
+        return;
       }
       console.error('Native sync failed for integration', key, error.message);
       await sql`update comment_settings set error = 'Native sync failed. Check account access and quota.' where channel_id = ${channel.channel_id}`;
     }
-  }
+  });
   await suggest(sql, until);
   await generate(sql, until);
 }

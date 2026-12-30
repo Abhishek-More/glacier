@@ -7,7 +7,7 @@ import { platform } from '../../lib/format';
 import { platformOptions, PostOptions } from '../../lib/post-options';
 import { editProblem, LEAD_MS, mayChange, postProblem, same, textProblem, type Operation } from '../../lib/post-rules';
 import { postRows, toPost } from '../../lib/posts';
-import { expireDue, syncVideo } from '../../lib/queue';
+import { expireDue, keepUploads, syncVideo } from '../../lib/queue';
 import { can, requireWrite } from '../../lib/studio';
 import { setTags } from '../../lib/tags';
 import { MAX_CHANNELS } from './new/types';
@@ -154,6 +154,7 @@ export async function changePosts(input: z.input<typeof Changes>): Promise<Resul
 /** Saves a video's posts, all or none. Their states stay as they are, except that a failed post with a new time is scheduled again. */
 export async function saveVideo(input: SaveInput): Promise<Result> {
   return run(Save, input, 'Check the post details.', async (tx, { posts: seen, tags, firstComment, cover, at, schedule, uploadId }, editor) => {
+    if (uploadId || cover) await keepUploads(tx);
     const posts = await lock(tx, seen.map(p => p.id));
     const file = async (id: string, kind: 'video' | 'cover') => {
       const [row] = await tx<{ path: string }[]>`select path from manual_uploads where id = ${id} and kind = ${kind}`;

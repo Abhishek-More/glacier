@@ -2,6 +2,7 @@ import { accessToken } from '@glacier/accounts';
 import * as facebook from './facebook.mjs';
 import { cleanup, tick } from './history.mjs';
 import * as instagram from './instagram.mjs';
+import { inLanes } from './lanes.mjs';
 import { dropPosted } from './native-posts.mjs';
 import { videoUpdates } from './video-counters.mjs';
 import * as youtube from './youtube.mjs';
@@ -18,18 +19,6 @@ const connected = db => db`select a.*,
     (select max(listed_at) from native_posts where integration_id = a.id) as listed_at,
     (select max(synced_at) from audience where integration_id = a.id) as audience_at
   from accounts a where not disabled and not reconnect and disconnected_at is null order by followers_at nulls first, id`;
-
-/** Works through `items`, `lanes` at a time, and starts none after `until`. */
-async function inLanes(items, lanes, until, work) {
-  const queue = items.values();
-  await Promise.all(Array.from({ length: lanes }, async () => {
-    while (Date.now() < until) {
-      const { done, value } = queue.next();
-      if (done) return;
-      await work(value);
-    }
-  }));
-}
 
 /**
  * Post counters, follower totals and daily numbers that are due, then what can wait: older history, details, videos posted

@@ -7,7 +7,8 @@ import type { PostDetails } from '../model';
 /** ?id= once for each post of a video. Reads through read(), so it only finds posts of the workspace that asks. */
 export async function GET(request: NextRequest) {
   const ids = request.nextUrl.searchParams.getAll('id');
-  if (!ids.length || ids.length > 100) return Response.json({ error: 'Ask for 1 to 100 posts.' }, { status: 400 });
+  // Postgres refuses text with a null character.
+  if (!ids.length || ids.length > 100 || ids.some(id => id.includes('\0'))) return Response.json({ error: 'Ask for 1 to 100 posts.' }, { status: 400 });
   const [posts, tags] = await Promise.all([postsById(ids), postTags(ids)]);
   const counters = await videoCounters(posts.filter(released));
   return Response.json(posts.map((p): PostDetails => ({
