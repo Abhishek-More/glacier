@@ -17,6 +17,8 @@ const CHECKS = {
   }])),
   'signing in leads to Google': async () => {
     const response = await open('/auth/google'), to = response.headers.get('location') ?? '';
+    // Signing in only works at the public address, so a version that isn't there yet sends people to it.
+    if (VERCEL_BYPASS && to.endsWith('/auth/google')) return;
     if (!to.startsWith('https://accounts.google.com/')) return `answered ${response.status} and led to ${to || 'nowhere'}`;
   },
   'the timer is set up, and closed to strangers': async () => {
