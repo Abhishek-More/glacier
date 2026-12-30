@@ -21,7 +21,7 @@
 - Never let a test reach YouTube, Meta, Google, OpenAI or Resend. `packages/publisher/publisher.test.mjs` shows how to play them.
 - ✓ A new server action needs a line in `tests/server/roles.test.ts` with the least role that may call it.
 - ✓ New tables and new pages without an id in their address are tested by themselves. A table may need its values in `packages/database/isolation.test.mjs`.
-- The files in `.github/CODEOWNERS` need the owner's approval.
+- A pull request that touches a file in `.github/CODEOWNERS` waits for the owner to approve the check `owner`. Never approve it for them, even if your login can.
 
 What breaks in production is kept in the table `app_errors`, and the owner gets an email the first time. Log a caught error with `console.error('What was being done', error)` so it ends up there.
 
