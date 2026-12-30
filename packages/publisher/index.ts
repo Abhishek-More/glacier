@@ -85,7 +85,12 @@ export async function publishDue(db: Db, ms: number): Promise<Summary> {
   const missed = await db.update(posts).set({
     state: 'failed', updated_at: sql`now()`,
     error: 'Glacier wasn’t running when this was due, so it didn’t go out. Publish it now or pick a new time.',
-  }).where(and(eq(posts.state, 'queued'), lt(posts.publish_at, sql`now() - interval '1 hour'`)));
+  }).where(and(eq(posts.state, 'queued'), lt(posts.publish_at, sql`now() - interval '1 hour'`),
+    // Give the timer its normal hour from the end of a cooldown that overlapped
+    // the original publishing window, even when another channel wakes it sooner.
+    sql`not exists (select from channel_limits l where l.account_id = ${posts.account_id}
+      and l.limited_until >= now() - interval '1 hour'
+      and (l.limited_from is null or l.limited_from <= ${posts.publish_at} + interval '1 hour'))`));
   const signal = AbortSignal.timeout(ms), until = Date.now() + TAKE_MS;
   const summary: Summary = { published: 0, waiting: 0, failed: missed.count };
   do {
