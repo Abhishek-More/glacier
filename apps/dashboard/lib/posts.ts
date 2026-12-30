@@ -1,6 +1,7 @@
 import 'server-only';
 import { and, eq, gte, inArray, isNull, lt, sql, type Db, type Tx } from '@glacier/database';
 import { accounts, posts as postTable, publisher_health } from '@glacier/database/schema';
+import { readQueueHealth } from '@glacier/publisher';
 import { cache } from 'react';
 import { read } from './data';
 import { demoChannels, demoPosts } from './demo';
@@ -72,6 +73,12 @@ export const timer = cache(() => read(async tx => {
   const [row] = await tx.select({ last_seen: publisher_health.last_seen }).from(publisher_health);
   return { last: row?.last_seen ?? null, stopped: !row || Date.now() - row.last_seen.getTime() > TIMER_MS };
 }));
+
+/** Only the current workspace. A signed-out demo has no queue, leases or provider limits. */
+export const queueHealth = cache(async () => {
+  if (await isDemo()) return null;
+  return read(readQueueHealth);
+});
 
 /** `from` + columns for a Post; append `where ...`. Aliases p, a, m. Not for the demo, which has no members. */
 export const postRows = sql`

@@ -1,7 +1,7 @@
 import { RateLimit, throttle } from '@glacier/accounts/jobs';
 import { randomUUID } from 'node:crypto';
 import { accessToken, metaProof, SignInEnded, type Account, type Platform } from '@glacier/accounts';
-import { and, eq, lt, reason, sql, type Db } from '@glacier/database';
+import { and, eq, lt, reason, sql, type Db, type Tx } from '@glacier/database';
 import { accounts, posts } from '@glacier/database/schema';
 import { facebook, facebookCover, instagram } from './meta.ts';
 import { call, Refused, SignedOut, type Job, type Release, type Upload } from './platform.ts';
@@ -171,4 +171,30 @@ async function publish(db: Db, post: Post, claim: string, signal: AbortSignal): 
     }).where(mine);
     return 'waiting';
   }
+}
+
+/** Run inside the member's workspace. A crashed first attempt has zero retries.
+ * Count it as due after both the lease and any scheduled wait have ended. */
+export async function readQueueHealth(tx: Tx) {
+  const [summary] = await tx.execute<{
+    due: number; retrying: number; failed: number; live: number; oldest_seconds: number | null;
+    limited: number; sync_errors: number;
+  }>(sql`with waiting as (
+    select state, attempts, published_at, updated_at,
+      case when state in ('queued', 'publishing') then
+        greatest(case when state='queued' then publish_at else coalesce(next_at,publish_at) end,
+                 claimed_until, l.limited_until) end as due_at
+    from posts p left join channel_limits l on l.account_id=p.account_id
+    where state in ('queued','publishing') or
+      (state='failed' and updated_at >= now()-interval '24 hours') or
+      (state='published' and published_at >= now()-interval '24 hours'))
+    select count(*) filter (where due_at <= now())::int as due,
+      count(*) filter (where state='publishing' and attempts>0)::int as retrying,
+      count(*) filter (where state='failed')::int as failed,
+      count(*) filter (where state='published')::int as live,
+      extract(epoch from now()-min(due_at) filter (where due_at <= now()))::int as oldest_seconds,
+      (select count(*)::int from channel_limits where limited_until > now()) as limited,
+      (select count(distinct account_id)::int from channel_jobs where failures>0) as sync_errors
+    from waiting`);
+  return summary;
 }
