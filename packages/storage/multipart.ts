@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   AbortMultipartUploadCommand, CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand,
-  GetObjectCommand, ListPartsCommand, S3Client, UploadPartCommand,
+  GetObjectCommand, ListObjectsV2Command, ListPartsCommand, S3Client, UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
@@ -19,10 +19,10 @@ export const directUploads = () => !!client && process.env.R2_DIRECT_UPLOADS ===
 const timeout = () => ({ abortSignal: AbortSignal.timeout(30000) });
 const length = (size: number, i: number) => Math.min(PART, size - PART * i);
 
-export async function startMultipart(size: number) {
+export async function startMultipart(size: number, Key = randomBytes(16).toString('hex') + '.mp4') {
   if (!client || !directUploads()) throw new Error('Direct uploads are disabled');
   const storage = client;
-  const Key = randomBytes(16).toString('hex') + '.mp4';
+  if (!/^[a-f0-9]{32}\.mp4$/.test(Key)) throw new Error('Invalid storage key');
   const { UploadId } = await storage.send(new CreateMultipartUploadCommand({ Bucket, Key, ContentType: 'video/mp4' }), timeout());
   if (!UploadId) throw new Error('Missing upload session');
   try {
@@ -84,4 +84,21 @@ export async function finishMultipart(Key: string, UploadId: string, size: numbe
     throw new Error('Invalid MP4');
   }
   return `${base!.replace(/\/+$/, '')}/${Key}`;
+}
+
+/** A partial listing must never replace the last successful storage audit. */
+export async function inventory() {
+  if (!client || !base) throw new Error('Missing R2 configuration');
+  let token: string | undefined;
+  const files: { path: string; bytes: number }[] = [];
+  do {
+    const result = await client.send(new ListObjectsV2Command({ Bucket, ContinuationToken: token }), timeout());
+    for (const { Key, Size } of result.Contents ?? []) {
+      if (!Key || Size == null) throw new Error('Incomplete storage listing');
+      files.push({ path: base.replace(/\/+$/, '') + '/' + Key, bytes: Size });
+    }
+    token = result.NextContinuationToken;
+    if (result.IsTruncated && !token) throw new Error('Incomplete storage listing');
+  } while (token);
+  return files;
 }

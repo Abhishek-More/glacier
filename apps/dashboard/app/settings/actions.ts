@@ -2,7 +2,6 @@
 
 import { and, eq, inArray, isNull, ne, reason, refusal, sql } from '@glacier/database';
 import { alert_settings, members, posts, workspaces } from '@glacier/database/schema';
-import { remove } from '@glacier/storage';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { ALERTS } from '../../lib/alerts';
@@ -162,7 +161,6 @@ export async function removePerson(_: string, form: FormData): Promise<string> {
   const id = form.get('id');
   if (typeof id !== 'string' || !z.uuid().safeParse(id).success) return 'Reload the page and try again.';
   if (form.get('confirm') !== 'on') return 'Confirm that this deletes everything.';
-  let files: { path: string }[];
   try {
     const found = await systemDb().transaction(async tx => {
       const [customer] = await tx.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.id, id), eq(workspaces.studio, false))).for('update');
@@ -170,20 +168,41 @@ export async function removePerson(_: string, form: FormData): Promise<string> {
       // Locked, so the publisher can't start one of these while they are deleted.
       const waiting = await tx.select({ state: posts.state }).from(posts).where(and(eq(posts.workspace_id, id), inArray(posts.state, ['queued', 'publishing']))).for('update');
       if (waiting.some(p => p.state === 'publishing')) return 'busy';
-      const uploads = await tx.execute<{ path: string }>(sql`select file.path from manual_uploads u cross join lateral (values (u.path), (u.still_url)) file(path)
-        where u.workspace_id = ${id} and file.path is not null`);
+      // The cleanup queue survives the cascade. Remove retained stills with the workspace too.
       await tx.delete(workspaces).where(eq(workspaces.id, id));
-      return uploads;
+      await tx.execute(sql`update storage_cleanup set due=now() where workspace_id=${id}`);
+      return true;
     });
     if (!found) return 'This person was already removed.';
     if (found === 'busy') return 'One of their posts is going out right now. Try again in a few minutes.';
-    files = found;
   } catch (error) {
     console.error(error);
     return 'Could not remove them. Nothing was changed. Try again.';
   }
   expireDue();
-  await Promise.all(files.map(({ path }) => remove(path).catch(error => console.error('Could not delete an upload:', error.message))));
   revalidatePath('/settings');
   return '';
+}
+
+/** Operator only. Limits are expressed as decimal MB, stored as integer bytes. */
+export async function changeStorage(_: Result, form: FormData): Promise<Result> {
+  const refused = await notOperator();
+  if (refused) return { ok: false, text: refused };
+  const scope = form.get('scope'), id = form.get('id'), raw = form.get('limit');
+  if (typeof raw !== 'string' || !/^\d{1,7}(\.\d{1,6})?$/.test(raw) || typeof id !== 'string' ||
+      (scope === 'global' ? id !== 'all' : !z.uuid().safeParse(id).success)) {
+    return { ok: false, text: 'Enter a nonnegative amount in MB.' };
+  }
+  const bytes = Math.round(Number(raw) * 1e6);
+  if (bytes > (scope === 'global' ? 9e9 : 1e12)) return { ok: false, text: 'That limit is too high.' };
+  const changed = await systemDb().transaction(async tx => {
+    await tx.execute(sql`select singleton from storage_policy for update`);
+    if (scope === 'global') return tx.execute(sql`update storage_policy set capacity=${bytes} returning singleton`);
+    if (scope === 'workspace') return tx.update(workspaces).set({ storage_limit: bytes }).where(eq(workspaces.id, id)).returning({ id: workspaces.id });
+    if (scope === 'member') return tx.update(members).set({ storage_limit: bytes }).where(eq(members.id, id)).returning({ id: members.id });
+    return null;
+  });
+  if (!changed?.length) return { ok: false, text: 'Reload the page and try again.' };
+  revalidatePath('/settings');
+  return { ok: true, text: 'Limit saved.' };
 }

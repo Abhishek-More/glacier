@@ -16,12 +16,20 @@ type Body = ReadableStream<Uint8Array>;
 /** Whether R2 or a local folder is configured. */
 export const storageReady = () => !!publicUrl;
 
+export const storageBucket = () => r2 ? r2.account + '/' + r2.bucket : null;
+export function storagePath(kind: 'mp4' | 'jpg') {
+  if (!publicUrl) throw new Error('Media storage is not configured.');
+  return publicUrl.replace(/\/+$/, '') + '/' + randomBytes(16).toString('hex') + '.' + kind;
+}
+
 /** Stores an MP4, or a JPEG cover, under a new random name and returns its public URL. Throws unless exactly `size` bytes were stored. */
-export async function store(file: { size: number; body: Body | Blob }, kind: 'mp4' | 'jpg' = 'mp4'): Promise<string> {
+export async function store(file: { size: number; body: Body | Blob }, kind: 'mp4' | 'jpg' = 'mp4', path = storagePath(kind)): Promise<string> {
   if (!publicUrl) {
     throw new Error('Set CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_ACCESS_KEY, CLOUDFLARE_SECRET_ACCESS_KEY, CLOUDFLARE_BUCKETNAME and CLOUDFLARE_BUCKET_URL, or UPLOAD_DIRECTORY and MEDIA_URL');
   }
-  const key = `${randomBytes(16).toString('hex')}.${kind}`;
+  const key = path.slice(path.lastIndexOf('/') + 1);
+  if (!/^[a-f0-9]{32}\.(mp4|jpg)$/.test(key) || !key.endsWith('.' + kind) ||
+      path !== publicUrl.replace(/\/+$/, '') + '/' + key) throw new Error('Invalid storage reservation');
   // fetch adds its own Content-Length to a Blob, which would double ours.
   const body = file.body instanceof Blob ? file.body.stream() : file.body;
   const type = kind === 'jpg' ? 'image/jpeg' : 'video/mp4';
@@ -35,7 +43,7 @@ export async function store(file: { size: number; body: Body | Blob }, kind: 'mp
 export async function remove(url: string) {
   const key = url.slice(url.lastIndexOf('/') + 1);
   // Only names store() makes, or the ten letters and digits Postiz used before it, so nothing else in the bucket or folder can be deleted.
-  if (!publicUrl || !url.startsWith(publicUrl.replace(/\/+$/, '')) || !/^([0-9a-f]{32}|[0-9A-Za-z]{10})\.(mp4|jpg)$/.test(key)) throw new Error('Not a stored file');
+  if (!publicUrl || url !== publicUrl.replace(/\/+$/, '') + '/' + key || !/^([0-9a-f]{32}|[0-9A-Za-z]{10})\.(mp4|jpg)$/.test(key)) throw new Error('Not a stored file');
   await (r2 ? request(r2, 'DELETE', key) : rm(`${directory}/${key}`, { force: true }));
 }
 

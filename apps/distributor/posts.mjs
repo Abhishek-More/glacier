@@ -1,7 +1,7 @@
 import { openAsBlob } from 'node:fs';
-import { and, inArray, isNull, sql } from '@glacier/database';
+import { and, inArray, isNull, sql, recordUpload, reserveUpload, within } from '@glacier/database';
 import { accounts, posts } from '@glacier/database/schema';
-import { store } from '@glacier/storage';
+import { storageBucket, storagePath, store } from '@glacier/storage';
 
 export const channels = db => db.select({
   id: accounts.id, platform: accounts.platform, name: accounts.name,
@@ -24,12 +24,27 @@ async function checkAccounts(db, ids) {
 export async function draftFile(db, file, title, caption, ids) {
   await checkAccounts(db, ids);
   const body = await openAsBlob(file, { type: 'video/mp4' });
-  const media_url = await store({ size: body.size, body });
+  if (body.size > 256 * 1024 * 1024) throw new Error('Videos must be 256 MB or smaller.');
+  const destinations = await db.selectDistinct({ workspace: accounts.workspace_id }).from(accounts).where(inArray(accounts.id, ids));
+  if (destinations.length !== 1) throw new Error('Choose channels from one workspace per upload.');
+  const [{ workspace }] = destinations;
+  const [owner] = await db.execute(sql`select id from members where workspace_id = ${workspace} and role = 'owner'`);
+  const media_url = storagePath('mp4');
+  // A trusted CLI has no web session. Charge its workspace owner, or an explicitly configured member.
+  const member = process.env.GLACIER_UPLOAD_MEMBER || owner?.id || null;
+  const reservation = await within(db, workspace, member, async tx => {
+    const row = await reserveUpload(tx, 'upload.mp4', body.size, media_url, null, storageBucket());
+    if (row.error) throw new Error(row.error);
+    await tx.execute(sql`update upload_staging set writing=true, finishing_at=now() where id=${row.id}`);
+    return row.id;
+  });
+  await store({ size: body.size, body }, 'mp4', media_url);
   return db.transaction(async tx => {
     const found = await tx.select({ id: accounts.id, workspace_id: accounts.workspace_id }).from(accounts).where(inArray(accounts.id, ids));
-    if (found.length !== ids.length) throw new Error('One of these channels is not connected');
+    if (found.length !== ids.length || found.some(row => row.workspace_id !== workspace)) throw new Error('Channel selection changed.');
+    await recordUpload(tx, reservation, media_url, 'video');
     const rows = await tx.insert(posts).values(found.map(({ id, workspace_id }) => ({
-      workspace_id, account_id: id, video_id: null, state: 'draft', publish_at: new Date(), title, caption, media_url, visibility: 'public',
+      workspace_id, account_id: id, upload_id: reservation, video_id: null, state: 'draft', publish_at: new Date(), title, caption, media_url, visibility: 'public',
     }))).returning({ id: posts.id, account_id: posts.account_id });
     // After the insert, whose foreign key makes a disconnect wait for us: checked earlier, an account could still go away.
     await checkAccounts(tx, ids);

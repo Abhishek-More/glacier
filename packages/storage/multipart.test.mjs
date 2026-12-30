@@ -56,3 +56,19 @@ await test('real signing, part lengths, lost completion, validation and abort wi
   delete process.env.R2_DIRECT_UPLOADS;
   assert.equal(directUploads(), false);
 });
+
+await test('inventory traverses all pages and rejects an incomplete scan', async t => {
+  const { inventory } = await import('./multipart.ts');
+  let corrupt = false;
+  t.mock.method(S3Client.prototype, 'send', async command => {
+    assert.equal(command.constructor.name, 'ListObjectsV2Command');
+    if (command.input.ContinuationToken === 'more') return { Contents: [{ Key: 'second', Size: 22 }] };
+    return { Contents: [{ Key: 'first', Size: 11 }], IsTruncated: true, NextContinuationToken: corrupt ? undefined : 'more' };
+  });
+  assert.deepEqual(await inventory(), [
+    { path: 'https://media.example.org/first', bytes: 11 },
+    { path: 'https://media.example.org/second', bytes: 22 },
+  ]);
+  corrupt = true;
+  await assert.rejects(inventory(), /Incomplete/);
+});

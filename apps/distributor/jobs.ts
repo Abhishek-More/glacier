@@ -1,16 +1,14 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { and, eq, isNull, isNotNull, lt, notExists, sql, type Db } from '@glacier/database';
+import { and, eq, lt, notExists, sql, type Db } from '@glacier/database';
 import * as tables from '@glacier/database/schema';
 import { nextDue, publishDue } from '@glacier/publisher';
-import { remove } from '@glacier/storage';
-import { cancelMultipart } from '@glacier/storage/multipart';
+import { maintainStorage } from './storage.ts';
 import { alerts } from './comments/alerts.mjs';
 import { syncAnalytics } from './analytics.mjs';
 import { syncComments } from './comments/worker.mjs';
 import { syncCosts } from './costs/sync.mjs';
 
-const { publisher_health, upload_staging } = tables;
-const UPLOADS = 'glacier-uploads';
+const { publisher_health } = tables;
 const RUN_MS = 270_000;
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
@@ -62,25 +60,14 @@ export async function runJob(request: Request, job: string, db: () => Db, tick =
 }
 
 async function maintain(db: Db) {
-  const results = await Promise.allSettled([
-    expireUploads(db),
-    sweepUploads(db), sweepLibrary(db), sweepSignIns(db),
-  ]);
-  for (const result of results) if (result.status === 'rejected') console.error('Maintenance failed');
-  return results.every(result => result.status === 'fulfilled');
-}
-
-// Expired direct sessions cannot be finished. Keep the reservation until storage confirms cleanup.
-async function expireUploads(db: Db) {
-  const expired = lt(upload_staging.updated_at, sql`now() - interval '1 hour'`);
-  await db.delete(upload_staging).where(and(expired, isNull(upload_staging.multipart_id)));
-  const rows = await db.select().from(upload_staging).where(and(expired, isNotNull(upload_staging.multipart_id)))
-    .orderBy(upload_staging.updated_at).limit(10);
-  const results = await Promise.allSettled(rows.map(async row => {
-    await cancelMultipart(row.object_key!, row.multipart_id!);
-    await db.delete(upload_staging).where(and(eq(upload_staging.id, row.id), expired));
-  }));
-  if (results.some(r => r.status === 'rejected')) throw new Error('Could not expire uploads');
+  const results = await Promise.allSettled([maintainStorage(db), sweepSignIns(db)]);
+  const names = ['storage', 'sign-ins'];
+  results.forEach((result, i) => {
+    if (result.status === 'rejected') console.error('Maintenance failed', names[i]);
+  });
+  const ok = results.every(result => result.status === 'fulfilled');
+  await db.execute(sql`update storage_policy set maintenance_at = now(), maintenance_ok = ${ok} where singleton`);
+  return ok;
 }
 
 /** Clears what is over, which nothing else does. Apps that registered and were never allowed go after a day. */
@@ -92,35 +79,3 @@ async function sweepSignIns(db: Db) {
   await db.delete(refresh).where(lt(refresh.expiresAt, now));
   await db.delete(clients).where(and(lt(clients.createdAt, sql`now() - interval '1 day'`), notExists(db.select({ id: consents.id }).from(consents).where(eq(consents.clientId, clients.clientId)))));
 }
-
-/** Frees customers' storage: videos and covers no post uses after a week, and the rest 30 days after their posts went out, when the calendar stops showing them. */
-async function sweepUploads(db: Db) {
-  const old = await db.transaction(async tx => {
-    // In a statement of its own, so the next one sees every post that was being saved.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${UPLOADS}))`);
-    return tx.execute<{ path: string }>(sql`with old as (delete from manual_uploads where id in (
-      select u.id from manual_uploads u join workspaces w on w.id = u.workspace_id and not w.studio
-      where u.created_at < now() - interval '7 days' and not exists (select 1 from posts p
-        where (p.upload_id = u.id or p.cover_upload_id = u.id or p.media_url = u.path or p.cover_url = u.path) and (p.state <> 'published' or p.publish_at > now() - interval '30 days')) limit 20) returning path, still_url)
-      select file.path from old cross join lateral (values (old.path), (old.still_url)) file(path) where file.path is not null`);
-  });
-  // ponytail: a file that can't be deleted now is left behind for good. List the bucket against the table if that ever adds up.
-  await removeAll(old);
-}
-
-/**
- * Deletes a library video's file two days after its last post went out. The video itself stays, with its script and thumbnail,
- * so one without a thumbnail is kept. The public demo plays some of them, so those are kept too.
- */
-async function sweepLibrary(db: Db) {
-  await removeAll(await db.execute<{ path: string }>(sql`
-    with old as (select v.id, v.preview_url from videos v
-      where v.preview_url is not null and v.thumbnail_url is not null and not exists (select from demo.clips c where c.preview_url = v.preview_url)
-        and exists (select from posts p where p.media_url = v.preview_url)
-        and not exists (select from posts p where p.media_url = v.preview_url and (p.state <> 'published' or p.publish_at > now() - interval '2 days'))
-      limit 20 for update of v skip locked)
-    update videos v set preview_url = null, updated_at = now() from old where v.id = old.id returning old.preview_url as path`));
-}
-
-const removeAll = (files: { path: string }[]) =>
-  Promise.all(files.map(({ path }) => remove(path)));

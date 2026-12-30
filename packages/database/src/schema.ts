@@ -781,7 +781,14 @@ export const manual_uploads = pgTable.withRLS("manual_uploads", {
 	kind: text().default("video").notNull(),
 	still_url: text(),
 	name: text(),
+	uploaded_by: uuid(),
+	still_bytes: integer().default(0).notNull(),
 }, (table) => [
+	foreignKey({
+		columns: [table.uploaded_by],
+		foreignColumns: [members.id],
+		name: "manual_uploads_uploaded_by_fkey"
+	}).onDelete("set null"),
 	foreignKey({
 		columns: [table.workspace_id],
 		foreignColumns: [workspaces.id],
@@ -790,7 +797,7 @@ export const manual_uploads = pgTable.withRLS("manual_uploads", {
 	index("manual_uploads_path").using("btree", table.path.asc().nullsLast()),
 	unique("manual_uploads_workspace_id_id_key").on(table.workspace_id, table.id),
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(workspace_id = current_workspace())` }),
-check("manual_uploads_kind_check", sql`(kind = ANY (ARRAY['video'::text, 'cover'::text]))`),]);
+check("manual_uploads_kind_check", sql`(kind = ANY (ARRAY['video'::text, 'cover'::text]))`),check("manual_uploads_still_bytes_check", sql`(still_bytes >= 0)`),]);
 
 export const mcp_connections = pgTable.withRLS("mcp_connections", {
 	id: uuid().defaultRandom().primaryKey(),
@@ -829,6 +836,7 @@ export const members = pgTable.withRLS("members", {
 	role: text().notNull(),
 	invited_at: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
 	joined_at: timestamp({ withTimezone: true }),
+	storage_limit: bigint({ mode: 'number' }),
 }, (table) => [
 	foreignKey({
 		columns: [table.workspace_id],
@@ -844,7 +852,7 @@ export const members = pgTable.withRLS("members", {
 	pgPolicy("one_owner", { as: "restrictive", for: "insert", to: ["glacier_app"], withCheck: sql`(role <> 'owner'::text)` }),
 
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(workspace_id = current_workspace())` }),
-check("members_email_check", sql`(email = lower(email))`),check("members_role_check", sql`(role = ANY (ARRAY['owner'::text, 'editor'::text, 'contributor'::text, 'viewer'::text]))`),]);
+check("members_email_check", sql`(email = lower(email))`),check("members_role_check", sql`(role = ANY (ARRAY['owner'::text, 'editor'::text, 'contributor'::text, 'viewer'::text]))`),check("members_storage_limit_check", sql`(storage_limit >= 0)`),]);
 
 export const meta_apps = pgTable.withRLS("meta_apps", {
 	workspace_id: uuid().primaryKey(),
@@ -967,6 +975,7 @@ export const posts = pgTable.withRLS("posts", {
 	first_comment: text().default("").notNull(),
 	upload_id: uuid(),
 	cover_upload_id: uuid(),
+	media_expired: boolean().default(false).notNull(),
 }, (table) => [
 	foreignKey({
 		columns: [table.account_id],
@@ -1086,6 +1095,38 @@ export const script_requests = pgTable.withRLS("script_requests", {
    FROM videos))))` }),
 check("script_requests_brief_check", sql`(length(brief) <= 500)`),check("script_requests_check", sql`((narration IS NULL) OR (error IS NULL))`),check("script_requests_check1", sql`((video_id IS NULL) OR (narration IS NOT NULL))`),]);
 
+export const storage_cleanup = pgTable("storage_cleanup", {
+	path: text().primaryKey(),
+	workspace_id: uuid().notNull(),
+	uploaded_by: uuid(),
+	bytes: bigint({ mode: 'number' }).notNull(),
+	multipart_id: text(),
+	original: text(),
+	due: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	attempts: integer().default(0).notNull(),
+}, (table) => [
+	index("storage_cleanup_due").using("btree", table.due.asc().nullsLast()),
+check("storage_cleanup_bytes_check", sql`(bytes >= 0)`),]);
+
+export const storage_library = pgTable("storage_library", {
+	path: text().primaryKey(),
+	workspace_id: uuid().notNull(),
+	bytes: bigint({ mode: 'number' }).notNull(),
+}, (table) => [
+check("storage_library_bytes_check", sql`(bytes >= 0)`),]);
+
+export const storage_policy = pgTable("storage_policy", {
+	singleton: boolean().default(true).primaryKey(),
+	capacity: bigint({ mode: 'number' }).default(9000000000).notNull(),
+	unmanaged: bigint({ mode: 'number' }).default(0).notNull(),
+	bucket: text(),
+	audited_at: timestamp({ withTimezone: true }),
+	installed_at: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	maintenance_at: timestamp({ withTimezone: true }),
+	maintenance_ok: boolean(),
+}, (table) => [
+check("storage_policy_capacity_check", sql`(capacity >= 0)`),check("storage_policy_singleton_check", sql`singleton`),check("storage_policy_unmanaged_check", sql`(unmanaged >= 0)`),]);
+
 export const tags = pgTable.withRLS("tags", {
 	id: uuid().defaultRandom().primaryKey(),
 	workspace_id: uuid().default(sql`current_workspace()`).notNull(),
@@ -1172,15 +1213,27 @@ export const upload_staging = pgTable.withRLS("upload_staging", {
 	workspace_id: uuid().default(sql`current_workspace()`).notNull(),
 	multipart_id: text(),
 	object_key: text(),
+	uploaded_by: uuid(),
+	reserved_still: integer().default(0).notNull(),
+	target_path: text(),
+	preview_path: text(),
+	writing: boolean().default(false).notNull(),
 }, (table) => [
+	foreignKey({
+		columns: [table.uploaded_by],
+		foreignColumns: [members.id],
+		name: "upload_staging_uploaded_by_fkey"
+	}).onDelete("set null"),
 	foreignKey({
 		columns: [table.workspace_id],
 		foreignColumns: [workspaces.id],
 		name: "upload_staging_workspace_id_fkey"
 	}).onDelete("cascade"),
 
+	pgPolicy("own_upload", { as: "restrictive", to: ["glacier_app"], using: sql`(NOT (uploaded_by IS DISTINCT FROM current_member()))` }),
+
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(workspace_id = current_workspace())` }),
-check("multipart_pair", sql`((multipart_id IS NULL) = (object_key IS NULL))`),check("upload_staging_check", sql`(received <= size)`),check("upload_staging_name_check", sql`((length(name) >= 5) AND (length(name) <= 100))`),check("upload_staging_size_check", sql`(size > 0)`),]);
+check("multipart_pair", sql`((multipart_id IS NULL) = (object_key IS NULL))`),check("upload_staging_check", sql`(received <= size)`),check("upload_staging_name_check", sql`((length(name) >= 5) AND (length(name) <= 100))`),check("upload_staging_reserved_still_check", sql`((reserved_still >= 0) AND (reserved_still <= 262144))`),check("upload_staging_size_check", sql`(size > 0)`),]);
 
 export const videos = pgTable.withRLS("videos", {
 	id: uuid().defaultRandom().primaryKey(),
@@ -1235,7 +1288,7 @@ export const workspaces = pgTable.withRLS("workspaces", {
 	studio: boolean().default(false).notNull(),
 	joined_at: timestamp({ withTimezone: true }),
 	ai_budget: numeric({ mode: 'number' }).default(3).notNull(),
-	storage_limit: bigint({ mode: 'number' }).default(2147483648).notNull(),
+	storage_limit: bigint({ mode: 'number' }).default(1000000000).notNull(),
 	time_zone: text().default("America/New_York").notNull(),
 }, (table) => [
 	uniqueIndex("workspaces_studio").using("btree", table.studio.asc().nullsLast()).where(sql`studio`),
@@ -1299,3 +1352,13 @@ export const media_assets = pgView("media_assets", {	source: text(),
 	duration_seconds: doublePrecision(),
 	created_at: timestamp({ withTimezone: true }),
 }).with({"securityInvoker":true}).as(sql`SELECT 'upload'::text AS source, manual_uploads.id, manual_uploads.workspace_id, manual_uploads.kind, manual_uploads.media_id AS object_key, manual_uploads.path, manual_uploads.still_url, manual_uploads.size AS bytes, NULL::double precision AS duration_seconds, manual_uploads.created_at FROM manual_uploads UNION ALL SELECT 'library'::text AS source, v.id, n.workspace_id, 'video'::text AS kind, "substring"(v.preview_url, '[^/]+$'::text) AS object_key, v.preview_url AS path, v.thumbnail_url AS still_url, NULL::bigint AS bytes, v.duration_seconds, v.created_at FROM videos v JOIN tips t ON v.tip_id = t.id JOIN niches n ON n.id = t.niche_id`);
+
+export const retained_stills = pgView("retained_stills", {	path: text(),
+	still: text(),
+}).as(sql`SELECT original AS path, path AS still FROM storage_cleanup WHERE workspace_id = current_workspace() AND original IS NOT NULL AND due > now()`);
+
+export const storage_usage = pgView("storage_usage", {	workspace_id: uuid(),
+	uploaded_by: uuid(),
+	bytes: bigint({ mode: 'number' }),
+	pending: boolean(),
+}).as(sql`SELECT manual_uploads.workspace_id, manual_uploads.uploaded_by, COALESCE(manual_uploads.size, 0::bigint) AS bytes, false AS pending FROM manual_uploads UNION ALL SELECT upload_staging.workspace_id, upload_staging.uploaded_by, upload_staging.size + upload_staging.reserved_still AS bytes, true AS pending FROM upload_staging UNION ALL SELECT storage_cleanup.workspace_id, storage_cleanup.uploaded_by, storage_cleanup.bytes, false AS pending FROM storage_cleanup UNION ALL SELECT storage_library.workspace_id, NULL::uuid AS uploaded_by, storage_library.bytes, false AS pending FROM storage_library`);
