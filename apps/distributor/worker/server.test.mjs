@@ -28,3 +28,20 @@ await test('the timer contract authenticates before opening the database', async
   delete process.env.CRON_SECRET;
   assert.equal((await call('/cron/publish')).status, 503);
 });
+
+await test('a failed job is visible to the timer on both new and old hosts', async t => {
+  const { default: timer } = await import('../../timer/index.mjs');
+  const env = { GLACIER_URL: 'http://worker', CRON_SECRET: 'local' };
+  process.env.CRON_SECRET = env.CRON_SECRET;
+  t.after(() => { delete process.env.CRON_SECRET; });
+  const req = new Request(env.GLACIER_URL, { headers: { authorization: 'Bearer local' } });
+  const failure = await runJob(req, 'publish', () => {}, async () => ({ ok: false }));
+  assert.equal(failure.status, 503);
+  let status = 200;
+  t.mock.method(globalThis, 'fetch', async url => url.pathname === '/cron/costs'
+    ? Response.json({ ok: false }, { status }) : Response.json({ idle: true }));
+  const hour = { scheduledTime: Date.UTC(2026, 1, 1, 2, 17) };
+  await assert.rejects(timer.scheduled(hour, env), /costs: Glacier reported a failed job/);
+  status = 503;
+  await assert.rejects(timer.scheduled(hour, env), /costs: Glacier answered 503/);
+});
