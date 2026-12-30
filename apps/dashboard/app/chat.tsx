@@ -491,7 +491,7 @@ const Answer = memo(({ reply, decisions, onDecided, live = false, doing, onRetry
   // While a check is running its name is in the working line, so it isn't done yet.
   const done = live && doing ? steps.slice(0, -1) : steps;
   const words = parts.map(p => p.type === 'text' ? p.text : p.type === 'change' ? p.view.reply ?? p.view.text ?? '' : p.items.map(i => i.title).join('\n')).join('\n').trim();
-  return <div className={cn('min-w-0 space-y-4', live && 'live')}>
+  return <div className="min-w-0 space-y-4">
     {!!done.length && <details className="group text-sm font-medium text-muted-foreground">
       <summary className={cn('flex w-fit list-none items-center gap-2 [&::-webkit-details-marker]:hidden', done.length > 1 ? 'cursor-pointer hover:text-foreground' : 'pointer-events-none')}>
         <Check size={16} aria-hidden />{done.length === 1 ? done[0] : `Checked ${done.length} things`}

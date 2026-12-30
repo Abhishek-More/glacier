@@ -1,85 +1,55 @@
 import Link from 'next/link';
-import { Fragment, type ReactNode } from 'react';
+import { defaultRehypePlugins, Streamdown, type Components } from 'streamdown/core';
+import 'streamdown/styles.css';
 
-// ponytail: only what the assistant is told to write (paragraphs, lists, tables, bold, code, links). Swap in a real
-// parser if it ever needs nesting or code blocks.
-const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])/g;
-// Answers can quote viewers, so links only go to this site and the platforms themselves.
+// Answers can quote viewers, so links only go to this site and the platforms themselves, and pictures never load.
 const HOSTS = /^https:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|facebook\.com|instagram\.com)(\/|$)/;
 const LINK = 'font-medium text-primary underline-offset-2 hover:underline';
 
-/** Each word in its own span, so a word that arrives while streaming fades in once. */
-const words = (text: string) => text.split(/(?<=\s)/).map((word, i) => <span key={i} className="word">{word}</span>);
-
-function inline(text: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  let from = 0;
-  for (const match of text.matchAll(INLINE)) {
-    const [all, bold, code, label, href, italic] = match;
-    out.push(<Fragment key={from}>{words(text.slice(from, match.index))}</Fragment>);
-    const key = `m${match.index}`;
-    if (bold) out.push(<strong key={key} className="font-semibold text-foreground">{words(bold)}</strong>);
-    else if (code) out.push(<code key={key} className="rounded-sm bg-muted px-1 py-0.5 font-mono text-sm">{code}</code>);
-    else if (italic) out.push(<em key={key}>{words(italic)}</em>);
-    else if (/^\/(?![/\\])/.test(href)) out.push(<Link key={key} href={href} className={LINK}>{words(label)}</Link>);
-    else if (HOSTS.test(href)) out.push(<a key={key} href={href} target="_blank" rel="noreferrer noopener" className={LINK}>{words(label)}</a>);
-    else out.push(<Fragment key={key}>{words(label)}</Fragment>);
-    from = match.index + all.length;
-  }
-  out.push(<Fragment key={from}>{words(text.slice(from))}</Fragment>);
-  return out;
-}
-
-/** Hides markup that is still arriving: an unclosed bold run, code span or link. */
-function settle(text: string) {
-  const cut = text.lastIndexOf('\n') + 1;
-  let line = text.slice(cut).replace(/\[([^\]]*)(\]\([^)]*)?$/, '$1');
-  if ((line.match(/\*\*/g)?.length ?? 0) % 2) line = line.endsWith('**') ? line.slice(0, -2) : `${line}**`;
-  if ((line.match(/`/g)?.length ?? 0) % 2) line = line.endsWith('`') ? line.slice(0, -1) : `${line}\``;
-  return text.slice(0, cut) + line;
-}
-
-const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
-const isRow = (line: string) => line.trim().startsWith('|');
-const BULLET = /^\s*[-*•]\s+/, NUMBER = /^\s*\d+[.)]\s+/;
+type Node = { type: string; value?: string; tagName?: string; properties?: Record<string, unknown>; children?: Node[] };
+const textOf = (node: Node): string => node.value ?? node.children?.map(textOf).join('') ?? '';
+const all = (node: Node, tag: string): Node[] => (node.children ?? []).flatMap(child => child.tagName === tag ? [child] : all(child, tag));
 const numeric = (cell: string) => /^[-+$–−]?[\d,.$%KMB+−–-]+$/.test(cell) || cell === 'n/a';
 
-export function Markdown({ text, live = false }: { text: string; live?: boolean }) {
-  const lines = (live ? settle(text) : text).split('\n');
-  const blocks: ReactNode[] = [];
-  for (let i = 0; i < lines.length;) {
-    const start = i;
-    const take = (match: (line: string) => boolean) => {
-      while (i < lines.length && match(lines[i])) i++;
-      return lines.slice(start, i);
-    };
-    if (!lines[i].trim()) { i++; continue; }
-    if (isRow(lines[i])) {
-      const rows = take(isRow);
-      // A row still arriving would reflow the whole table, so a live one waits until it ends.
-      if (live && i === lines.length) rows.pop();
-      const [head, ...rest] = rows.map(cells);
-      const body = rest.filter(row => !row.every(cell => /^:?-+:?$/.test(cell)));
-      if (!head || !rest.length) continue;
-      // Numbers line up on the right; a word such as "Unreported" doesn't change that.
-      const right = head.map((_, n) => n > 0 && body.some(row => numeric(row[n] ?? '')) && body.every(row => !/\d/.test(row[n] ?? '') || numeric(row[n])));
-      blocks.push(<div key={start} className="overflow-x-auto overflow-y-hidden"><table className="w-full text-left text-sm tabular-nums">
-        <thead><tr className="border-b">{head.map((cell, n) => <th key={n} className={`h-9 pr-4 text-xs font-medium text-muted-foreground last:pr-0 ${right[n] ? 'text-right' : ''}`}>{cell}</th>)}</tr></thead>
-        <tbody>{body.map((row, r) => <tr key={r} className="rise border-b">{head.map((_, n) => <td key={n} className={`h-11 py-2 pr-4 last:pr-0 ${right[n] ? 'text-right' : ''}`}>{inline(row[n] ?? '')}</td>)}</tr>)}</tbody>
-      </table></div>);
-      continue;
-    }
-    const marker = [BULLET, NUMBER].find(m => m.test(lines[i]));
-    if (marker) {
-      const items = take(line => marker.test(line)).map(line => line.replace(marker, ''));
-      const List = marker === NUMBER ? 'ol' : 'ul';
-      blocks.push(<List key={start} className={`space-y-1.5 pl-5 marker:text-muted-foreground ${marker === NUMBER ? 'list-decimal' : 'list-disc'}`}>
-        {items.map((item, n) => <li key={n} className="pl-1">{inline(item)}</li>)}
-      </List>);
-      continue;
-    }
-    const paragraph = take(line => !!line.trim() && !isRow(line) && !BULLET.test(line) && !NUMBER.test(line));
-    blocks.push(<p key={start}>{inline(paragraph.join(' ').replace(/^#+\s+/, ''))}</p>);
+/** Lines numbers up on the right; a word such as "Unreported" doesn't change that. */
+const alignNumbers = () => (tree: Node) => {
+  for (const table of all(tree, 'table')) {
+    const [head, ...body] = all(table, 'tr').map(row => (row.children ?? []).filter(cell => cell.type === 'element'));
+    head?.forEach((_, n) => {
+      const cells = body.map(row => row[n] ? textOf(row[n]).trim() : '');
+      const right = n > 0 && cells.some(numeric) && cells.every(cell => !/\d/.test(cell) || numeric(cell));
+      for (const row of [head, ...body]) if (row[n]) row[n].properties = { className: right ? 'text-right' : '' };
+    });
   }
-  return <>{blocks}</>;
+};
+const PLUGINS = [defaultRehypePlugins.sanitize, alignNumbers];
+
+const Heading: Components['h1'] = ({ children }) => <p className="font-semibold text-foreground">{children}</p>;
+const components: Components = {
+  h1: Heading, h2: Heading, h3: Heading, h4: Heading, h5: Heading, h6: Heading,
+  p: ({ children }) => <p>{children}</p>,
+  strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
+  a: ({ href = '', children }) => /^\/(?![/\\])/.test(href) ? <Link href={href} className={LINK}>{children}</Link>
+    : HOSTS.test(href) ? <a href={href} target="_blank" rel="noreferrer noopener" className={LINK}>{children}</a> : <>{children}</>,
+  img: ({ alt }) => <>{alt}</>,
+  ul: ({ children }) => <ul className="list-disc space-y-1.5 pl-5 marker:text-muted-foreground">{children}</ul>,
+  ol: ({ children, start }) => <ol start={start} className="list-decimal space-y-1.5 pl-5 marker:text-muted-foreground">{children}</ol>,
+  li: ({ children }) => <li className="pl-1 [&>:is(ol,ul)]:mt-1.5">{children}</li>,
+  blockquote: ({ children }) => <blockquote className="space-y-4 border-l-2 pl-4 text-muted-foreground">{children}</blockquote>,
+  hr: () => <hr />,
+  inlineCode: ({ children }) => <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-sm">{children}</code>,
+  pre: ({ children }) => <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-sm">{children}</pre>,
+  code: ({ children }) => <code>{children}</code>,
+  table: ({ children }) => <div className="overflow-x-auto overflow-y-hidden"><table className="w-full text-left text-sm tabular-nums">{children}</table></div>,
+  thead: ({ children }) => <thead>{children}</thead>,
+  tbody: ({ children }) => <tbody>{children}</tbody>,
+  tr: ({ children }) => <tr className="border-b">{children}</tr>,
+  th: ({ children, className = '' }) => <th className={`h-9 pr-4 text-xs font-medium text-muted-foreground last:pr-0 ${className}`}>{children}</th>,
+  td: ({ children, className = '' }) => <td className={`h-11 py-2 pr-4 last:pr-0 ${className}`}>{children}</td>,
+};
+
+export function Markdown({ text, live = false }: { text: string; live?: boolean }) {
+  // A row still arriving would reflow the whole table, so a live one waits until it ends.
+  return <Streamdown mode={live ? 'streaming' : 'static'} isAnimating={live} animated={{ duration: 160, stagger: 0 }} controls={false} linkSafety={{ enabled: false }}
+    rehypePlugins={PLUGINS} components={components} className="space-y-4">{live ? text.replace(/(^|\n)[ \t]*\|[^\n]*$/, '$1') : text}</Streamdown>;
 }
