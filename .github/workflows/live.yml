@@ -1,0 +1,18 @@
+name: Live site
+
+# Opens the live dashboard every hour. GitHub emails the owner when this fails.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/check-live.mjs https://dashboard.glaciersocials.com

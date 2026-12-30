@@ -1,0 +1,46 @@
+name: Release
+
+# Vercel builds each commit on main but keeps it to itself until the status "release" below is green. That takes the tests, the
+# database changes, and opening the new version the way a visitor would.
+on:
+  repository_dispatch:
+    types: [vercel.deployment.ready]
+
+permissions:
+  contents: read
+  checks: read
+  statuses: write
+
+concurrency: release-${{ github.event.client_payload.git.sha }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  SHA: ${{ github.event.client_payload.git.sha }}
+  URL: ${{ github.event.client_payload.url }}
+
+jobs:
+  live:
+    if: github.event.client_payload.environment == 'production' && github.event.client_payload.project.name == 'glacier-dashboard'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.client_payload.git.sha }}
+      - name: Wait for the tests and the database changes
+        run: |
+          for _ in $(seq 100); do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=migrate" --jq '.check_runs[0].conclusion // empty')
+            if [ "$result" = success ]; then exit 0; fi
+            if [ -n "$result" ]; then echo "migrate ended as $result, so this version stays back."; exit 1; fi
+            sleep 15
+          done
+          echo "migrate never finished."; exit 1
+      - run: node scripts/check-live.mjs "$URL"
+        env:
+          VERCEL_BYPASS: ${{ secrets.VERCEL_BYPASS }}
+      - name: Tell Vercel
+        if: always()
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=release -f state=${{ job.status == 'success' && 'success' || 'failure' }} \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -f description="The new version was opened and checked"

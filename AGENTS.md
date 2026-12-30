@@ -1,13 +1,36 @@
 # Glacier
 
 - `apps/dashboard` is the app, `apps/landing` the website and `apps/docs` the docs. Read `apps/dashboard/PRODUCT.md` before changing what the dashboard says or does.
-- Pushing to `main` deploys to production.
-- Before you push a dashboard change, run `pnpm --filter @glacier/dashboard lint` and `pnpm --filter @glacier/dashboard typecheck`.
+- `main` is production, and only takes pull requests. Once the checks pass, `gh pr merge --auto --squash` merges one. If `main` moved meanwhile, run `gh pr update-branch`.
+- After a merge, the tests run again, then the migrations, then `scripts/check-live.mjs` opens the new version. It only goes live if all of that worked.
+- Before you open a pull request, run `pnpm lint`, `pnpm typecheck`, `pnpm test` and, for anything people see, `pnpm test:browser`.
+
+## Tests
+
+`pnpm test` and `pnpm test:browser` start a throwaway Postgres in Docker, so Docker has to be running. They never read `.env`. Add part of a file name to run less: `pnpm test roles`.
+
+|What|Where|
+|---|---|
+|Publishing, jobs and database rules|`*.test.mjs` beside the code, on Node's own test runner|
+|Server actions and dashboard code|`apps/dashboard/tests/server`, on Vitest|
+|What people do on the pages|`apps/dashboard/tests/browser`, on Playwright|
+
+- A feature comes with a test of what it is for, and of what it must refuse.
+- Fix a bug by first writing a test that fails because of it.
+- Never delete, skip or loosen a test to get a change through. If the behavior was meant to change, say so in the pull request.
+- Never let a test reach YouTube, Meta, Google, OpenAI or Resend. `packages/publisher/publisher.test.mjs` shows how to play them.
+- ✓ A new server action needs a line in `tests/server/roles.test.ts` with the least role that may call it.
+- ✓ New tables and new pages without an id in their address are tested by themselves. A table may need its values in `packages/database/isolation.test.mjs`.
+- The files in `.github/CODEOWNERS` need the owner's approval.
+
+What breaks in production is kept in the table `app_errors`, and the owner gets an email the first time. Log a caught error with `console.error('What was being done', error)` so it ends up there.
 
 ## Database
 
 - Query with Drizzle, imported from `@glacier/database`, with its tables from `@glacier/database/schema`. Use the builder for plain queries and its `sql` for the rest. A list inside `sql` needs `sql.param(list)`.
 - `packages/database/src/schema.ts` is generated. After adding a migration to `packages/database/db`, run `pnpm migrate`, then `pnpm --filter @glacier/database schema`, against a database of your own. A GitHub check fails when they differ.
+- Migrations run before the new version goes live, so the old one has to work with them too. Add first, and remove in a later pull request once nothing uses it.
+- ✓ A migration that drops, renames, deletes or opens up something is named `NNN_name.approve.sql`, which makes it wait for the owner.
 - Signed-out visitors read the `demo` schema, which lacks some columns, so pages they can open select columns by name.
 - Drizzle puts the query in its error messages. Use `reason(error)` for a message that is saved or shown, and `refusal(error)` for the Postgres code or constraint.
 

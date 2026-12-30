@@ -349,6 +349,18 @@ export const alert_settings = pgTable.withRLS("alert_settings", {
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(workspace_id = current_workspace())` }),
 ]);
 
+export const app_errors = pgTable.withRLS("app_errors", {
+	id: text().primaryKey(),
+	place: text().notNull(),
+	message: text().notNull(),
+	stack: text().notNull(),
+	release: text().default("").notNull(),
+	count: integer().default(1).notNull(),
+	first_seen: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	last_seen: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	emailed_at: timestamp({ withTimezone: true }),
+});
+
 export const audience = pgTable.withRLS("audience", {
 	integration_id: text().notNull(),
 	kind: text().notNull(),

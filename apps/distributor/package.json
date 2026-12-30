@@ -10,7 +10,8 @@
     "./alerts": "./comments/alerts.mjs",
     "./analytics": "./analytics.mjs",
     "./comments": "./comments/worker.mjs",
-    "./costs": "./costs/sync.mjs"
+    "./costs": "./costs/sync.mjs",
+    "./errors": "./errors.ts"
   },
   "scripts": {
     "channels": "node --env-file-if-exists=../../.env --env-file-if-exists=.env cli.mjs channels",
