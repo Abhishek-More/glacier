@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowRightLeft, Ellipsis, Plus, RefreshCw, Unplug } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useActionState, useState, useTransition } from 'react';
 import { Message } from '../../components/bits';
@@ -23,9 +24,9 @@ const UNCONFIRMED = 'This could not be confirmed. Reload the page before trying 
 
 /** A window with a form. `submit` returns a problem to show, or '' once it's done. It can't be closed while that runs. */
 function FormDialog({ title, button, danger, close, submit, children }: {
-  title: string; button: string; danger?: boolean; close: () => void; submit: (form: FormData) => Promise<string>; children: React.ReactNode;
+  title: string; button: string; danger?: boolean; close: () => void; submit: (form: FormData) => Promise<React.ReactNode>; children: React.ReactNode;
 }) {
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<React.ReactNode>('');
   const [pending, start] = useTransition();
   return <Dialog open onOpenChange={open => !open && !pending && close()}>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
@@ -87,9 +88,9 @@ export function DeleteBrand({ brand, disabled }: { brand: { id: string; name: st
   return <>
     <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>Delete</Button>
     {open && <FormDialog title={`Delete ${brand.name}?`} button="Delete brand" danger close={() => setOpen(false)} submit={async () => {
-      const problem = await deleteBrand(brand.id);
+      const { problem, href } = await deleteBrand(brand.id);
       if (!problem) router.replace('/brands');
-      return problem;
+      return href ? <>{problem} <Link href={href} className="font-medium text-primary hover:underline">See its videos</Link></> : problem;
     }}><p>Its caption, hashtags, posting times and saved replies are deleted. This can’t be undone.</p></FormDialog>}
   </>;
 }

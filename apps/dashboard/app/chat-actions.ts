@@ -97,8 +97,9 @@ async function run(action: Action): Promise<Outcome> {
         const made = await createBrand(fields);
         return 'id' in made ? one(true, 'Brand made', action.name, `/brands/${made.id}`) : one(false, 'Brand not made', made.problem);
       }
-      const problem = action.what === 'rename' ? await renameBrand(fields) : action.what === 'move' ? await moveChannel(fields) : await deleteBrand(action.fields.brand);
-      return one(!problem, problem ? 'Nothing changed' : { rename: 'Brand renamed', move: 'Channel moved', delete: 'Brand deleted' }[action.what], problem || action.name, '/brands');
+      const { problem, href = '/brands' } = action.what === 'delete' ? await deleteBrand(action.fields.brand)
+        : { problem: await (action.what === 'rename' ? renameBrand : moveChannel)(fields), href: undefined };
+      return one(!problem, problem ? 'Nothing changed' : { rename: 'Brand renamed', move: 'Channel moved', delete: 'Brand deleted' }[action.what], problem || action.name, href);
     }
   }
 }

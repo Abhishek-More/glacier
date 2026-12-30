@@ -91,29 +91,31 @@ export async function renameBrand(form: FormData) {
   return '';
 }
 
-/** Deletes a brand without channels, with its settings and saved replies. */
-export async function deleteBrand(id: string) {
+/** Deletes a brand without channels, with its settings, saved replies and topics no video was made from. `href` lists the videos in the way. */
+export async function deleteBrand(id: string): Promise<{ problem: string; href?: string }> {
   const refused = await denied('editor');
-  if (refused) return refused;
-  if (!z.uuid().safeParse(id).success) return 'This brand no longer exists. Reload the page.';
+  if (refused) return { problem: refused };
+  if (!z.uuid().safeParse(id).success) return { problem: 'This brand no longer exists. Reload the page.' };
   try {
-    const problem = await write(async tx => {
+    const blocked = await write(async tx => {
       // Locked, so no channel can join it meanwhile.
-      const [brand] = await tx<{ channels: boolean; library: boolean }[]>`select exists(select 1 from channels where niche_id = n.id) as channels,
-        exists(select 1 from tips where niche_id = n.id) or exists(select 1 from products where niche_id = n.id) as library from niches n where id = ${id} for update`;
-      if (!brand) return 'This brand no longer exists. Reload the page.';
-      if (brand.channels) return 'Disconnect or move its channels first.';
-      if (brand.library) return 'This brand has videos or products in your library, so it can’t be deleted.';
+      const [brand] = await tx<{ channels: boolean; videos: boolean; products: boolean }[]>`select exists(select 1 from channels where niche_id = n.id) as channels,
+        exists(select 1 from videos v join tips t on t.id = v.tip_id where t.niche_id = n.id) as videos,
+        exists(select 1 from products where niche_id = n.id) as products from niches n where id = ${id} for update`;
+      if (!brand) return { problem: 'This brand no longer exists. Reload the page.' };
+      if (brand.channels) return { problem: 'Disconnect or move its channels first.' };
+      if (brand.videos) return { problem: 'This brand has videos in your library, so it can’t be deleted.', href: `/videos?brand=${id}` };
+      if (brand.products) return { problem: 'This brand has products in your library, so it can’t be deleted.' };
       await tx`delete from niches where id = ${id}`;
-      return '';
+      return null;
     });
-    if (problem) return problem;
+    if (blocked) return blocked;
   } catch (error) {
     console.error(error);
-    return 'Could not delete the brand. Nothing was changed. Try again.';
+    return { problem: 'Could not delete the brand. Nothing was changed. Try again.' };
   }
   revalidatePath('/brands', 'layout');
-  return '';
+  return { problem: '' };
 }
 
 /** Moves a channel to another brand, or to a new one called `name`. */
