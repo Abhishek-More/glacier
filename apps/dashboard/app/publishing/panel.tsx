@@ -1,5 +1,6 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronLeft, ChevronRight, Copy, Ellipsis, LoaderCircle, MessageCircle, Plus, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -9,6 +10,7 @@ import { CoverPicker, type Cover } from '../../components/cover-picker';
 import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
 import { OptionRow, PlatformOptions, type Extras } from '../../components/post-options';
+import { getJson } from '../../components/query';
 import { TagPicker } from '../../components/tag-picker';
 import { useZone } from '../../components/zone';
 import { Button } from '@/components/ui/button';
@@ -170,23 +172,20 @@ type EditorProps = {
 
 /** The calendar comes without a video's words, so opening one asks for them. */
 function OpenVideo(props: EditorProps) {
-  const [posts, setPosts] = useState<PostItem[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   // Mounted again for another video, or another version of this one.
   const [briefs] = useState(props.video.posts);
-  useEffect(() => {
-    const stop = new AbortController();
-    fetch(`/publishing/posts?${new URLSearchParams(briefs.map(p => ['id', p.id]))}`, { signal: stop.signal }).then(async response => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const details = new Map((await response.json() as PostDetails[]).map(p => [p.id, p]));
-      setPosts(briefs.flatMap(p => details.has(p.id) ? { ...p, ...details.get(p.id)! } : []));
-    }).catch(() => { if (!stop.signal.aborted) setFailed(true); });
-    return () => stop.abort();
-  }, [briefs, attempt]);
-  if (failed) return <div role="alert" className="grid flex-1 place-content-center justify-items-center gap-3 p-4 text-muted-foreground">This video couldn’t be loaded.
-    <Button variant="outline" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Try again</Button></div>;
-  if (!posts) return <Loading />;
+  const { data: posts, isFetching, refetch } = useQuery({
+    queryKey: ['posts', briefs.map(p => `${p.id}.${p.version}`)],
+    async queryFn({ signal }) {
+      const details = new Map((await getJson<PostDetails[]>(`/publishing/posts?${new URLSearchParams(briefs.map(p => ['id', p.id]))}`, signal)).map(p => [p.id, p]));
+      return briefs.flatMap((p): PostItem[] => details.has(p.id) ? [{ ...p, ...details.get(p.id)! }] : []);
+    },
+    // The editor starts from these once, so they have to be new each time it opens.
+    gcTime: 0,
+  });
+  if (!posts && isFetching) return <Loading />;
+  if (!posts) return <div role="alert" className="grid flex-1 place-content-center justify-items-center gap-3 p-4 text-muted-foreground">This video couldn’t be loaded.
+    <Button variant="outline" onClick={() => refetch()}>Try again</Button></div>;
   if (!posts.length) return <p className="grid flex-1 place-content-center p-4 text-muted-foreground">This video no longer exists.</p>;
   return <VideoEditor {...props} posts={posts} />;
 }

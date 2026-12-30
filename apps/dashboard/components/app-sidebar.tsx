@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { BookOpen, EllipsisVertical, LogOut, Search, SquarePen, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -113,6 +114,7 @@ const profileCookie = () => document.cookie.match(/(?:^|; )glacier-profile=([^;]
 /** The signed-in Google account and Sign out. Hidden without a session (local dev). */
 function NavUser({ role }: { role?: Role }) {
   const { isMobile } = useSidebar();
+  const queries = useQueryClient();
   const raw = useSyncExternalStore(noop, profileCookie, () => '');
   if (!raw) return null;
   const user = JSON.parse(decodeURIComponent(raw)) as Profile;
@@ -144,7 +146,8 @@ function NavUser({ role }: { role?: Role }) {
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => { openChat(null); signOut(); }}><LogOut />Sign out</DropdownMenuItem>
+            {/* Cleared once signed out, so nothing loaded in between stays for the next person. */}
+            <DropdownMenuItem onClick={() => { openChat(null); signOut().finally(() => queries.clear()); }}><LogOut />Sign out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

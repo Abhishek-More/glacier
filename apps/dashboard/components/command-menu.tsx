@@ -1,17 +1,19 @@
 'use client';
 
 import { Autocomplete } from '@base-ui/react/autocomplete';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Clapperboard, Pause, Play, Search, SquarePen, Upload, X, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useEffectEvent, useRef, useState, useTransition } from 'react';
 import { setCommentsPaused } from '../app/comments/actions';
-import type { FoundVideo, Results } from '../app/search/route';
+import type { Results } from '../app/search/route';
 import { mayLeave } from '../hooks/use-leave-guard';
 import type { Role } from '../lib/session';
 import { sentence } from '../lib/format';
 import { Message } from './bits';
 import { SECTIONS, type Section } from './nav';
+import { getJson } from './query';
 import { Button } from './ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from './ui/dialog';
 
@@ -90,43 +92,34 @@ export function CommandMenu({ studio, role, open, onOpenChange }: { studio: bool
   </Dialog>;
 }
 
-/** Asks the server once, and gives null if that fails. Returns how to drop the answer. */
-function ask(q: string, done: (results: Results | null) => void) {
-  const dropped = new AbortController();
-  fetch(q ? `/search?${new URLSearchParams({ q })}` : '/search', { signal: dropped.signal })
-    .then((response): Promise<Results> | null => response.ok ? response.json() : null).catch(() => null)
-    .then(results => { if (!dropped.signal.aborted) done(results); });
-  return () => dropped.abort();
-}
-
 /** Mounted only while the menu is open, so each opening starts empty and up to date. */
 function Menu({ studio, role, close }: { studio: boolean; role?: Role; close: () => void }) {
   const router = useRouter();
   const box = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  /** Undefined until it arrives, null when it couldn't be loaded. The same goes for the videos in `found`. */
-  const [start, setStart] = useState<Results | null>();
-  const [found, setFound] = useState<{ q: string; videos: FoundVideo[] | null }>();
   const [problem, setProblem] = useState('');
   const [pausing, run] = useTransition();
   const q = query.trim();
 
-  useEffect(() => ask('', setStart), []);
-  useEffect(() => {
-    if (!q || !studio) return;
-    let drop = () => {};
-    const timer = setTimeout(() => { drop = ask(q, results => setFound({ q, videos: results && results.videos })); }, 150);
-    return () => {
-      clearTimeout(timer);
-      drop();
-    };
-  }, [q, studio]);
+  const start = useQuery({ queryKey: ['menu'], queryFn: ({ signal }) => getJson<Results>('/search', signal), gcTime: 0 });
+  const found = useQuery({
+    queryKey: ['search', q], enabled: studio && !!q,
+    // The list filters these by what is typed now, so the last answer can stay until the next one.
+    placeholderData: keepPreviousData,
+    async queryFn({ signal }) {
+      // Typing on drops this one.
+      const { promise, resolve } = Promise.withResolvers<void>();
+      setTimeout(resolve, 150);
+      await promise;
+      signal.throwIfAborted();
+      return getJson<Results>(`/search?${new URLSearchParams({ q })}`, signal);
+    },
+  });
 
-  const comments = start?.comments;
-  const searching = studio && !!q && found?.q !== q;
-  const failed = start === null || (!!q && found?.q === q && !found.videos);
-  // The list filters these by what is typed now, so the last answer can stay until the next one.
-  const videos = (q && found?.videos) || start?.videos || [];
+  const comments = start.data?.comments;
+  const searching = studio && !!q && (found.isPending || found.isPlaceholderData);
+  const failed = start.isError || (!!q && found.isError);
+  const videos = (q && found.data?.videos) || start.data?.videos || [];
 
   function pause() {
     if (!comments || pausing) return;

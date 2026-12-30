@@ -1,8 +1,10 @@
+import { useQuery } from '@tanstack/react-query';
 import { Layers } from 'lucide-react';
-import { useEffect, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useState, type KeyboardEvent, type RefObject } from 'react';
 import { Still } from '../components/bits';
 import { Loading } from '../components/loading';
 import { PlatformIcon } from '../components/platform-icon';
+import { getJson } from '../components/query';
 import type { Mention, Mentionable } from '../lib/chat';
 import { cn } from '../lib/utils';
 
@@ -13,8 +15,6 @@ const KINDS = { brand: 'Brands', channel: 'Channels', video: 'Videos' } as const
 /** Typing @ in `area` lists brands, channels and videos to name exactly. `onPick` gets the new text, and where the cursor goes. */
 export function useMentions(area: RefObject<HTMLTextAreaElement | null>, text: string, onPick: (text: string, mention: Mention) => void) {
   const [caret, setCaret] = useState(0);
-  const [list, setList] = useState<Mentionable[] | null>(null);
-  const [failed, setFailed] = useState(false);
   const [row, setRow] = useState(0);
   /** The @ that is done with, by its place in the text: picked, or closed with Escape. */
   const [closed, setClosed] = useState(-1);
@@ -24,13 +24,9 @@ export function useMentions(area: RefObject<HTMLTextAreaElement | null>, text: s
   const start = typed === undefined ? -1 : caret - typed.length - 1;
   const query = typed?.trimStart().toLowerCase() ?? '';
   const asking = start >= 0 && start !== closed && !/^\s/.test(typed!);
-  useEffect(() => {
-    if (!asking || list) return;
-    let left = false;
-    setFailed(false);
-    fetch('/chat/mentions').then(r => r.ok ? r.json() : Promise.reject()).then(found => { if (!left) setList(found); }, () => { if (!left) setFailed(true); });
-    return () => { left = true; };
-  }, [asking, list]);
+  const { data: list, isError: failed } = useQuery({
+    queryKey: ['mentions'], queryFn: ({ signal }) => getJson<Mentionable[]>('/chat/mentions', signal), enabled: asking, staleTime: 60_000,
+  });
 
   const hits = (list ?? []).filter(m => `${m.name} ${m.detail}`.toLowerCase().includes(query.trim()));
   // With nothing typed yet, a few of each kind. After that, the best names first.

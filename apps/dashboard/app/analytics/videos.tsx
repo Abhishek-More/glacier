@@ -1,11 +1,13 @@
 'use client';
 
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Clapperboard, ExternalLink, Repeat2 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useContext, useEffect, useState } from 'react';
 import { Dot, Empty, Still } from '../../components/bits';
 import { Loading } from '../../components/loading';
+import { getJson } from '../../components/query';
 import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
@@ -41,12 +43,6 @@ const SORTS = { 'at|1': 'Newest first', 'at|-1': 'Oldest first', 'views|1': 'Mos
 const utcDay = (at: number) => new Date(at).toISOString().slice(0, 10);
 const day = (at: number) => span({ from: utcDay(at), to: utcDay(at) });
 
-async function fetchJson<T>(url: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
-
 /**
  * The first `needed` of all videos in this order. The page comes with the newest ones. When there are more, the server sorts,
  * and the rest arrives as someone gets to it.
@@ -54,31 +50,22 @@ async function fetchJson<T>(url: string, signal: AbortSignal): Promise<T> {
 function useVideos(newest: VideoRow[], total: number, { key, dir }: VideoOrder, needed: number) {
   const params = useSearchParams();
   const query = address(params, { view: null, key, dir: String(dir) }).split('?')[1];
-  const [loaded, setLoaded] = useState<{ query: string; rows: VideoRow[]; done: boolean; failed: boolean }>();
-  const here = loaded?.query === query ? loaded : null;
   const all = newest.length >= total;
   const start = key === 'at' && dir === 1 ? newest : [];
-  const rows = all ? sortVideos(newest, { key, dir }) : here?.rows ?? start;
-  const missing = !all && !here?.done && rows.length < Math.min(needed, total);
-  const failed = !!here?.failed;
-  const offset = rows.length;
-  useEffect(() => {
-    if (!missing || failed) return;
-    const stop = new AbortController();
-    const before = rows;
-    fetchJson<VideoRow[]>(`/analytics/videos?${query}&offset=${offset}`, stop.signal).then(
-      found => {
-        // A video that went out since would push one it already has into the next piece.
-        const known = new Set(before.map(v => v.id));
-        setLoaded({ query, rows: [...before, ...found.filter(v => !known.has(v.id))], done: !found.length, failed: false });
-      },
-      () => { if (!stop.signal.aborted) setLoaded({ query, rows: before, done: false, failed: true }); },
-    );
-    return () => stop.abort();
-    // `rows` only changes along with these.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [missing, failed, query, offset]);
-  return { rows, loading: missing && !failed, failed: missing && failed, retry: () => setLoaded(undefined) };
+  const wanted = all ? 0 : Math.min(needed, total);
+  const { data, hasNextPage, isFetching, isError, fetchNextPage, refetch } = useInfiniteQuery({
+    queryKey: ['analytics-videos', query], enabled: start.length < wanted, staleTime: 60_000,
+    initialPageParam: start.length,
+    queryFn: ({ pageParam, signal }) => getJson<VideoRow[]>(`/analytics/videos?${query}&offset=${pageParam}`, signal),
+    getNextPageParam: (last, _, offset) => last.length ? offset + last.length : undefined,
+  });
+  // A video that went out since pushes one it already has into the next piece.
+  const rows = all ? sortVideos(newest, { key, dir }) : [...new Map([...start, ...data?.pages.flat() ?? []].map(v => [v.id, v])).values()];
+  const missing = rows.length < wanted && (!data || hasNextPage);
+  const next = missing && !!data && !isFetching && !isError;
+  useEffect(() => { if (next) void fetchNextPage(); }, [next, fetchNextPage]);
+  const failed = missing && isError && !isFetching;
+  return { rows, loading: missing && !failed, failed, retry: () => data ? fetchNextPage() : refetch() };
 }
 
 export function Videos({ report, videoCount, compose }: { report: PageReport; videoCount: number; compose: boolean }) {
@@ -164,14 +151,12 @@ export function Videos({ report, videoCount, compose }: { report: PageReport; vi
 function Details({ video, report, compose }: { video: VideoRow; report: PageReport; compose: boolean }) {
   const timeZone = useZone();
   const [id, setId] = useState(video.posts[0].id);
-  const [posts, setPosts] = useState<PostDetail[] | 'failed'>();
-  useEffect(() => {
-    const stop = new AbortController();
-    fetchJson<PostDetail[]>(`/analytics/posts?${new URLSearchParams(video.posts.map(p => ['id', p.id]))}`, stop.signal)
-      .then(setPosts, () => { if (!stop.signal.aborted) setPosts('failed'); });
-    return () => stop.abort();
-  }, [video]);
-  const post = Array.isArray(posts) ? posts.find(p => p.id === id) : undefined;
+  const ids = video.posts.map(p => p.id);
+  const { data: posts, isPending } = useQuery({
+    queryKey: ['analytics-posts', ids], staleTime: 60_000,
+    queryFn: ({ signal }) => getJson<PostDetail[]>(`/analytics/posts?${new URLSearchParams(ids.map(id => ['id', id]))}`, signal),
+  });
+  const post = posts?.find(p => p.id === id);
   const accountOf = (channelId: string) => report.accounts.find(a => a.id === channelId);
   const account = accountOf(video.posts.find(p => p.id === id)!.channelId);
   const platforms = video.posts.map(p => platform(accountOf(p.channelId)?.identifier ?? '').name);
@@ -198,7 +183,7 @@ function Details({ video, report, compose }: { video: VideoRow; report: PageRepo
         <span className="truncate">{platforms.filter(name => name === platforms[i]).length > 1 ? accountOf(p.channelId)?.name : platforms[i]}</span>
       </RadioGroupPill>)}
     </RadioGroup>}
-    {!posts ? <Loading className="min-h-40 border-t" />
+    {isPending ? <Loading className="min-h-40 border-t" />
       : !post ? <p role="status" className="grid min-h-40 place-items-center border-t text-muted-foreground">These numbers couldn’t be loaded.</p> : <>
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-4 tabular-nums sm:grid-cols-4">
       {/* The first four are on every platform, so a gap there is worth showing. */}

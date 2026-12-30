@@ -1,5 +1,6 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, History, Plus, Search, Square, X } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -7,6 +8,7 @@ import { createContext, memo, Suspense, use, useCallback, useEffect, useLayoutEf
 import { CopyButton } from '../components/client';
 import { Loading } from '../components/loading';
 import { Markdown } from '../components/markdown';
+import { getJson } from '../components/query';
 import { PageHeader } from '../components/nav';
 import { Button } from '../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
@@ -517,14 +519,11 @@ function age(date: string) {
 
 function Chats({ current }: { current: string | null }) {
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState<Listed[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { data: list, isError: failed } = useQuery({ queryKey: ['chats'], queryFn: ({ signal }) => getJson<Listed[]>('/chat', signal), enabled: open });
   const [query, setQuery] = useState('');
   function change(next: boolean) {
     setOpen(next);
-    if (!next) return setQuery('');
-    setFailed(false);
-    fetch('/chat').then(r => r.ok ? r.json() : Promise.reject()).then(setList, () => setFailed(true));
+    if (!next) setQuery('');
   }
   const found = list?.filter(c => c.title.toLowerCase().includes(query.trim().toLowerCase()));
   return <Popover open={open} onOpenChange={change}>

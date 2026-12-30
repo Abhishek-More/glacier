@@ -3,6 +3,7 @@ import { GeistMono } from 'geist/font/mono';
 import { io } from 'next/cache';
 import { Suspense } from 'react';
 import { AppSidebar, DemoBanner, SidebarNav } from '../components/app-sidebar';
+import { QueryProvider } from '../components/query';
 import { ThemeSync } from '../components/theme';
 import { SidebarInset, SidebarProvider } from '../components/ui/sidebar';
 import { WebAnalytics } from '../components/web-analytics';
@@ -28,10 +29,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
     <head><script dangerouslySetInnerHTML={{ __html: THEME }} /></head><body>
     <ThemeSync />
-    <SidebarProvider style={{ '--sidebar-width': 'calc(var(--spacing) * 55)' } as React.CSSProperties}>
+    <QueryProvider><SidebarProvider style={{ '--sidebar-width': 'calc(var(--spacing) * 55)' } as React.CSSProperties}>
       <Suspense fallback={<SidebarNav />}><Navigation /></Suspense>
       <SidebarInset><Suspense><Demo /></Suspense>{children}</SidebarInset>
-    </SidebarProvider>
+    </SidebarProvider></QueryProvider>
     {/* Vercel serves the script, so self-hosted copies skip it. */}
     {process.env.VERCEL && <WebAnalytics />}
   </body></html>;
