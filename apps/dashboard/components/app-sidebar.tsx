@@ -39,9 +39,9 @@ export function AppSidebar({ studio, role }: { studio: boolean; role?: Role }) {
 export function DemoBanner() {
   if (usePathname().startsWith('/auth/')) return null;
   return (
-    <p data-demo className="flex h-(--demo-banner) shrink-0 items-center justify-center gap-2 bg-muted px-4 text-sm text-muted-foreground max-md:sticky max-md:top-0 max-md:z-30 md:rounded-t-xl">
+    <p data-demo className="flex h-(--demo-banner) shrink-0 items-center justify-center gap-2 bg-primary-fill px-4 text-sm text-primary-foreground max-md:sticky max-md:top-0 max-md:z-30 md:rounded-t-xl">
       <span className="truncate"><strong className="font-semibold">Demo.</strong> Real videos, sample numbers.<span className="max-sm:hidden"> Changes are off.</span></span>
-      <a href="/auth/login" className="shrink-0 font-medium text-primary underline underline-offset-2">Sign in</a>
+      <a href="/auth/login" className="shrink-0 font-medium underline underline-offset-2">Sign in</a>
     </p>
   );
 }
