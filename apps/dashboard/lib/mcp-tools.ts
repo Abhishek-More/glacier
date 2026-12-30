@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { FILES } from '../app/analytics/export/files';
+import { loadPosts } from '../app/analytics/report';
 import { CHUNK_BYTES, MAX_COVER_BYTES, MAX_UPLOAD_BYTES } from '../app/publishing/new/upload';
 import {
   CHANGE_TOOLS, clocks, COMMENT_EXTRAS, EXTRAS, extraRows, mergeOptions, names, NEW_EXTRAS, OFFERED, onPlatform, PLATFORMS, resolveExtras, TIME, uploaded, type Action,
@@ -11,7 +12,6 @@ import { BankContent, bankFor, commentUrl, conversation, inbox, replyVideos, sav
 import { read } from './data';
 import { platform } from './format';
 import { uploadKey } from './mcp-access';
-import { videoCounters } from './native-analytics';
 import { editProblem, LEAD_MS, mayChange, textProblem } from './post-rules';
 import { channels, postsById, released } from './posts';
 import { viaMcp } from './session';
@@ -48,21 +48,23 @@ async function setOf({ refs, brands }: Context, { brand, video }: { brand: strin
 export const READS = {
   ...TOOLS,
   read_post: mcp({
-    about: 'One post in full on each of its platforms: words, settings, tags, cover, who wrote it, its video file, and its link and all-time numbers once it is out. Read a draft that needs approval here before approving it.',
+    about: 'One post in full on each of its platforms: words, settings, tags, cover, who wrote it, its video file, and once it is out its link and all-time numbers. Null means the platform has not reported it, not zero. percent_still_watching has 41 equal steps from the start of the video to its end. Read a draft that needs approval here before approving it.',
     input: z.object({ ref: POST_REF }),
     async run({ ref }, context) {
       const item = await postOf(context, ref);
       if (!item) return { error: `Unknown post ${ref}. Use list_posts first.` };
       const ids = item.channels.map(c => c.id);
-      const [posts, tags, editor, { when }] = await Promise.all([postsById(ids), postTags(ids), can('editor'), dates()]);
-      const counters = await videoCounters(posts.filter(released));
+      const [posts, tags, editor, { when }, numbers] = await Promise.all([postsById(ids), postTags(ids), can('editor'), dates(), loadPosts(ids)]);
       return { title: item.title, link: item.href, posts: posts.map(p => {
-        const n = counters.get(p.id);
+        const n = numbers.find(row => row.id === p.id);
         return {
           platform: platform(p.integration.providerIdentifier).name, account: p.integration.name, state: state(p), time: when(p.publishDate), needs_approval: p.needsApproval, written_by: p.author,
           can_edit: mayChange(editor, p) && !editProblem(p, true), title: p.title, caption: p.content, visibility: p.visibility, made_with_ai: p.madeWithAi, options: p.options,
           first_comment: p.firstComment || 'the brand’s own', cover: p.cover?.url ?? null, tags: tags.get(p.id)?.map(t => t.name) ?? [], video_file: p.media, error: p.error, url: p.releaseURL,
-          ...(released(p) && { views: n?.views ?? null, likes: n?.likes ?? null, comments: n?.comments ?? null }),
+          ...(released(p) && n && {
+            views: n.views, likes: n.likes, comments: n.comments, shares: n.shares, saves: n.saves, reach: n.reach, follows: n.follows, engagement_percent: n.engagement, watch_seconds: n.watch,
+            average_watch_seconds: n.average, average_percent_viewed: n.percent, skip_rate_percent: n.skip, percent_still_watching: n.curve,
+          }),
         };
       }) };
     },
@@ -218,7 +220,7 @@ export const CHANGES = {
         if (why && !(tags && mayChange(editor, post) && !editProblem(post, false))) continue;
         changed.push(post);
         if (why || !edits) {
-          posts.push({ id: post.id, version: post.version });
+          posts.push({ id: post.id, version: post.version, words: undefined });
           continue;
         }
         const when = at ?? new Date(post.publishDate), scheduling = approve && post.state === 'DRAFT';

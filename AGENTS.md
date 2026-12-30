@@ -4,6 +4,15 @@
 - Pushing to `main` deploys to production.
 - Before you push a dashboard change, run `pnpm --filter @glacier/dashboard lint` and `pnpm --filter @glacier/dashboard typecheck`.
 
+## Server actions, routes and MCP
+
+`/mcp` lets AI apps do what the pages do, through the same server actions, so permissions and checks live in the action only.
+
+- ✓ When you add a server action or a route, give it a tool in `lib/mcp-tools.ts` and run it from `app/chat-actions.ts`, then add it to `scripts/check-mcp.mjs`. If AI apps shouldn't have it, say why there instead.
+- When `publish`, `saveVideo`, `saveBrand` or `saveComments` takes a new field, `typecheck` fails until its tool passes it. Add the field to the tool's `input` too, or pass `undefined` if AI apps shouldn't have it. For other actions, check the tool yourself.
+- When a page shows something new, add it to the tool that reads the same thing. No check catches this.
+- If what AI apps can do changes, update `apps/docs/use/chat-and-ai-apps.mdx`.
+
 ## Dashboard design
 
 Calm and dense, like Linear: thin lines instead of boxes, small text, and color only where it means something. `lint` checks the rules marked with ✓, and so does every build, so breaking one stops the deploy.

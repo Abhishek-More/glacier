@@ -50,6 +50,8 @@ const Settings = z.object({
   seen: z.string(),
 });
 
+export type CommentFields = z.input<typeof Settings>;
+
 /** Saves the comment settings of all of a brand's channels under a row lock. Going live needs authorization for exactly the channels that were shown. */
 export async function saveComments(_: Result, form: FormData): Promise<Result> {
   return guarded(async () => {

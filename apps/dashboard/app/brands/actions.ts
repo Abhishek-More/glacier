@@ -173,6 +173,8 @@ const Settings = z.object({
   hashtags: z.string().trim().max(300, 'Keep hashtags to 300 characters.'),
 });
 
+export type BrandFields = z.input<typeof Settings>;
+
 /** Saves what a brand's new posts start with. Returns a problem to show, or ''. */
 export async function saveBrand(form: FormData) {
   const refused = await denied('editor');

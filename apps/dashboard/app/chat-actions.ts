@@ -16,9 +16,9 @@ import { changeAlerts } from './settings/actions';
 /** `action` comes back changed when a second try should do less, or an undo becomes possible. */
 type Outcome = { results: ChangeResult[]; action: Action };
 
-const form = (fields: Record<string, string>) => {
+const form = (fields: object) => {
   const data = new FormData();
-  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  for (const [key, value] of Object.entries(fields)) if (value !== undefined) data.set(key, value);
   return data;
 };
 

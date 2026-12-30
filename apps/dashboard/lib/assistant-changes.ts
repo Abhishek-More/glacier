@@ -1,5 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
+import type { BrandFields } from '../app/brands/actions';
+import type { CommentFields } from '../app/comments/actions';
 import type { SaveInput } from '../app/publishing/actions';
 import { MAX_CHANNELS, MAX_FIRST_COMMENT, publishableRenders, REPEATS, type PublishInput } from '../app/publishing/new/types';
 import { ALERTS, type AlertSettings } from './alerts';
@@ -13,6 +15,7 @@ import { captionLimit, postCopy, tagList } from './hashtags';
 import { PostOptions } from './post-options';
 import { LEAD_MS, mayChange, postProblem, type Operation } from './post-rules';
 import { postingTimes } from './posting-times';
+import type { PublishRequest } from './publish';
 import { channels, postsById, type Post } from './posts';
 import { instant, nextTimes } from './slots';
 import { can } from './studio';
@@ -20,16 +23,18 @@ import { tags as allTags } from './tags';
 import { zone } from './zone';
 
 type AlertKey = (typeof ALERTS)[number]['key'];
+/** `T` with its optional fields named too. A field added to a page's action then doesn't compile until the tool here or in mcp-tools.ts takes it, or leaves it out with `undefined`. */
+type Complete<T> = { [K in keyof Required<T>]: T[K] extends (infer Item extends object)[] ? Complete<Item>[] : T[K] };
 /** What a card, or a change offered over /mcp, does when it's confirmed. Stored in chat_changes, run by app/chat-actions.ts through each page's own action. */
 export type Action =
   | { type: 'posts'; operation: Operation; posts: { id: string; date: string; at?: string; platform: string; title: string; said: string; done?: boolean }[] }
   | { type: 'comment'; id: string; move: 'reply' | 'ignore' | 'cancel' | 'review' | 'sent' | 'unsent'; /** The reply it already got, for another one. */ seen?: 'replied'; text?: string; version?: string }
-  | { type: 'publish'; input: PublishInput; title: string }
+  | { type: 'publish'; input: Complete<PublishRequest>; title: string }
   | { type: 'pause'; paused: boolean }
-  | { type: 'brand'; id: string; name: string; /** For saveBrand(). */ fields?: Record<string, string>; /** For saveComments(). */ comments?: Record<string, string> }
+  | { type: 'brand'; id: string; name: string; /** For saveBrand(). */ fields?: Complete<BrandFields>; /** For saveComments(). */ comments?: Complete<CommentFields> }
   | { type: 'alerts'; rules: Partial<Record<AlertKey, boolean>> }
   // Only offered over /mcp; see mcp-tools.ts. `fields` are for the page's own action.
-  | { type: 'edit'; input: SaveInput; title: string }
+  | { type: 'edit'; input: Complete<SaveInput>; title: string }
   | { type: 'replies'; what: 'save' | 'approve' | 'revoke'; fields: Record<string, string>; name: string; brandId: string }
   | { type: 'tag'; what: 'create' | 'change' | 'delete'; tag: { id: string; name: string; color: number } }
   | { type: 'setup'; what: 'create' | 'rename' | 'delete' | 'move'; fields: Record<string, string>; name: string };
@@ -151,13 +156,13 @@ type NewExtras = z.infer<z.ZodObject<typeof NEW_EXTRAS>>;
 
 /** A post's platform settings with these changes. A setting at the platform's default is left out. */
 export function mergeOptions(now: PostOptions, { youtube_tags, notify_subscribers, made_for_kids, collaborators, share_to_feed }: Partial<Extras>) {
-  const next = {
-    ...now,
-    ...(youtube_tags && { keywords: youtube_tags.length ? youtube_tags : undefined }),
-    ...(notify_subscribers != null && { notify: notify_subscribers ? undefined : false }),
-    ...(made_for_kids != null && { kids: made_for_kids || undefined }),
-    ...(collaborators && { collaborators: collaborators.length ? collaborators.map(name => name.trim().replace(/^@/, '')) : undefined }),
-    ...(share_to_feed != null && { feed: share_to_feed ? undefined : false }),
+  const some = (list: string[]) => list.length ? list : undefined;
+  const next: Complete<PostOptions> = {
+    keywords: youtube_tags ? some(youtube_tags) : now.keywords,
+    notify: notify_subscribers == null ? now.notify : notify_subscribers ? undefined : false,
+    kids: made_for_kids == null ? now.kids : made_for_kids || undefined,
+    collaborators: collaborators ? some(collaborators.map(name => name.trim().replace(/^@/, ''))) : now.collaborators,
+    feed: share_to_feed == null ? now.feed : share_to_feed ? undefined : false,
   };
   const { data, error } = PostOptions.safeParse(next);
   return data ? { options: data } : { error: error!.issues[0].message };
@@ -357,7 +362,7 @@ export const CHANGE_TOOLS = {
         action: { type: 'publish', title: name, input: {
           requestId: crypto.randomUUID(), source: upload ? { uploadId: id } : { videoId: id }, brandId: brand.id, madeWithAi, type: when, date: at.toISOString(),
           destinations: destinations.map(({ network: _, limit: __, ...d }) => d),
-          tags: more.tags ?? [], cover: more.cover ?? null, ...(first_comment && { firstComment: first_comment }), ...(repeat && { repeat: { every: repeat.every_days, times: repeat.times } }),
+          tags: more.tags ?? [], cover: more.cover ?? null, firstComment: first_comment || undefined, repeat: repeat ? { every: repeat.every_days, times: repeat.times } : undefined,
         } },
         view: {
           items: [{ title: name, detail: [...new Set(targets.map(c => c.name))].join(', '), preview: render.preview, platforms: targets.map(c => c.identifier),
@@ -428,7 +433,7 @@ export const CHANGE_TOOLS = {
         action: { type: 'brand', id: brand.id, name: brand.name,
           ...(fields && { fields: { niche: brand.id, version: brand.version, times: (times ?? brand.times).join(','),
             default_caption: next.default_caption ?? brand.default_caption, hashtags: next.hashtags ?? brand.hashtags } }),
-          ...(switched && { comments: { brand: brand.id, seen: seenSettings(settings), mode: then!.mode, limit: String(then!.limit), ...(then!.first && { first: 'on' }), ...(then!.replies && { replies: 'on' }), ...(goesLive && { authorize: 'on' }) } }),
+          ...(switched && { comments: { brand: brand.id, seen: seenSettings(settings), mode: then!.mode, limit: String(then!.limit), first: then!.first ? 'on' : undefined, replies: then!.replies ? 'on' : undefined, authorize: goesLive ? 'on' : undefined } }),
         },
         view: { items: [{ title: brand.name, detail: [...new Set(match.accounts.map(a => a.name))].filter(n => n !== brand.name).join(', ') }], rows, confirm: 'Save changes', dismiss: 'Keep as is',
           note: !switched ? undefined : goesLive ? 'From now on, approved first comments and replies go out publicly on all of its channels.'
