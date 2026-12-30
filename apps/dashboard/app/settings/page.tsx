@@ -17,7 +17,7 @@ import { alertSettings, health, isStudio, owner } from '../../lib/data';
 import { count, ago, platform, today, zoneLabel } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
 import { managesPeople, people, team } from '../../lib/people';
-import { channels, posts, settle, timer } from '../../lib/posts';
+import { channels, posts, queueHealth, settle, timer } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
 import { can, publicOrigin, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
@@ -101,9 +101,9 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
 }
 
 async function Health() {
-  const [db, connected, feed, clock, replies, control, synced, bills, access, studio, manages] = await Promise.all([
+  const [db, connected, feed, clock, replies, control, synced, bills, access, studio, manages, queue] = await Promise.all([
     settle(health()), settle(channels()), settle(posts(today())), settle(timer()), settle(accounts()), settle(commentControl()),
-    settle(nativeSyncs()), settle(costs()), studioAccess(), settle(isStudio()), settle(can('owner')),
+    settle(nativeSyncs()), settle(costs()), studioAccess(), settle(isStudio()), settle(can('owner')), settle(queueHealth()),
   ]);
   const services: [string, LucideIcon, string | null, Check][] = [
     ['Publishing', CalendarDays, '/publishing', publishing(clock, feed)],
@@ -114,6 +114,15 @@ async function Health() {
     ['Database', Database, null, db ? working(`Answered in ${db.latency} ms`, Date.now())
       : { now: 'Queries are failing', status: 'Unreachable', tone: 'danger' }],
   ];
+  if (queue) {
+    const age = queue.oldest_seconds ?? 0;
+    const detail = [`${queue.due} due`, `${queue.retrying} retrying`, age >= 60 && `oldest due ${Math.floor(age / 60)} min ago`].filter(Boolean).join(' · ');
+    services.splice(1, 0,
+      ['Post queue', CalendarDays, '/publishing', age >= 300 ? { now: detail, status: 'Delayed', tone: 'danger' } : working(detail)],
+      ['Last 24 hours', ChartLine, '/publishing', { now: `${queue.live} published · ${queue.failed} failed`, status: queue.failed ? 'Check posts' : 'No failures', tone: queue.failed ? 'danger' : 'neutral' }],
+      ['Channel sync', Layers, '/brands', { now: `${queue.limited} rate limited · ${queue.sync_errors} with errors`,
+        status: queue.limited || queue.sync_errors ? 'Waiting to retry' : 'No errors', tone: 'neutral' }]);
+  }
   // Customers only see what their own posts depend on.
   const shown = studio !== false ? services : services.filter(([name]) => name !== 'Costs' && name !== 'Database');
   return <Frame view="health" header={<Checked at={Date.now()} />}>

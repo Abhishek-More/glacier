@@ -10,6 +10,7 @@ import { count, platform, zoneLabel } from './format';
 import { platformOptions, PostOptions } from './post-options';
 import { currentChannels } from './posts';
 import { expireDue, keepUploads, syncVideo } from './queue';
+import { can, requireWrite } from './studio';
 import { setTags } from './tags';
 import { knownZone, zone } from './zone';
 
@@ -69,11 +70,22 @@ class Refuse extends Error {
 // Each repeat is a request of its own, the same one every time it is sent. Postgres reads 32 hex digits as a uuid.
 const requestOf = (id: string, i: number) => i ? createHash('sha256').update(`${id}:${i}`).digest('hex').slice(0, 32) : id;
 
+// The dashboard, batches and MCP all enter here. Callers cannot choose an approval level.
+export async function publishingAccess() {
+  try {
+    await requireWrite('contributor');
+    const approval = !await can('editor');
+    return { submit: (input: PublishRequest, shown?: string) => publishPosts(input, approval, shown) };
+  } catch (error) {
+    return { ok: false, message: (error as Error).message } as const;
+  }
+}
+
 /**
  * Adds one post per channel to the queue, for each time it repeats, all or none. Sending the same request again adds nothing. With `approval`, whatever was
- * asked for becomes a draft that waits for it. The answer words times in `shown`, or else the workspace's zone. Doesn't check who is asking: call requireWrite() first.
+ * asked for becomes a draft that waits for it. The answer words times in `shown`, or else the workspace's zone.
  */
-export async function publishPosts(input: PublishRequest, approval: boolean, shown?: string): Promise<Result> {
+async function publishPosts(input: PublishRequest, approval: boolean, shown?: string): Promise<Result> {
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'Check the post details.' };
   const { destinations, repeat } = parsed.data;

@@ -5,20 +5,15 @@ import { channels, manual_uploads, posts } from '@glacier/database/schema';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { read } from '../../../lib/data';
-import { publishPosts, type PublishRequest, type Result } from '../../../lib/publish';
+import { publishingAccess, type PublishRequest, type Result } from '../../../lib/publish';
 import { rewrite, type Rewrite, type Rewritten } from '../../../lib/rewrite';
-import { can, requireWrite } from '../../../lib/studio';
+import { requireWrite } from '../../../lib/studio';
 
 /** Adds one post per channel. From a contributor, whatever they asked for becomes a draft that waits for approval. `shown` is the zone to word times in. */
 export async function publish(input: PublishRequest, shown?: string): Promise<Result> {
-  let approval: boolean;
-  try {
-    await requireWrite('contributor');
-    approval = !await can('editor');
-  } catch (error) {
-    return { ok: false, message: (error as Error).message };
-  }
-  return publishPosts(input, approval, shown);
+  const access = await publishingAccess();
+  if (!access.submit) return access;
+  return access.submit(input, shown);
 }
 
 export type Published = { ok: true; results: (Result & { requestId: string })[] } | { ok: false; message: string };
@@ -27,16 +22,11 @@ const Batch = z.array(z.looseObject({ requestId: z.uuid() })).min(1).max(25);
 
 /** Adds many videos, each on its own: one that is refused doesn't hold back the rest. From a contributor, they become drafts that wait for approval. */
 export async function publishAll(inputs: PublishRequest[], shown?: string): Promise<Published> {
-  let approval: boolean;
-  try {
-    await requireWrite('contributor');
-    approval = !await can('editor');
-  } catch (error) {
-    return { ok: false, message: (error as Error).message };
-  }
+  const access = await publishingAccess();
+  if (!access.submit) return access;
   if (!Batch.safeParse(inputs).success) return { ok: false, message: 'Send up to 25 videos at a time.' };
   const results = [];
-  for (const input of inputs) results.push({ ...await publishPosts(input, approval, shown), requestId: input.requestId });
+  for (const input of inputs) results.push({ ...await access.submit(input, shown), requestId: input.requestId });
   // The browser may keep a calendar without these.
   revalidatePath('/publishing');
   return { ok: true, results };

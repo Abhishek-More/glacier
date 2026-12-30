@@ -73,6 +73,28 @@ export const timer = cache(() => read(async tx => {
   return { last: row?.last_seen ?? null, stopped: !row || Date.now() - row.last_seen.getTime() > TIMER_MS };
 }));
 
+/** Only the current workspace. A signed-out demo has no queue, leases or provider limits. */
+export const queueHealth = cache(async () => {
+  if (await isDemo()) return null;
+  return read(async tx => {
+    const [summary] = await tx.execute<{
+      due: number; retrying: number; failed: number; live: number; oldest_seconds: number | null;
+      limited: number; sync_errors: number;
+    }>(sql`select
+      count(*) filter (where state = 'queued' and publish_at <= now())::int as due,
+      count(*) filter (where state = 'publishing' and attempts > 0)::int as retrying,
+      count(*) filter (where state = 'failed' and updated_at >= now() - interval '24 hours')::int as failed,
+      count(*) filter (where state = 'published' and published_at >= now() - interval '24 hours')::int as live,
+      extract(epoch from now() - min(publish_at) filter (where state = 'queued' and publish_at <= now()))::int as oldest_seconds,
+      (select count(*)::int from channel_limits where limited_until > now()) as limited,
+      (select count(distinct account_id)::int from channel_jobs where failures > 0) as sync_errors
+      from posts where state in ('queued', 'publishing') or
+        (state = 'failed' and updated_at >= now() - interval '24 hours') or
+        (state = 'published' and published_at >= now() - interval '24 hours')`);
+    return summary;
+  });
+});
+
 /** `from` + columns for a Post; append `where ...`. Aliases p, a, m. Not for the demo, which has no members. */
 export const postRows = sql`
   select p.id, p.caption as content, p.publish_at as at, p.release_url as "releaseURL", p.release_id as "releaseId", p.error,
