@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "nextjs", "import"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "destructuredArrayIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    "no-unused-expressions": ["error", { "allowShortCircuit": true, "allowTernary": true }],
+
+    // For the React Compiler, which this app doesn't use.
+    "react/set-state-in-effect": "off",
+    "react/immutability": "off",
+    // Pictures come from the platforms and R2 at their final size, and signing in starts with a full page load.
+    "nextjs/no-img-element": "off",
+    "nextjs/no-html-link-for-pages": "off",
+    // Analytics compares `now` with `then`, which is an array.
+    "unicorn/no-thenable": "off"
+  },
+  "ignorePatterns": ["**/.next/**", "**/dist/**", "**/next-env.d.ts"]
+}

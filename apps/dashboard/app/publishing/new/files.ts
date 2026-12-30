@@ -1,3 +1,4 @@
+import Papa from 'papaparse';
 import { instant, wall } from '../../../lib/slots';
 import { MAX_UPLOAD_BYTES } from './upload';
 
@@ -63,49 +64,30 @@ export function sortOut(found: Found[]) {
   return { videos, sheets, leftOut };
 }
 
-/** A CSV's cells. Quoted ones may hold commas, line breaks and doubled quotes. */
-export function parseCsv(text: string) {
-  const source = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const rows: string[][] = [[]];
-  let cell = '', quoted = false;
-  for (let i = 0; i < source.length; i++) {
-    const c = source[i];
-    if (quoted) {
-      if (c !== '"') cell += c;
-      else if (source[i + 1] === '"') cell += source[++i];
-      else quoted = false;
-    } else if (c === '"' && !cell.trim()) {
-      quoted = true;
-      cell = '';
-    } else if (c === ',' || c === '\n') {
-      rows.at(-1)!.push(cell);
-      cell = '';
-      if (c === '\n') rows.push([]);
-    } else cell += c;
-  }
-  rows.at(-1)!.push(cell);
-  return rows.filter(row => row.some(value => value.trim()));
-}
-
 const COLUMNS = ['file', 'brand', 'title', 'caption', 'time'] as const;
+
+/** Excel separates with semicolons where the comma is the decimal mark. The column names tell, because captions hold both. */
+const separator = (text: string) => /[,;\t]/.exec(text.trimStart().split('\n', 1)[0])?.[0] ?? ',';
 
 /** A sheet's rows, or null without a "file" column to match videos by. */
 export function readSheet(text: string): Line[] | null {
-  const [head = [], ...rows] = parseCsv(text);
-  const names = head.map(name => name.trim().toLowerCase());
-  if (!names.includes('file')) return null;
-  return rows.map(row => ({
+  // Papa Parse only sees a quote right after the separator, and people type a space there. A quote inside a cell is doubled, so it stays.
+  const source = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trimStart().replace(/([,;\t\n]) +"(?!")/g, '$1"');
+  const { data, meta } = Papa.parse<Partial<Record<string, string>>>(source, {
+    header: true, skipEmptyLines: 'greedy', newline: '\n', delimiter: separator, transformHeader: name => name.trim().toLowerCase(),
+  });
+  if (!meta.fields?.includes('file')) return null;
+  return data.map(row => ({
     id: crypto.randomUUID(),
-    ...Object.fromEntries(COLUMNS.map(name => [name, row[names.indexOf(name)]?.trim() ?? ''])) as Record<typeof COLUMNS[number], string>,
+    ...Object.fromEntries(COLUMNS.map(name => [name, row[name]?.trim() ?? ''])) as Record<typeof COLUMNS[number], string>,
   })).filter(line => line.file);
 }
 
 /** A sheet with one example row, as a link's address. */
 export function template(brand: string, day: string) {
   const example = ['quiet-feet.mp4', brand, 'Quiet feet drill', 'Place it once, then stand up.', `${day} 09:00`];
-  const text = [COLUMNS, example].map(row => row.map(cell => /[",\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell).join(',')).join('\r\n');
   // Excel only reads accents right after this mark.
-  return `data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${text}\r\n`)}`;
+  return `data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${Papa.unparse([[...COLUMNS], example])}\r\n`)}`;
 }
 
 /** '2027-01-04 9:00' on the workspace's clock. Null for anything else, and for a time the clocks skip that day. */

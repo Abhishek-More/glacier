@@ -5,6 +5,7 @@
   "engines": { "node": "24.x" },
   "scripts": {
     "migrate": "node --env-file-if-exists=../../.env src/migrate.ts",
+    "lint": "oxlint -c ../../.oxlintrc.json",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

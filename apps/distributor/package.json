@@ -12,7 +12,7 @@
   "scripts": {
     "channels": "node --env-file-if-exists=../../.env --env-file-if-exists=.env cli.mjs channels",
     "draft": "node --env-file-if-exists=../../.env --env-file-if-exists=.env cli.mjs draft",
-    "lint": "for f in *.mjs comments/*.mjs costs/*.mjs; do node --check \"$f\" || exit 1; done"
+    "lint": "oxlint -c ../../.oxlintrc.json"
   },
   "dependencies": {
     "@glacier/accounts": "workspace:*",

@@ -82,7 +82,7 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
   if (members) return <Frame view="team"><Column wide><Team list={members} owner={await can('owner')} address={publicOrigin(await headers())} /></Column></Frame>;
   // Signed-out visitors never see a real address.
   const [alerts, email, studio, local, manages] = await Promise.all([
-    settle(alertSettings()), await isDemo() ? null : settle(owner()), settle(isStudio()), zone(), can('owner'),
+    settle(alertSettings()), isDemo().then(demo => demo ? null : settle(owner())), settle(isStudio()), zone(), can('owner'),
   ]);
   return <Frame view="general"><Column>
     <section>

@@ -9,7 +9,7 @@
     "dev": "set -a && . ../../.env && . ../distributor/.env && set +a && GLACIER_LOCAL_STUDIO=1 next dev --hostname 127.0.0.1",
     "build": "node scripts/check-design.mjs && node scripts/check-mcp.mjs && next build",
     "start": "next start",
-    "lint": "node scripts/check-design.mjs && node scripts/check-mcp.mjs",
+    "lint": "oxlint -c ../../.oxlintrc.json && node scripts/check-design.mjs && node scripts/check-mcp.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
@@ -25,6 +25,7 @@
     "geist": "1.10.0",
     "lucide-react": "1.94.0",
     "next": "16.5.3",
+    "papaparse": "5.7.2",
     "postgres": "^4.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -38,6 +39,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "postcss": "8.5.35",

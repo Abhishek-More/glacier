@@ -76,6 +76,7 @@ function useVideos(newest: VideoRow[], total: number, { key, dir }: VideoOrder, 
     );
     return () => stop.abort();
     // `rows` only changes along with these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [missing, failed, query, offset]);
   return { rows, loading: missing && !failed, failed: missing && failed, retry: () => setLoaded(undefined) };
 }

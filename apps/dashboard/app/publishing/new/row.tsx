@@ -53,7 +53,7 @@ type Props = {
 
 export const VideoRow = memo(function VideoRow({ row, composed, at, free, problem, progress, brands, destinations, tags, zone, home, now, checked, writing, locked, onChange, onCheck, onOpen, onRemove, onRetry }: Props) {
   const change = (patch: Partial<Row>) => onChange(row.id, patch);
-  const { brand, channels, shared, posts, platforms, render } = composed;
+  const { channels, shared, posts, platforms, render } = composed;
   const name = shared.title || row.file?.name || 'this video';
   const bad = row.uploadError || row.failed;
   const text = bad || problem;

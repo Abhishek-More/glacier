@@ -1,3 +1,4 @@
+import Papa from 'papaparse';
 import { platform } from '../../../lib/format';
 import { filterText, kept, type Account, type Report } from '../model';
 import type { loadReport } from '../report';
@@ -7,9 +8,8 @@ type Loaded = NonNullable<Awaited<ReturnType<typeof loadReport>>>;
 type Cell = string | number | null | undefined;
 
 // Text cells are quoted; a leading formula character is neutralised so spreadsheets never evaluate channel names or captions.
-const cell = (v: Cell) => v == null ? '' : typeof v === 'number' ? String(Math.round(v * 100) / 100)
-  : `"${v.replace(/^\s*[=+\-@\t\r\n]/, "'$&").replace(/"/g, '""')}"`;
-export const csv = (rows: Cell[][]) => rows.map(row => row.map(cell).join(',')).join('\r\n');
+const csv = (rows: Cell[][]) => Papa.unparse(rows.map(row => row.map(v => typeof v === 'number' ? Math.round(v * 100) / 100 : v)),
+  { quotes: value => typeof value === 'string', escapeFormulae: /^\s*[=+\-@\t\r\n]/ });
 
 function channels(report: Loaded) {
   const against = report.range.compare ? ` vs ${span(report.range.compare)}` : '';
