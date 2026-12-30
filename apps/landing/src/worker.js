@@ -1,7 +1,6 @@
 // Answers the invite form. Cloudflare serves the pages itself and only runs this for addresses that aren't one.
-// The site only uses Cloudflare Email Routing, which can only send to a verified address, so not to admin@.
-const TO = 'abhimore74@gmail.com';
-
+// Requests go to INVITES_TO, set with `npx wrangler secret put INVITES_TO`. The site only uses Cloudflare Email Routing, which can
+// only send to a verified address, so not to admin@.
 export default {
   async fetch(request, env) {
     if (new URL(request.url).pathname !== '/invite') return new Response('Not found', { status: 404 });
@@ -21,7 +20,7 @@ export default {
 
     try {
       await env.EMAIL.send({
-        to: TO,
+        to: env.INVITES_TO,
         from: { email: 'invites@glaciersocials.com', name: 'Glacier' },
         replyTo: email,
         subject: `Invite request from ${email}`,

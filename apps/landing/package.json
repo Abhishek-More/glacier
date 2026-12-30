@@ -6,7 +6,7 @@
     "build": "astro build",
     "dev": "astro dev",
     "lint": "oxlint -c ../../.oxlintrc.json",
-    "deploy": "astro build && npx wrangler@4 deploy"
+    "deploy": "astro build && npx wrangler@4.177.0 deploy"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

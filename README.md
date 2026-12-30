@@ -133,6 +133,10 @@ On Vercel you add it yourself. Set `CRON_SECRET` on the dashboard first (`openss
 > [!IMPORTANT]
 > Back up `deploy/.env`. The database and connected channels depend on the secrets in it.
 
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers running Glacier from source and what to check before a pull request. Report security problems [privately](SECURITY.md).
+
 ## License
 
 [MIT](LICENSE).
