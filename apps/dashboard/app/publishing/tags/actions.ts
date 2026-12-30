@@ -55,5 +55,5 @@ export async function changeTag(input: { id: string; name: string; color: number
 export async function deleteTag(input: { id: string }): Promise<TagResult> {
   const parsed = Change.shape.id.safeParse(input?.id);
   if (!parsed.success) return { ok: false, message: 'Choose a tag.' };
-  return save('editor', '', 'This tag is already gone.', async tx => tx.delete(tags).where(eq(tags.id, parsed.data)).returning(TAG));
+  return save('viewer', '', 'This tag is already gone.', async tx => tx.delete(tags).where(eq(tags.id, parsed.data)).returning(TAG));
 }
