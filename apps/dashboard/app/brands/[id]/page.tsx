@@ -104,7 +104,7 @@ async function Detail({ brand, brands }: { brand: Brand; brands: Brand[] }) {
     <Group id="comments" title="Comments" detail={`The same for all of ${brand.name}’s channels.`}>
       {shared ? <Comments key={seen} brand={brand} settings={shared} seen={seen} where={names(settings)} editor={editor}
         differ={differences(settings)} />
-        : <p className="px-3.5 py-3 text-muted-foreground">{brand.channels.length ? 'You can turn these on within 15 minutes, once Glacier has checked the new channel.' : 'Connect a channel first.'}</p>}
+        : <p className="px-3.5 py-3 text-muted-foreground">{brand.channels.length ? 'Comments turn on within 15 minutes, once Glacier has checked the new channel.' : 'Connect a channel first.'}</p>}
       <Row title="First comment and replies" detail={bank?.bank ? bank.bank.approved_at ? 'Approved' : 'Draft. Nothing is sent until it’s approved.' : 'Nothing written yet.'}>
         <Button variant="outline" nativeButton={false} render={<Link href={`/brands/${brand.id}/replies`} aria-label="First comment and replies" />}>{editor ? 'Edit' : 'See'}</Button>
       </Row>

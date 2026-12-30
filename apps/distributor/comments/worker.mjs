@@ -150,14 +150,16 @@ async function connect(sql, account) {
 const lasting = account => account.platform === 'youtube' ? account.refresh_token : account.access_token;
 
 // A brand's channels share their comment settings, so a new one gets those of the others, from now on. While they still
-// differ, or without others, it stays off until someone saves the brand's settings.
+// differ, it stays off until someone saves the brand's settings. A brand's first channel goes live with both switches off:
+// comments load and people can answer them, but nothing is sent that nobody wrote for it.
 async function joinBrand(sql, c) {
   try {
     await sql`update comment_settings s set mode = b.mode, first_enabled = b.first, replies_enabled = b.replies, daily_limit = b.daily_limit, updated_at = now(),
         enabled_at = case when b.mode <> 'off' then now() end, first_since = case when b.first then now() end, replies_since = case when b.replies then now() end
-      from (select min(o.mode) as mode, bool_and(o.first_enabled) as first, bool_and(o.replies_enabled) as replies, min(o.daily_limit) as daily_limit
+      from (select coalesce(min(o.mode), 'live') as mode, coalesce(bool_and(o.first_enabled), false) as first,
+          coalesce(bool_and(o.replies_enabled), false) as replies, coalesce(min(o.daily_limit), 30) as daily_limit
         from comment_settings o join channels c on c.id = o.channel_id where c.niche_id = ${c.niche_id} and c.id <> ${c.id}
-        having count(*) > 0 and count(distinct (o.mode, o.first_enabled, o.replies_enabled, o.daily_limit)) = 1) b
+        having count(distinct (o.mode, o.first_enabled, o.replies_enabled, o.daily_limit)) <= 1) b
       where s.channel_id = ${c.id}`;
   } catch (error) {
     // Another workspace already answers this account's comments, so here it stays off.

@@ -86,7 +86,7 @@ The setup script prints the redirect addresses to paste into Google and Meta. Yo
 2. Open **Compose**, upload a video and choose the brand you want to post to.
 3. Add your captions and choose **Save as draft**, **Schedule** or **Publish now**.
 
-Comments are off until you turn them on. Open the brand in **Brands** and, under **Comments**, set **Sending** to **Live**. That covers all of the brand's channels.
+Comments turn on by themselves within about 15 minutes of connecting a brand's first channel. Glacier doesn't reply by itself unless you turn on **Automatic replies**. To turn comments off, open the brand in **Brands** and, under **Comments**, set **Sending** to **Off**. That covers all of the brand's channels.
 
 Comments work for YouTube, Facebook and Instagram accounts linked to a Facebook Page.
 
