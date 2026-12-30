@@ -41,7 +41,10 @@ export class RateLimit extends Error {
 
 // Concurrent 429 responses may extend a cooldown but never shorten it.
 export async function throttle(db: Db, id: string, seconds: number) {
-  await db.execute(sql`insert into channel_limits (account_id, limited_until)
-    values (${id}, now() + ${seconds} * interval '1 second')
-    on conflict (account_id) do update set limited_until = greatest(channel_limits.limited_until, excluded.limited_until)`);
+  await db.execute(sql`insert into channel_limits (account_id, limited_from, limited_until)
+    values (${id}, now(), now() + ${seconds} * interval '1 second')
+    on conflict (account_id) do update set
+      limited_from = case when channel_limits.limited_until >= now()
+        then channel_limits.limited_from else excluded.limited_from end,
+      limited_until = greatest(channel_limits.limited_until, excluded.limited_until)`);
 }

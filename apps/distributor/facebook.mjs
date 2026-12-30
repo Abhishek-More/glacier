@@ -28,6 +28,16 @@ export async function graph(token, paths) {
     if (!response.ok) throw new Error(`Meta HTTP ${response.status}`);
     const answers = await response.json();
     if (!Array.isArray(answers) || answers.length !== batch.length) throw new Error('Incomplete Meta batch');
+    // Graph can return HTTP 200 for a batch containing individually throttled requests.
+    // Stop before the next batch and honor the longest requested delay.
+    let limit;
+    for (const item of answers) {
+      if (item?.code !== 429) continue;
+      const header = item.headers?.find(h => h.name?.toLowerCase() === 'retry-after');
+      const error = new RateLimit(header?.value ?? response.headers.get('retry-after'));
+      if (!limit || error.seconds > limit.seconds) limit = error;
+    }
+    if (limit) throw limit;
     results.push(...answers);
   }
   return results;
