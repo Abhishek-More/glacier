@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useEffectEvent, useRef, useState, useTransition } from 'react';
 import { setCommentsPaused } from '../app/comments/actions';
 import type { FoundVideo, Results } from '../app/search/route';
+import { mayLeave } from '../hooks/use-leave-guard';
 import type { Role } from '../lib/session';
 import { sentence } from '../lib/format';
 import { Message } from './bits';
@@ -20,8 +21,7 @@ type Row = { id: string; label: string; icon: LucideIcon; keys?: string[]; detai
 const PAUSE = 'pause';
 /** For everyone but viewers. */
 const WRITE: Row[] = [
-  { id: '/publishing/new', label: 'Compose a post', icon: SquarePen, keys: ['c'] },
-  { id: '/publishing/add', label: 'Add videos', icon: Upload, keys: ['a'] },
+  { id: '/publishing/new', label: 'Compose', icon: SquarePen, keys: ['c'] },
   { id: '/publishing/upload', label: 'Upload for your AI app', icon: Upload },
 ];
 /** The key that opens each section after G. */
@@ -74,7 +74,7 @@ export function CommandMenu({ studio, role, open, onOpenChange }: { studio: bool
       : role !== 'viewer' ? WRITE.find(row => row.keys?.[0] === key)?.id : undefined;
     if (!href) return;
     event.preventDefault();
-    router.push(href);
+    if (mayLeave()) router.push(href);
   });
   useEffect(() => {
     window.addEventListener('keydown', onKey);

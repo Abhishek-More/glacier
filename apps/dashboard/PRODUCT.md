@@ -28,7 +28,7 @@ The operator checks the daily agenda, uploads videos and manages publishing. The
 
 - A scheduled post is not confirmation of publication. A video shows Published when at least one linked channel confirms a release. Keep individual channel states available.
 - Distinguish a draft awaiting approval, a queued post, a failed post and an unconfirmed submission. An unconfirmed write may already have succeeded. Check before retrying.
-- Publishing, including Compose and Add videos, shows and takes times in the viewer's own time zone. Every other time uses the workspace's, including the clock brands' usual posting times and repeats follow. It starts as New York, and the owner can change it in Settings. Make the time zone clear when scheduling.
+- Publishing, including Compose, shows and takes times in the viewer's own time zone. Every other time uses the workspace's, including the clock brands' usual posting times and repeats follow. It starts as New York, and the owner can change it in Settings. Make the time zone clear when scheduling.
 - Platform analytics arrive at different times. Missing counts are not zero. Distinguish lifetime post totals from activity during a reporting period.
 
 ## Brand Commitments

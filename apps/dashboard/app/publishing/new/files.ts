@@ -1,5 +1,5 @@
 import { instant, wall } from '../../../lib/slots';
-import { MAX_UPLOAD_BYTES } from '../new/upload';
+import { MAX_UPLOAD_BYTES } from './upload';
 
 /** `path` is the folders it was in, then its name. */
 export type Found = { file: File; path: string };

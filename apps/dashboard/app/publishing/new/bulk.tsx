@@ -7,8 +7,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { Tag } from '../../../lib/tags';
-import type { Brand, Row } from './plan';
-import { TimeForm } from './row';
+import { unwritten, type Brand, type Row } from './plan';
+import { TimeForm } from './when';
 
 const item = <Button variant="ghost" />;
 
@@ -23,7 +23,7 @@ export function BulkBar({ rows, total, first, brands, tags, zone, writing, onAll
 }) {
   const [timing, setTiming] = useState(false);
   const [asking, setAsking] = useState(false);
-  const empty = rows.filter(row => row.caption === null ? !row.written || row.ai : !row.caption.trim());
+  const empty = rows.filter(unwritten);
   const own = rows.length - empty.length;
   // From the rows, because `tags` doesn't have one that was only just added.
   const shared = rows[0].tags.filter(id => rows.every(row => row.tags.includes(id)));
@@ -31,7 +31,7 @@ export function BulkBar({ rows, total, first, brands, tags, zone, writing, onAll
     setAsking(false);
     onWrite?.(some);
   }
-  return <div role="toolbar" aria-label="Selected videos" className="rise fixed inset-x-0 bottom-5 z-30 mx-auto hidden h-11 w-fit items-center gap-0.5 rounded-lg border border-input bg-popover pr-1.5 pl-3.5 shadow-md lg:left-55 lg:flex">
+  return <div role="toolbar" aria-label="Selected videos" className="rise fixed inset-x-0 bottom-5 z-30 mx-auto hidden h-11 w-fit max-w-[calc(100vw-15rem)] items-center gap-0.5 rounded-lg border border-input bg-popover pr-1.5 pl-3.5 shadow-md lg:left-55 lg:flex">
     <span className="mr-1.5 font-medium whitespace-nowrap" aria-live="polite">{rows.length} selected</span>
     {rows.length < total && <Button variant="ghost" onClick={onAll}>Select all {total}</Button>}
     <Popover open={timing} onOpenChange={setTiming}>

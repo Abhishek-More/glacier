@@ -22,6 +22,7 @@ export default {
       { source: '/settings', has: [{ type: 'query', key: 'view', value: 'comments' }], destination: '/brands', permanent: false },
       { source: '/channels', destination: '/brands', permanent: false },
       { source: '/channels/meta', destination: '/brands/meta', permanent: false },
+      { source: '/publishing/add', destination: '/publishing/new', permanent: false },
       { source: '/automation', destination: '/brands', permanent: false },
       { source: '/pipelines/:path*', destination: '/videos/:path*', permanent: false },
     ];

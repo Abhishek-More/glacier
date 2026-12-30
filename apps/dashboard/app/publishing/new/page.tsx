@@ -1,48 +1,40 @@
-import { ArrowLeft } from 'lucide-react';
 import { io } from 'next/cache';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { z } from 'zod';
 import { Access } from '../../../components/access';
-import { Empty, Panel, Unavailable } from '../../../components/bits';
-import { Loading } from '../../../components/loading';
-import { Shell } from '../../../components/shell';
-import { Logo } from '../../../components/nav';
+import { Empty, Unavailable } from '../../../components/bits';
+import { Shell, ShellLoading } from '../../../components/shell';
+import { ViewerZone } from '../../../components/zone';
 import { lastMadeWithAi } from '../../../lib/brands';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
 import { read, videoDisplayStatus } from '../../../lib/data';
 import { platform } from '../../../lib/format';
 import { postingTimes } from '../../../lib/posting-times';
 import { channels, settle, timer } from '../../../lib/posts';
-import { session, studioNeedsLogin } from '../../../lib/session';
-import { instant, nextTimes, wall } from '../../../lib/slots';
+import { session } from '../../../lib/session';
 import { can, studioAccess } from '../../../lib/studio';
 import { tags } from '../../../lib/tags';
 import { viewerZone, zone } from '../../../lib/zone';
-import { ViewerZone } from '../../../components/zone';
-import { Composer } from './composer';
+import { Compose } from './compose';
 import { copyOf, postToCopy } from './copy';
-import { publishableRenders, type Brand, type Destination, type Product, type Render } from './types';
+import { defaults } from './plan';
+import { blank, publishableRenders, type Brand, type Destination, type Product, type Render } from './types';
 
+const FRAME = { title: 'New post', section: '/publishing', back: { href: '/publishing', label: 'Publishing' } } as const;
+
+/** Where every new post starts, whether it is one video or many. */
 export default function Page({ searchParams }: PageProps<'/publishing/new'>) {
-  return <Suspense fallback={<Loading />}>
+  return <Suspense fallback={<ShellLoading {...FRAME} />}>
     <New searchParams={searchParams} />
   </Suspense>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// publish() rejects TikTok, so it is never offered.
-const SUPPORTED: Record<string, true> = { youtube: true, instagram: true, facebook: true };
+// publishPosts() refuses the rest.
+const SUPPORTED = ['youtube', 'instagram', 'facebook'];
 
-function UnavailableComposer({ children }: { children?: React.ReactNode }) {
-  return <Shell title="New post" section="/publishing">
-    <Link href="/publishing" className="flex w-fit items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground">
-      <ArrowLeft size={15} aria-hidden /> Publishing
-    </Link>
-    <Access />
-    {children}
-  </Shell>;
-}
+const Closed = ({ children }: { children?: React.ReactNode }) => <Shell {...FRAME}><Access />{children}</Shell>;
 
 const composerData = (wanted: string | null) => read(async tx => {
   const [brands, products, renders] = await Promise.all([
@@ -66,39 +58,34 @@ const composerData = (wanted: string | null) => read(async tx => {
 
 async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'>['searchParams'] }) {
   await io();
-  if (await studioAccess() !== 'open') return <UnavailableComposer />;
-  if (!await can('contributor')) return <UnavailableComposer>
-    <Panel title="New post"><Empty>Your role can see posts but not write them. Ask the owner of this workspace.</Empty></Panel>
-  </UnavailableComposer>;
-  const { video, day, from } = await searchParams;
+  if (await studioAccess() !== 'open') return <Closed />;
+  if (!await can('contributor')) return <Closed><Empty>Your role can see posts but not write them. Ask the owner of this workspace.</Empty></Closed>;
+  const { video, day, from, brand } = await searchParams;
   const preselect = typeof video === 'string' && UUID.test(video) ? video : null;
-  const [usual, live, clock, home, local, who, canPublish, allTags, original] = await Promise.all([
-    // Only a suggestion, so Compose works without it.
+  const [times, live, clock, home, local, who, canPublish, allTags, original] = await Promise.all([
+    // Only suggestions, so Compose works without them.
     settle(postingTimes()), settle(channels()), settle(timer()), zone(), viewerZone(), session(), can('editor'), tags(),
     !preselect && typeof from === 'string' && /^[\w-]{1,64}$/.test(from) ? postToCopy(from) : null,
   ]);
-  if (!live) return <UnavailableComposer><Panel title="Channels"><Unavailable /></Panel></UnavailableComposer>;
+  if (!live) return <Closed><Unavailable /></Closed>;
   const data = await composerData(preselect ?? original?.video ?? null);
 
   const links = channelLinks(live, data.brands);
-  const destinations: Destination[] = live.filter(c => SUPPORTED[platform(c.identifier).key]).map(c => ({
+  const destinations: Destination[] = live.filter(c => SUPPORTED.includes(platform(c.identifier).key)).map(c => ({
     id: c.id, name: c.name, profile: c.profile, identifier: c.identifier, brandId: links.get(c.id)?.brandId ?? null,
     disabled: c.disabled, reconnect: !!c.reconnect,
-  }));
-  if (!destinations.length) return <UnavailableComposer>
-    <Panel title="No channels">
-      <Empty>Create a brand and connect its channels on <Link href="/brands" className="text-primary">Brands</Link> first.</Empty>
-    </Panel>
-  </UnavailableComposer>;
+  })).sort((a, b) => SUPPORTED.indexOf(platform(a.identifier).key) - SUPPORTED.indexOf(platform(b.identifier).key));
+  if (!destinations.length) return <Closed><Empty>Create a brand and connect its channels on <Link href="/brands" className="text-primary">Brands</Link> first.</Empty></Closed>;
 
-  const now = Date.now();
-  const asked = z.iso.date().safeParse(day).data ?? '';
-  // Nothing can be scheduled on a day that is over.
-  const initialDate = asked < wall(now, local).slice(0, 10) ? '' : asked;
-  const next = Object.fromEntries(Object.entries(usual ?? {}).map(([brand, known]) => [brand, nextTimes({ ...known, now, zone: home, from: instant(initialDate, '00:00', local), count: 6 })]));
-  return <ViewerZone zone={local}><Composer {...data} next={next} destinations={destinations} tags={allTags} zone={local} home={home}
-    preselect={preselect} copy={original && copyOf(original, data.renders, destinations, links.get(original.account)?.brandId)} initialDate={initialDate}
+  const render = data.renders.find(r => r.id === preselect);
+  const copy = original ? copyOf(original, data.renders, destinations, links.get(original.account)?.brandId)
+    : render ? { ...blank, source: { kind: 'video' as const, id: render.id }, brandKey: render.brandId, selected: defaults(destinations, render.brandId) } : null;
+  return <ViewerZone zone={local}><Compose
+    // A link to another post starts over.
+    key={`${preselect} ${from} ${day} ${brand}`}
+    {...data} destinations={destinations} tags={allTags} times={times} zone={local} home={home} copy={copy} missing={!!preselect && !render}
+    day={z.iso.date().safeParse(day).data ?? null} brandId={data.brands.find(b => b.id === brand)?.id ?? null}
     // Per person, because they may share a browser. Visitors to the demo can't save anything, so there is nothing to finish.
     saveKey={who && `glacier-unfinished:${who.workspace}:${who.member ?? ''}`}
-    canPublish={canPublish} canRewrite={!!process.env.OPENAI_API_KEY} logo={<Logo className="text-sm [&_svg]:size-4" />} timerStopped={!!clock?.stopped} lockable={studioNeedsLogin() && !!who} /></ViewerZone>;
+    canPublish={canPublish} canRewrite={!!process.env.OPENAI_API_KEY} timerStopped={!!clock?.stopped} opened={Date.now()} /></ViewerZone>;
 }

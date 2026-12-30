@@ -98,7 +98,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   const header = <>
     {open && <RefreshButton />}
     {editor && <ManageTags tags={tags} />}
-    {writer && <Button variant="outline" nativeButton={false} render={<Link href="/publishing/add" />}><Upload />Add videos</Button>}
+    {writer && <Button variant="outline" nativeButton={false} render={<Link href="/publishing/new" />}><Upload />Add videos</Button>}
   </>;
   return <Shell section="/publishing" header={header} flush>
     <Refresh />

@@ -7,7 +7,7 @@ const KEEP_MS = 7 * 86_400_000;
 // Browsers give a site about 5 MB. The longest post that can be sent is far below this.
 const MAX_CHARACTERS = 100_000;
 // Raise when Start changes shape, so older ones are dropped.
-const VERSION = 2;
+const VERSION = 3;
 
 export type Unfinished = { start: Start; name: string; at: number };
 type Known = { brands: Brand[]; destinations: Destination[]; products: Product[]; renders: Render[]; tags: Tag[] };
@@ -18,11 +18,8 @@ export function clear(key: string) {
 }
 
 export function save(key: string, start: Start) {
-  const { source } = start;
-  // The preview's own address ends with the page.
-  const lasting = { ...start, source: source?.kind === 'upload' ? { ...source, url: source.path } : source };
   try {
-    const text = JSON.stringify({ version: VERSION, at: Date.now(), start: lasting });
+    const text = JSON.stringify({ version: VERSION, at: Date.now(), start });
     if (text.length <= MAX_CHARACTERS) localStorage.setItem(key, text);
   } catch {}
 }

@@ -91,7 +91,7 @@ export function Panel({ opened, open, onClosed, onOpen, dirty, view, brands, vid
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {editor && <Failures videos={own} onAsk={setAsk} />}
           {own.length > 0 && <ul className="divide-y border-b">{own.map(v => <li key={v.key}><VideoRow video={v} onOpen={() => go(postOf(v)!)} /></li>)}</ul>}
-          {writer && brand.id !== NO_BRAND && <div className={SECTION}><Button variant="outline" size="lg" className="w-full" nativeButton={false} render={<Link href={`/publishing/add?brand=${brand.id}&day=${opened.day}`} />}>
+          {writer && brand.id !== NO_BRAND && <div className={SECTION}><Button variant="outline" size="lg" className="w-full" nativeButton={false} render={<Link href={`/publishing/new?brand=${brand.id}&day=${opened.day}`} />}>
             <Plus />Add videos to {dayLabel(opened.day, { weekday: 'long' })}</Button></div>}
         </div>}
     </SheetContent>

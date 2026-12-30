@@ -44,7 +44,7 @@ export type PublishInput = {
   repeat?: Repeat | null;
 };
 
-export type Source = { kind: 'video'; id: string } | { kind: 'upload'; id: string; name: string; url: string; /** Its stored address. */ path: string; bytes: number | null };
+export type Source = { kind: 'video'; id: string } | { kind: 'upload'; id: string; name: string; /** Its stored address. */ path: string; bytes: number | null };
 export type Fields = { title: string; body: string; hashtags: string };
 
 /** What a new post starts from: an unfinished one, or a copy of another. */
@@ -57,6 +57,8 @@ export type Start = {
   productIds: string[];
   /** By platform, or SHARED for all of them. */
   edits: Record<string, Partial<Fields>>;
+  /** What the caption starts from, before the brand's own text: from a sheet, or written by AI. */
+  written: string;
   ai: boolean | null;
   /** YouTube's. */
   visibility: Visibility;
@@ -64,12 +66,17 @@ export type Start = {
   firstComment: string;
   tags: string[];
   cover: Cover | null;
-  type: PublishInput['type'];
-  /** null: the brand's next usual time, until someone changes it. */
-  when: { date: string; time: string } | null;
+  /** Picked by hand. Null: the brand's next free time. */
+  at: number | null;
+  /** Goes out right away instead. */
+  now: boolean;
   repeat: Repeat | null;
   /** What couldn't come along. */
   note?: string;
+};
+export const blank: Start = {
+  source: null, brandKey: '', selected: [], productIds: [], edits: {}, written: '', ai: null, visibility: 'public', options: {}, firstComment: '', tags: [],
+  cover: null, at: null, now: false, repeat: null,
 };
 /** Stands in for a brand id where there is none. */
 export const NONE = 'none';

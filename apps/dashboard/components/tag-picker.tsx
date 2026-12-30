@@ -21,7 +21,11 @@ export function TagName({ tag, className }: { tag: Tag; className?: string }) {
 }
 
 /** Tags to tick, with search and a way to add one. Enter ticks the highlighted tag, or adds what was typed when none match. */
-export function TagPicker({ tags, value, onChange }: { tags: Tag[]; value: string[]; onChange: (ids: string[]) => void }) {
+export function TagPicker({ tags, value, onChange, trigger, children }: {
+  tags: Tag[]; value: string[]; onChange: (ids: string[]) => void;
+  /** A button to open it with, around `children`, instead of a field that shows what is ticked. */
+  trigger?: React.ReactElement; children?: React.ReactNode;
+}) {
   const router = useRouter();
   // Shown before they are saved; the refreshed page then has them too.
   const [made, setMade] = useState<Tag[]>([]);
@@ -74,11 +78,11 @@ export function TagPicker({ tags, value, onChange }: { tags: Tag[]; value: strin
   // A problem stays until the next change here. It can arrive just as this opens or closes.
   return <Popover open={open} onOpenChange={next => { setOpen(next); setQuery(''); }}>
     <PopoverTrigger aria-label={chosen.length ? `Tags: ${chosen.map(t => t.name).join(', ')}` : 'Add tags'}
-      render={<Button variant="outline" className="h-auto min-h-(--control) w-full justify-start gap-x-3 gap-y-1 py-1 font-normal whitespace-normal" />}>
-      <span ref={shown} className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1">
+      render={trigger ?? <Button variant="outline" className="h-auto min-h-(--control) w-full justify-start gap-x-3 gap-y-1 py-1 font-normal whitespace-normal" />}>
+      {trigger ? <span ref={shown} className="contents">{children}</span> : <><span ref={shown} className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1">
         {chosen.length ? chosen.map(t => <TagName key={t.id} tag={t} className="max-w-full" />) : <span className="text-muted-foreground">Add tags</span>}
       </span>
-      <ChevronDown className="text-muted-foreground" />
+      <ChevronDown className="text-muted-foreground" /></>}
     </PopoverTrigger>
     {!open && <Message>{problem}</Message>}
     <PopoverContent align="start" aria-label="Tags" className="max-h-[min(60dvh,var(--available-height))] w-(--anchor-width) min-w-60 gap-1 p-2">

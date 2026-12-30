@@ -58,43 +58,56 @@ export function PlatformOptions({ identifier, value, onChange, disabled }: {
   identifier: string; value: Extras; onChange: (value: Extras) => void; disabled?: boolean;
 }) {
   const { key, name } = platform(identifier);
+  return <OptionRow icon={<PlatformIcon identifier={identifier} size={16} />} name={name} summary={optionSummary(key, value)}>
+    {hasOptions(identifier) && <PlatformFields identifier={identifier} value={value} onChange={onChange} disabled={disabled} />}
+  </OptionRow>;
+}
+
+/** Whether a platform has settings of its own. */
+export const hasOptions = (identifier: string) => ['instagram', 'youtube'].includes(platform(identifier).key);
+
+/** The fields themselves. They lie side by side where the `@container` around them is wide enough. */
+export function PlatformFields({ identifier, value, onChange, disabled }: {
+  identifier: string; value: Extras; onChange: (value: Extras) => void; disabled?: boolean;
+}) {
+  const { key, name } = platform(identifier);
   const { options } = value;
   // An undefined key isn't stored, so a setting put back to its default leaves nothing behind.
   const set = (change: PostOptions) => onChange({ ...value, options: { ...options, ...change } });
   const ai = <Toggle label="Made with AI" hint={`${name} may show a label on the post.`} checked={value.madeWithAi} disabled={disabled}
     onChange={madeWithAi => onChange({ ...value, madeWithAi })} />;
-  return <OptionRow icon={<PlatformIcon identifier={identifier} size={16} />} name={name} summary={optionSummary(key, value)}>
-    {key === 'instagram' ? <div className="grid gap-4 @lg:grid-cols-2 @lg:gap-6">
-      <Chips label="Collaborators" placeholder="Add a username" prefix="@" value={options.collaborators ?? []} split={/[\s,]+/} disabled={disabled}
-        hint="Up to 3 accounts, each invited to share this reel."
-        clean={text => text.replace(/^@+/, '').toLowerCase()}
-        problem={list => list.length > 3 ? 'Instagram takes up to 3 collaborators.' : list.some(name => !/^[\w.]{1,30}$/.test(name)) ? 'Usernames only have letters, numbers, periods and underscores.' : ''}
-        onChange={list => set({ collaborators: list.length ? list : undefined })} />
-      <div className="flex flex-col gap-3">
-        <Toggle label="Also show in feed" checked={options.feed !== false} disabled={disabled} onChange={on => set({ feed: on ? undefined : false })} />
-        {ai}
-      </div>
-    </div> : key === 'youtube' ? <div className="grid gap-4 @lg:grid-cols-2 @lg:gap-6">
-      <div className="flex min-w-0 flex-col gap-4">
-        <Label className="flex-col items-start gap-1.5">Visibility
-          <NativeSelect value={value.visibility} disabled={disabled} onChange={e => onChange({ ...value, visibility: e.target.value as Extras['visibility'] })}>
-            {Object.entries(VISIBILITY).map(([id, text]) => <NativeSelectOption key={id} value={id}>{text}</NativeSelectOption>)}
-          </NativeSelect>
-        </Label>
-        <Chips label="YouTube tags" placeholder="Add a tag" value={options.keywords ?? []} split={/[,\n]+/} disabled={disabled}
-          hint="They help people search. Viewers don’t see them."
-          clean={text => text.replace(/[<>]/g, '').replace(/^#+/, '').trim().replace(/\s+/g, ' ')}
-          // The same sum as lib/post-options.ts, which would bring zod to the browser.
-          problem={list => list.some(tag => tag.length > 100) ? 'Keep each tag to 100 characters.' : list.length > 50 || list.join('","').length > 498 ? 'YouTube takes no more tags than this.' : ''}
-          onChange={list => set({ keywords: list.length ? list : undefined })} />
-      </div>
-      <div className="flex flex-col gap-3">
-        <Toggle label="Notify subscribers" checked={options.notify !== false} disabled={disabled} onChange={on => set({ notify: on ? undefined : false })} />
-        <Toggle label="Made for kids" hint="YouTube turns off comments on these." checked={!!options.kids} disabled={disabled} onChange={on => set({ kids: on || undefined })} />
-        {ai}
-      </div>
-    </div> : null}
-  </OptionRow>;
+  if (key === 'instagram') return <div className="grid gap-4 @lg:grid-cols-2 @lg:gap-6">
+    <Chips label="Collaborators" placeholder="Add a username" prefix="@" value={options.collaborators ?? []} split={/[\s,]+/} disabled={disabled}
+      hint="Up to 3 accounts, each invited to share this reel."
+      clean={text => text.replace(/^@+/, '').toLowerCase()}
+      problem={list => list.length > 3 ? 'Instagram takes up to 3 collaborators.' : list.some(name => !/^[\w.]{1,30}$/.test(name)) ? 'Usernames only have letters, numbers, periods and underscores.' : ''}
+      onChange={list => set({ collaborators: list.length ? list : undefined })} />
+    <div className="flex flex-col gap-3">
+      <Toggle label="Also show in feed" checked={options.feed !== false} disabled={disabled} onChange={on => set({ feed: on ? undefined : false })} />
+      {ai}
+    </div>
+  </div>;
+  if (key !== 'youtube') return null;
+  return <div className="grid gap-4 @lg:grid-cols-2 @lg:gap-6">
+    <div className="flex min-w-0 flex-col gap-4">
+      <Label className="flex-col items-start gap-1.5">Visibility
+        <NativeSelect value={value.visibility} disabled={disabled} onChange={e => onChange({ ...value, visibility: e.target.value as Extras['visibility'] })}>
+          {Object.entries(VISIBILITY).map(([id, text]) => <NativeSelectOption key={id} value={id}>{text}</NativeSelectOption>)}
+        </NativeSelect>
+      </Label>
+      <Chips label="YouTube tags" placeholder="Add a tag" value={options.keywords ?? []} split={/[,\n]+/} disabled={disabled}
+        hint="They help people search. Viewers don’t see them."
+        clean={text => text.replace(/[<>]/g, '').replace(/^#+/, '').trim().replace(/\s+/g, ' ')}
+        // The same sum as lib/post-options.ts, which would bring zod to the browser.
+        problem={list => list.some(tag => tag.length > 100) ? 'Keep each tag to 100 characters.' : list.length > 50 || list.join('","').length > 498 ? 'YouTube takes no more tags than this.' : ''}
+        onChange={list => set({ keywords: list.length ? list : undefined })} />
+    </div>
+    <div className="flex flex-col gap-3">
+      <Toggle label="Notify subscribers" checked={options.notify !== false} disabled={disabled} onChange={on => set({ notify: on ? undefined : false })} />
+      <Toggle label="Made for kids" hint="YouTube turns off comments on these." checked={!!options.kids} disabled={disabled} onChange={on => set({ kids: on || undefined })} />
+      {ai}
+    </div>
+  </div>;
 }
 
 function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {

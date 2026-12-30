@@ -4,7 +4,7 @@ import { platform } from '../../../lib/format';
 import { splitTags } from '../../../lib/hashtags';
 import type { PostOptions } from '../../../lib/post-options';
 import { isDemo } from '../../../lib/session';
-import { MAX_CHANNELS, NONE, SHARED, type Destination, type Render, type Start, type Visibility } from './types';
+import { blank, MAX_CHANNELS, NONE, SHARED, type Destination, type Render, type Start, type Visibility } from './types';
 
 type Original = {
   account: string; video: string | null; media: string; title: string; caption: string; visibility: Visibility; ai: boolean; tags: string[];
@@ -32,7 +32,7 @@ export async function postToCopy(id: string) {
 export function copyOf(post: Original, renders: Render[], destinations: Destination[], brandId: string | undefined): Start {
   const render = renders.find(r => r.id === post.video);
   const source: Start['source'] = render ? { kind: 'video', id: render.id }
-    : post.upload ? { kind: 'upload', id: post.upload, name: post.title || 'Copied video', url: post.media, path: post.media, bytes: post.bytes } : null;
+    : post.upload ? { kind: 'upload', id: post.upload, name: post.title || 'Copied video', path: post.media, bytes: post.bytes } : null;
   const open = destinations.filter(d => !d.disabled && !d.reconnect);
   const taken = destinations.filter(d => d.brandId === render?.brandId && render?.postedTo.includes(d.id));
   const note = !source ? post.video ? 'That library video can’t be posted from here. Choose or upload another one. The text is kept.'
@@ -40,13 +40,12 @@ export function copyOf(post: Original, renders: Render[], destinations: Destinat
     : taken.length ? `A library video goes to each channel once. Left out, because they have it: ${taken.map(d => `${d.name} on ${platform(d.identifier).name}`).join(', ')}.` : undefined;
   const { body, tags } = splitTags(post.caption);
   return {
-    source, note, brandKey: render?.brandId ?? brandId ?? NONE,
+    ...blank, source, note, brandKey: render?.brandId ?? brandId ?? NONE,
     // The original's own channel already has a library video, so that one goes to the brand's others.
     selected: open.filter(d => render ? d.brandId === render.brandId && !taken.includes(d) : d.id === post.account).slice(0, MAX_CHANNELS).map(d => d.id),
-    productIds: [], tags: post.tags, ai: post.ai, visibility: post.visibility, options: post.options, firstComment: post.firstComment,
+    tags: post.tags, ai: post.ai, visibility: post.visibility, options: post.options, firstComment: post.firstComment,
     // Instagram posts have no title: a library video's own one fills in.
     edits: { [SHARED]: { body, hashtags: tags, ...(post.title && { title: post.title }) } },
     cover: source && post.cover ? { uploadId: post.cover, url: post.coverUrl!, ms: post.coverMs } : null,
-    type: 'schedule', when: null, repeat: null,
   };
 }

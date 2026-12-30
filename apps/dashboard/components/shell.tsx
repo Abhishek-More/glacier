@@ -30,7 +30,7 @@ export const Shell = ({ children, ...frame }: Props) => <Frame {...frame}><Live>
  * The same page before its data arrives. Static, so it shows the moment a link is pressed.
  * On phones tabs add a row to the header: a page that has them passes `tabs` here too, or `<></>` to only keep the space.
  */
-export const ShellLoading = (frame: Pick<Props, 'section' | 'title' | 'tabs' | 'flush'>) => <Frame {...frame}><Loading /></Frame>;
+export const ShellLoading = (frame: Pick<Props, 'section' | 'title' | 'back' | 'tabs' | 'flush'>) => <Frame {...frame}><Loading /></Frame>;
 
 function Frame({ title, back, section, count, tabs, header, flush, children }: Props) {
   const label = title ?? SECTIONS.find(item => item.href === section)?.label;

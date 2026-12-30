@@ -23,9 +23,8 @@ export function AppSidebar({ studio, role }: { studio: boolean; role?: Role }) {
   const { setOpenMobile } = useSidebar();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpenMobile(false), [path, setOpenMobile]);
-  // Composing and adding videos are full-screen flows with their own header; /auth pages are outside the dashboard.
-  // Leaving out CommandMenu there also turns its shortcuts off.
-  if (path === '/publishing/new' || path === '/publishing/add' || path.startsWith('/auth/')) return null;
+  // Outside the dashboard. Leaving out CommandMenu there also turns its shortcuts off.
+  if (path.startsWith('/auth/')) return null;
   return <>
     <SidebarNav path={path} studio={studio} role={role} onSearch={() => { setOpenMobile(false); setOpen(true); }} />
     <CommandMenu studio={studio} role={role} open={open} onOpenChange={setOpen} />
