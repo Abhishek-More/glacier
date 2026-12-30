@@ -16,7 +16,7 @@ import { channels, settle, type Channel } from '../../../lib/posts';
 import { can } from '../../../lib/studio';
 import { zone } from '../../../lib/zone';
 import { connectHref, OUTCOMES, PLATFORMS } from '../connection';
-import { ChannelMenu, DeleteBrand, Forget, Move, Pick, Rename, type Place } from '../dialogs';
+import { ChannelMenu, ConnectMenu, DeleteBrand, Forget, Move, Pick, Rename, type Place } from '../dialogs';
 import { Comments, NewPosts } from '../forms';
 
 type Props = PageProps<'/brands/[id]'>;
@@ -71,6 +71,7 @@ async function Detail({ brand, brands }: { brand: Brand; brands: Brand[] }) {
   const when = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const live = new Map(connected?.map(c => [c.id, c]));
   const crowded = PLATFORMS.filter(key => brand.channels.filter(c => c.platform === key).length > 1);
+  const missing = PLATFORMS.filter(key => !brand.channels.some(c => c.platform === key));
   const shared = sharedSettings(settings), seen = seenSettings(settings);
   const names = (rows: { platform: string }[]) => list.format(rows.map(r => platform(r.platform).name));
   return <>
@@ -83,19 +84,17 @@ async function Detail({ brand, brands }: { brand: Brand; brands: Brand[] }) {
       {editor && <Rename brand={brand} />}
     </div>
 
-    <Group title="Channels" detail="Up to one on each platform.">
+    <Group title="Channels" detail="Up to one on each platform." action={owner && <ConnectMenu brand={brand} platforms={missing} look="button" />}>
       {crowded.length > 0 && <div className="px-3.5 py-3"><Status tone="warning" wrap>{brand.name} has more than one channel on {list.format(crowded.map(key => platform(key).name))}</Status>
         <p className="mt-0.5 text-muted-foreground">Move one to another brand. Its scheduled posts go with it.</p></div>}
       {PLATFORMS.flatMap(key => {
         const own = brand.channels.filter(c => c.platform === key);
         const places = brands.filter(b => b.id !== brand.id).map((b): Place => ({ id: b.id, name: b.name, full: b.channels.some(c => c.platform === key) }));
-        if (!own.length) return <Row key={key} icon={<PlatformIcon identifier={key} size={18} />} title={platform(key).name} detail="Not connected">
-          {owner && <Button variant="outline" nativeButton={false} render={<a href={connectHref(key, { brand: brand.id })} aria-label={`Connect ${platform(key).name}`} />}>Connect</Button>}
-        </Row>;
         return own.map(({ id }) => <ChannelRow key={id} id={id} platform={key} channel={live.get(id)} known={!!connected} places={places} crowded={own.length > 1}
           queued={scheduled?.get(id)?.queued ?? 0} error={settings.find(s => s.integration === id && s.mode !== 'off')?.error} owner={owner} editor={editor} />);
       })}
-      {!studio && owner && ['facebook', 'instagram'].some(key => !brand.channels.some(c => c.platform === key)) && <p className="px-3.5 py-3 text-muted-foreground">Facebook and Instagram need a one-time setup with Meta. <Link href={`/brands/meta?brand=${brand.id}`} className="text-primary underline underline-offset-2">Open the guide</Link></p>}
+      {!brand.channels.length && <p className="px-3.5 py-3 text-muted-foreground">No channels yet.</p>}
+      {!studio && owner && missing.some(key => key !== 'youtube') && <p className="px-3.5 py-3 text-muted-foreground">Facebook and Instagram need a one-time setup with Meta. <Link href={`/brands/meta?brand=${brand.id}`} className="text-primary underline underline-offset-2">Open the guide</Link></p>}
     </Group>
 
     <Group title="New posts" detail="Filled in for you. You can change them on each post.">

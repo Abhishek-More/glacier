@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
 import { cache, Suspense } from 'react';
@@ -13,25 +12,25 @@ import { brandSettings, upcoming, type Brand } from '../../lib/brands';
 import { platform } from '../../lib/format';
 import { channels, settle, type Channel } from '../../lib/posts';
 import { can, studioAccess } from '../../lib/studio';
-import { cn } from '../../lib/utils';
 import { zone } from '../../lib/zone';
 import { connectHref, OUTCOMES, PLATFORMS } from './connection';
-import { Move, NewBrand } from './dialogs';
+import { ConnectMenu, Move, NewBrand } from './dialogs';
 
 type Search = Pick<PageProps<'/brands'>, 'searchParams'>;
 
-/** A brand's place on one platform. `problem` is what a person has to fix there. */
+/** A platform a brand has a channel on. `problem` is what a person has to fix there. */
 type Spot = { platform: string; channel?: Channel; problem?: string; /** Signing in again fixes it. */ expired?: boolean };
-type Row = Brand & { spots: Spot[]; next: Date | null };
+/** `spots` are in the order of PLATFORMS, and `missing` are the platforms without one. */
+type Row = Brand & { spots: Spot[]; missing: string[]; next: Date | null };
 
-function spotOf(brand: Brand, key: string, live: Map<string, Channel>): Spot {
-  const own = brand.channels.filter(c => c.platform === key);
-  if (!own.length) return { platform: key };
-  if (own.length > 1) return { platform: key, problem: `${own.length} channels` };
+function spotOf(brand: Brand, key: string, live: Map<string, Channel>): Spot | [] {
+  const own = brand.channels.filter(c => c.platform === key), { name } = platform(key);
+  if (!own.length) return [];
+  if (own.length > 1) return { platform: key, problem: `${own.length} ${name} channels` };
   const channel = live.get(own[0].id);
-  if (!channel) return { platform: key, problem: 'Disconnected' };
-  if (channel.disabled) return { platform: key, channel, problem: 'Turned off', expired: true };
-  return { platform: key, channel, ...(channel.reconnect && { problem: 'Reconnect', expired: true }) };
+  if (!channel) return { platform: key, problem: `${name} disconnected` };
+  if (channel.disabled) return { platform: key, channel, problem: `${name} turned off`, expired: true };
+  return { platform: key, channel, ...(channel.reconnect && { problem: `Reconnect ${name}`, expired: true }) };
 }
 const needy = (row: Row) => row.spots.some(s => s.problem);
 const handle = (c: Channel) => c.profile ? `@${c.profile.replace(/^@/, '')}` : c.name;
@@ -49,7 +48,10 @@ const load = cache(async (searchParams: Search['searchParams']) => {
   const live = new Map(connected.map(c => [c.id, c]));
   const rows = brands.map((brand): Row => {
     const times = brand.channels.flatMap(c => scheduled?.get(c.id)?.next.getTime() ?? []);
-    return { ...brand, spots: PLATFORMS.map(key => spotOf(brand, key, live)), next: times.length ? new Date(Math.min(...times)) : null };
+    return {
+      ...brand, spots: PLATFORMS.flatMap(key => spotOf(brand, key, live)), missing: PLATFORMS.filter(key => !brand.channels.some(c => c.platform === key)),
+      next: times.length ? new Date(Math.min(...times)) : null,
+    };
   });
   const network = PLATFORMS.find(key => key === query.platform);
   const status = typeof query.status === 'string' && Object.hasOwn(STATUSES, query.status) ? query.status : '';
@@ -61,7 +63,7 @@ const load = cache(async (searchParams: Search['searchParams']) => {
   return {
     open, query, owner, editor, rows, loose: connected.filter(c => !placed.has(c.id)),
     // Brands with something to fix come first.
-    shown: rows.filter(row => (!network || row.spots.some(s => s.platform === network && (s.channel || s.problem))) && (!status || STATUSES[status].has(row)))
+    shown: rows.filter(row => (!network || row.spots.some(s => s.platform === network)) && (!status || STATUSES[status].has(row)))
       .sort((a, b) => Number(needy(b)) - Number(needy(a))),
     groups: [
       { label: 'Platform', value: network ?? '', options: [{ value: '', label: 'All', href: href({ platform: '' }) },
@@ -110,13 +112,14 @@ async function Brands({ searchParams }: Search) {
       {editor && <Move channel={{ id: c.id, label: `${handle(c)} on ${platform(c.identifier).name}`, platform: platform(c.identifier).key }}
         places={rows.map(b => ({ id: b.id, name: b.name, full: b.channels.some(o => o.platform === platform(c.identifier).key) }))} />}
     </div>)}
-    {!rows ? <Unavailable /> : !rows.length ? <Empty>No brands yet. Make one, then connect its YouTube, Instagram and Facebook.</Empty>
+    {!rows ? <Unavailable /> : !rows.length ? <Empty>No brands yet. Make one, then connect its channels.</Empty>
       : !shown.length ? <Empty>No brands match. <Link href="/brands" className="text-primary">Clear</Link></Empty>
       : <Table aria-label="Brands" className="@3xl/main:table-fixed">
         <TableHeader>
           <TableRow>
             <TableHead className="pl-4 md:pl-5">Brand</TableHead>
-            {PLATFORMS.map(key => <TableHead key={key} className={cn(COLUMN, 'w-[17%]')}><span className="flex items-center gap-2"><PlatformIcon identifier={key} size={14} />{platform(key).name}</span></TableHead>)}
+            <TableHead className={`${COLUMN} w-[28%]`}>Channels</TableHead>
+            <TableHead className={`${COLUMN} w-[23%]`}>Status</TableHead>
             <TableHead className="pr-4 text-right md:pr-5 @3xl/main:w-[19%]">Next post</TableHead>
           </TableRow>
         </TableHeader>
@@ -124,41 +127,43 @@ async function Brands({ searchParams }: Search) {
           {shown.map(row => <TableRow key={row.id} className="relative">
             {/* Takes the space the other columns leave, so a long name is cut off instead of widening the table. */}
             <TableCell className="w-full max-w-0 py-2.5 pl-4 md:pl-5 @3xl/main:w-auto @3xl/main:py-0">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-start gap-2.5 @3xl/main:items-center">
                 <BrandMark brand={row} />
                 <div className="min-w-0">
                   <Link href={`/brands/${row.id}`} data-nav-row title={row.name} className="block truncate rounded-sm font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset">{row.name}</Link>
-                  <Compact spots={row.spots} />
+                  <div className="mt-1.5 flex flex-col gap-1.5 text-muted-foreground @3xl/main:hidden">
+                    {row.spots.length ? <Icons row={row} /> : 'No channels'}
+                    <Problem row={row} owner={owner} />
+                  </div>
                 </div>
               </div>
             </TableCell>
-            {row.spots.map(spot => <TableCell key={spot.platform} className={COLUMN}><div className="flex items-center"><Cell spot={spot} brand={row} owner={owner} /></div></TableCell>)}
-            <TableCell className="pr-4 text-right md:pr-5">{row.next ? <time dateTime={row.next.toISOString()}>{when.format(row.next)}</time> : <span className="text-muted-foreground">Nothing scheduled</span>}</TableCell>
+            <TableCell className={COLUMN}><div className="flex items-center gap-1 py-1">
+              <Icons row={row} />
+              {owner ? <ConnectMenu brand={row} platforms={row.missing} look={row.spots.length ? 'icon' : 'text'} /> : !row.spots.length && <span className="text-muted-foreground">No channels</span>}
+            </div></TableCell>
+            <TableCell className={COLUMN}><div className="flex"><Problem row={row} owner={owner} /></div></TableCell>
+            <TableCell className="py-2.5 pr-4 text-right align-top md:pr-5 @3xl/main:py-0 @3xl/main:align-middle">{row.next ? <time dateTime={row.next.toISOString()}>{when.format(row.next)}</time> : <span className="text-muted-foreground">Nothing scheduled</span>}</TableCell>
           </TableRow>)}
         </TableBody>
       </Table>}
   </>;
 }
 
-/** The platforms under a brand's name, where there is no room for their columns. */
-function Compact({ spots }: { spots: Spot[] }) {
-  const own = spots.filter(s => s.channel || s.problem), problem = own.find(s => s.problem);
-  return <p className="mt-0.5 flex items-center gap-2 text-muted-foreground @3xl/main:hidden">
-    {own.map(s => <PlatformIcon key={s.platform} identifier={s.platform} size={14} />)}
-    {problem ? <Status tone="warning">{problem.problem}</Status> : !own.length && 'No channels'}
-    <span className="sr-only">{own.map(s => platform(s.platform).name).join(', ')}</span>
-  </p>;
+/** The platforms a brand is on. They sit above the link that covers the row to show the handle on hover, so each opens the brand too. */
+function Icons({ row }: { row: Row }) {
+  return <span className="flex flex-wrap items-center gap-2 empty:hidden">{row.spots.map(({ platform: key, channel }) => {
+    const label = channel ? `${platform(key).name}: ${handle(channel)}` : platform(key).name;
+    return <Link key={key} href={`/brands/${row.id}`} tabIndex={-1} title={label} aria-label={label} className="relative z-10"><PlatformIcon identifier={key} size={18} /></Link>;
+  })}</span>;
 }
 
-/** The links sit above the one that covers the row. */
-function Cell({ spot: { platform: key, channel, problem, expired }, brand, owner }: { spot: Spot; brand: Brand; owner: boolean }) {
-  const name = platform(key).name;
-  if (problem) {
-    const status = <Status tone="warning">{problem}</Status>;
-    return expired && channel && owner ? <a href={connectHref(key, { channel: channel.id })} aria-label={`Reconnect ${brand.name} on ${name}`} className="relative z-10 rounded-sm hover:underline focus-ring">{status}</a> : status;
-  }
-  if (channel) return <span title={channel.name} className="truncate">{handle(channel)}</span>;
-  if (!owner) return <span className="text-muted-foreground">–</span>;
-  return <a href={connectHref(key, { brand: brand.id })} aria-label={`Connect ${name} to ${brand.name}`}
-    className="relative z-10 inline-flex items-center gap-1.5 rounded-sm text-muted-foreground hover:text-foreground focus-ring"><Plus className="size-3.5" aria-hidden />Connect</a>;
+/** What a person has to fix, if anything. When signing in again does it, the owner can press it. */
+function Problem({ row, owner }: { row: Row; owner: boolean }) {
+  const [first, ...more] = row.spots.filter(s => s.problem);
+  if (!first) return null;
+  if (more.length) return <Status tone="warning">{more.length + 1} channels to fix</Status>;
+  const status = <Status tone="warning">{first.problem}</Status>;
+  if (!first.expired || !first.channel || !owner) return status;
+  return <a href={connectHref(first.platform, { channel: first.channel.id })} aria-label={`Reconnect ${row.name} on ${platform(first.platform).name}`} className="relative z-10 flex self-start rounded-sm hover:underline focus-ring">{status}</a>;
 }

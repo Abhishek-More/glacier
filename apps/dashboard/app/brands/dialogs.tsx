@@ -4,10 +4,11 @@ import { ArrowRightLeft, Ellipsis, Plus, RefreshCw, Unplug } from 'lucide-react'
 import { useRouter } from 'next/navigation';
 import { useActionState, useState, useTransition } from 'react';
 import { Message } from '../../components/bits';
+import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '../../components/ui/dropdown-menu';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
@@ -64,7 +65,7 @@ export function NewBrand() {
       return '';
     }}>
       <NameField />
-      <p className="text-muted-foreground">Next, you’ll connect its YouTube, Instagram and Facebook.</p>
+      <p className="text-muted-foreground">Next, you’ll connect its channels.</p>
     </FormDialog>}
   </>;
 }
@@ -91,6 +92,24 @@ export function DeleteBrand({ brand, disabled }: { brand: { id: string; name: st
       return problem;
     }}><p>Its caption, hashtags, posting times and saved replies are deleted. This can’t be undone.</p></FormDialog>}
   </>;
+}
+
+/** Lists the platforms a brand has no channel on yet. `look` is a plus after the icons of its channels, a plus with words, or an outlined button. */
+export function ConnectMenu({ brand, platforms, look }: { brand: { id: string; name: string }; platforms: string[]; look: 'icon' | 'text' | 'button' }) {
+  if (!platforms.length) return null;
+  return <DropdownMenu>
+    {/* In the list of brands, it sits above the link that covers the row. */}
+    <DropdownMenuTrigger render={<Button variant={look === 'button' ? 'outline' : 'ghost'} size={look === 'icon' ? 'icon' : 'default'} aria-label={`Connect a channel to ${brand.name}`}
+      className={cn('relative z-10', look !== 'button' && 'text-muted-foreground', look === 'text' && '-ml-2')} />}>
+      <Plus aria-hidden />{look !== 'icon' && 'Connect a channel'}
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align={look === 'button' ? 'end' : 'start'} className="w-56">
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>Connect to {brand.name}</DropdownMenuLabel>
+        {platforms.map(key => <DropdownMenuItem key={key} render={<a href={connectHref(key, { brand: brand.id })} />}><PlatformIcon identifier={key} size={16} />{platform(key).name}</DropdownMenuItem>)}
+      </DropdownMenuGroup>
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 export type Place = { id: string; name: string; /** It already has a channel on this platform. */ full: boolean };

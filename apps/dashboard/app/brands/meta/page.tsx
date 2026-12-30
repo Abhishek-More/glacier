@@ -157,7 +157,7 @@ async function Guide({ searchParams }: Pick<PageProps<'/brands/meta'>, 'searchPa
 
       <Step n={8} title="Connect your channels">
         {studio || app ? <>
-          {!brand && <p>Open a brand in Glacier and press <b>Connect</b> next to Facebook or Instagram.</p>}
+          {!brand && <p>Open a brand in Glacier, press <b>Connect a channel</b> and choose Facebook or Instagram.</p>}
           <p>Meta asks what your app may do. Pick your Page, and your Instagram account if you have one. <b>Leave every switch on</b>, then press <b>Save</b>.</p>
           {!studio && owner && !brand && <Link href="/brands" className={buttonVariants({ variant: 'outline', size: 'lg', className: 'self-start' })}>Open Brands</Link>}
           {!studio && owner && brand && <div className="flex flex-wrap gap-2.5">
