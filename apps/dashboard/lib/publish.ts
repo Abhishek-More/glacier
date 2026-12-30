@@ -1,12 +1,13 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { and, eq, inArray, sql, type Tx } from '@glacier/database';
-import { manual_uploads, posts, tips, videos } from '@glacier/database/schema';
+import { posts, tips, videos } from '@glacier/database/schema';
 import { z } from 'zod';
 import { MAX_CHANNELS, MAX_FIRST_COMMENT, occurrences, REPEATS, type PublishInput } from '../app/publishing/new/types';
 import { currentLinks } from './channel-mapping';
 import { write } from './data';
 import { count, platform, zoneLabel } from './format';
+import { asset } from './media-assets';
 import { platformOptions, PostOptions } from './post-options';
 import { currentChannels } from './posts';
 import { expireDue, keepUploads, syncVideo } from './queue';
@@ -130,14 +131,15 @@ async function add(tx: Tx, { requestId, source, brandId, tags, cover, madeWithAi
       .from(videos).innerJoin(tips, eq(tips.id, videos.tip_id)).where(eq(videos.id, source.videoId)).for('update', { of: videos });
     const problem = videoProblem(row, brandId);
     if (problem) throw new Refuse(problem);
-    media = row.preview_url!;
+    const library = await asset(tx, 'library', source.videoId, 'video');
+    if (!library) throw new Refuse('This video is no longer available.');
+    media = library.path;
   } else {
-    const [upload] = await tx.select({ path: manual_uploads.path }).from(manual_uploads).where(and(eq(manual_uploads.id, source.uploadId), eq(manual_uploads.kind, 'video')));
+    const upload = await asset(tx, 'upload', source.uploadId, 'video');
     if (!upload) throw new Refuse('This upload is no longer available. Upload the video again.');
     media = upload.path;
   }
-  const [image] = cover
-    ? await tx.select({ path: manual_uploads.path }).from(manual_uploads).where(and(eq(manual_uploads.id, cover.uploadId), eq(manual_uploads.kind, 'cover'))) : [];
+  const image = cover && await asset(tx, 'upload', cover.uploadId, 'cover');
   if (cover && !image) throw new Refuse('This cover is no longer available. Choose it again.');
 
   const channels = await currentChannels(tx);
@@ -156,6 +158,7 @@ async function add(tx: Tx, { requestId, source, brandId, tags, cover, madeWithAi
     return {
       account_id: d.id, video_id: videoId, state: type === 'draft' ? 'draft' : 'queued',
       title: d.title, caption: [d.caption, hashtags].filter(Boolean).join('\n\n'), visibility: key === 'youtube' ? d.visibility : 'public',
+      upload_id: 'uploadId' in source ? source.uploadId : null, cover_upload_id: cover?.uploadId ?? null,
       made_with_ai: madeWithAi, media_url: media, cover_url: image?.path ?? null, cover_ms: cover?.ms ?? null, needs_approval: approval,
       options: platformOptions(key, d.options), first_comment: firstComment,
     };

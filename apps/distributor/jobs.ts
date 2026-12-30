@@ -85,8 +85,8 @@ async function sweepUploads(db: Db) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${UPLOADS}))`);
     return tx.execute<{ path: string }>(sql`with old as (delete from manual_uploads where id in (
       select u.id from manual_uploads u join workspaces w on w.id = u.workspace_id and not w.studio
-      where u.created_at < now() - interval '7 days' and not exists (select 1 from posts p cross join lateral (values (p.media_url), (p.cover_url)) used(path)
-        where used.path = u.path and (p.state <> 'published' or p.publish_at > now() - interval '30 days')) limit 20) returning path, still_url)
+      where u.created_at < now() - interval '7 days' and not exists (select 1 from posts p
+        where (p.upload_id = u.id or p.cover_upload_id = u.id or p.media_url = u.path or p.cover_url = u.path) and (p.state <> 'published' or p.publish_at > now() - interval '30 days')) limit 20) returning path, still_url)
       select file.path from old cross join lateral (values (old.path), (old.still_url)) file(path) where file.path is not null`);
   });
   // ponytail: a file that can't be deleted now is left behind for good. List the bucket against the table if that ever adds up.
