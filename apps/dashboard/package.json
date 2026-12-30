@@ -14,6 +14,10 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
+    "@better-auth/cimd": "1.7.32",
+    "@better-auth/drizzle-adapter": "1.7.32",
+    "@better-auth/mcp": "1.7.32",
+    "@better-auth/oauth-provider": "1.7.32",
     "@glacier/accounts": "workspace:*",
     "@glacier/database": "workspace:*",
     "@glacier/distributor": "workspace:*",
@@ -22,6 +26,7 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "@tanstack/react-query": "5.109.0",
     "@vercel/analytics": "^2.0.1",
+    "better-auth": "1.7.32",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "geist": "1.10.0",

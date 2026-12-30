@@ -4,7 +4,8 @@ import { Suspense } from 'react';
 import { Access } from '../../../components/access';
 import { Empty } from '../../../components/bits';
 import { Shell, ShellLoading } from '../../../components/shell';
-import { session, studioNeedsLogin } from '../../../lib/session';
+import { studioNeedsLogin } from '../../../lib/auth';
+import { session } from '../../../lib/session';
 import { can, studioAccess } from '../../../lib/studio';
 import { Drop } from './drop';
 

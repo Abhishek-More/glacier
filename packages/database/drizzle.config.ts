@@ -2,7 +2,7 @@
 export default {
   dialect: 'postgresql',
   out: './pulled',
-  schemaFilter: ['public'],
+  schemaFilter: ['public', 'better_auth'],
   introspect: { casing: 'preserve' },
   dbCredentials: { url: process.env.DATABASE_URL_UNPOOLED },
 };

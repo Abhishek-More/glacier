@@ -4,7 +4,8 @@ import { alert_settings, manual_uploads, niches, tips, videos, workspaces } from
 import { notFound } from 'next/navigation';
 import type { AlertSettings } from './alerts';
 import { demoDb, systemDb } from './db';
-import { ADMIN, session } from './session';
+import { ADMIN } from './auth';
+import { session } from './session';
 
 export type Video = {
   id: string;

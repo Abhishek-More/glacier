@@ -1,23 +1,24 @@
 import { and, eq, gt, isNull, sql } from '@glacier/database';
 import { chat_changes } from '@glacier/database/schema';
+import { requireMcpAuth } from '@better-auth/mcp';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { CUSTOMER, offers, runTool, save } from '../../lib/assistant';
 import { uploaded, type Offer } from '../../lib/assistant-changes';
 import { commentItem, directory, postItems, Refs, videoItem, type Found, type Items } from '../../lib/assistant-tools';
 import type { ChangeView } from '../../lib/chat';
-import { accessWorkspace } from '../../lib/mcp-access';
+import { auth, ORIGIN, studioNeedsLogin } from '../../lib/auth';
+import { tokenAccess } from '../../lib/mcp-access';
 import { inbox, isId, STATES } from '../../lib/comments';
 import { read, video } from '../../lib/data';
 import { zoneLabel } from '../../lib/format';
 import { CHANGES, READS } from '../../lib/mcp-tools';
 import { postsById } from '../../lib/posts';
 import { viaMcp } from '../../lib/session';
-import { publicOrigin } from '../../lib/studio';
 import { zone } from '../../lib/zone';
 import { decide } from '../chat-actions';
 
-// Everything the pages do but the owner's setup, for Claude, ChatGPT and other AI apps, over MCP. Every request carries the access the app got at /auth/token and stands alone.
+// Everything the pages do but the owner's setup, for Claude, ChatGPT and other AI apps, over MCP. Every request carries the access the app got at /auth/oauth2/token and stands alone.
 export const maxDuration = 300;
 
 // Apps cut long instructions off, Claude Code after 4,096 characters, so what matters most comes first and the rest is in the tools' own descriptions.
@@ -148,19 +149,20 @@ const handler = createMcpHandler(() => {
   return server;
 }, { maxSubscriptions: 0 });
 
+const PRM = `${ORIGIN}/.well-known/oauth-protected-resource/mcp`;
+/** The app starts signing in when it sees this. */
+const refuse = (problem = '') => Response.json({ error: 'Sign in to use Glacier.' }, { status: 401, headers: { 'WWW-Authenticate': `Bearer ${problem}resource_metadata="${PRM}"` } });
+
 export async function POST(request: Request) {
-  const given = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
-  const origin = publicOrigin(request.headers);
-  const access = given ? await accessWorkspace(given) : null;
-  if (!access) {
-    // The app starts signing in when it sees this.
-    return Response.json({ error: 'Sign in to use Glacier.' }, { status: 401, headers: {
-      'WWW-Authenticate': `Bearer ${given ? 'error="invalid_token", ' : ''}resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
-    } });
-  }
-  return viaMcp.run({ ...access, origin }, async () => {
-    const response = await handler.fetch(request);
-    // Can be an event stream. Finishing it first keeps the whole call inside this request, or Next would drop its cache updates.
-    return new Response(response.body && await response.arrayBuffer(), { status: response.status, headers: response.headers });
-  });
+  if (!studioNeedsLogin()) return refuse();
+  // Better Auth checks the token itself. Whether that person still allows the app is looked up every time.
+  return requireMcpAuth(auth(), async (_, claims) => {
+    const access = await tokenAccess(claims);
+    if (!access) return refuse('error="invalid_token", ');
+    return viaMcp.run({ ...access, origin: ORIGIN }, async () => {
+      const response = await handler.fetch(request);
+      // Can be an event stream. Finishing it first keeps the whole call inside this request, or Next would drop its cache updates.
+      return new Response(response.body && await response.arrayBuffer(), { status: response.status, headers: response.headers });
+    });
+  }, { resource: `${ORIGIN}/mcp`, issuer: ORIGIN })(request);
 }

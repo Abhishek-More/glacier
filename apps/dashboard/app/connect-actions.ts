@@ -1,23 +1,27 @@
 'use server';
 
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { backToApp, endAccess, findClient, grant, readSignIn } from '../lib/mcp-access';
+import { auth } from '../lib/auth';
+import { endAccess } from '../lib/mcp-access';
 import { session } from '../lib/session';
 import { requireWrite } from '../lib/studio';
 
-/** The Allow button. The request comes back from the page, so it's checked again. Any role may: the app gets no more than theirs. */
-export async function allow(form: FormData) {
-  const { member, ...fields } = Object.fromEntries([...form].filter(([key, value]) => typeof value === 'string' && !key.startsWith('$'))) as Record<string, string>;
+async function answer(form: FormData, accept: boolean) {
+  const query = String(form.get('query') ?? '');
   // The page sends signed-out people to sign in, then back to itself.
-  const origin = await requireWrite('viewer').catch(() => redirect(`/auth/authorize?${new URLSearchParams(fields)}`));
+  await requireWrite('viewer').catch(() => redirect(`/auth/authorize?${query}`));
   // Someone else signed in on this browser since the page loaded, so it named the wrong account. Show it again.
-  if (member !== (await session())?.member) redirect(`/auth/authorize?${new URLSearchParams(fields)}`);
-  const request = readSignIn(fields, origin);
-  const client = request && await findClient(request);
-  if (!client) redirect('/auth/authorize');
-  redirect(backToApp(request, origin, { code: await grant(request, client.name) }));
+  if (form.get('member') !== (await session())?.member) redirect(`/auth/authorize?${query}`);
+  const answered = await auth().api.oauth2Consent({ body: { accept, oauth_query: query }, headers: await headers() }).catch(() => null);
+  redirect(answered?.url ?? '/auth/authorize');
 }
+
+/** The Allow button. Any role may: the app gets no more than theirs. */
+export async function allow(form: FormData) { await answer(form, true); }
+/** The Cancel button, which tells the app. */
+export async function refuse(form: FormData) { await answer(form, false); }
 
 /** Returns a problem to show, or ''. */
 export async function disconnect(ids: string[]): Promise<string> {

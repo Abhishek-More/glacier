@@ -4,6 +4,7 @@ import { publisher_health, upload_staging } from '@glacier/database/schema';
 import { nextDue, publishDue } from '@glacier/publisher';
 import { remove } from '@glacier/storage';
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache';
+import { sweepSignIns } from './auth';
 import { systemDb } from './db';
 
 const DUE = 'posts-due';
@@ -57,6 +58,7 @@ async function due() {
   // Never in the way of publishing.
   await sweepUploads(db).catch(console.error);
   await sweepLibrary(db).catch(console.error);
+  await sweepSignIns().catch(console.error);
   return (await nextDue(db))?.getTime() ?? null;
 }
 

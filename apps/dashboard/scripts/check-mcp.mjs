@@ -20,7 +20,7 @@ const COVERED = {
     setCommentsPaused: ['pause'], saveComments: ['change_brand'], saveBank: ['change_replies'], approveBank: ['change_replies'], revokeBank: ['change_replies'],
     moderate: ['answer_comment', 'update_comment'],
   },
-  'app/connect-actions.ts': { allow: APPS, disconnect: APPS },
+  'app/connect-actions.ts': { allow: APPS, refuse: APPS, disconnect: APPS },
   'app/publishing/actions.ts': {
     changePost: ['change_posts'], changePosts: 'change_posts changes several with changePost().', saveVideo: ['edit_post'],
   },
@@ -41,8 +41,7 @@ const COVERED = {
   'app/analytics/videos/route.ts': { GET: ['export_analytics'] },
   'app/auth/callback/route.ts': { GET: PERSON },
   'app/auth/google/route.ts': { GET: PERSON },
-  'app/auth/register/route.ts': { POST: APPS },
-  'app/auth/token/route.ts': { POST: APPS },
+  'app/auth/oauth2/[endpoint]/route.ts': { GET: APPS, POST: APPS },
   'app/channels/callback/[provider]/route.ts': { GET: PERSON },
   'app/channels/connect/[platform]/route.ts': { GET: PERSON },
   'app/chat/mentions/route.ts': { GET: CHAT },

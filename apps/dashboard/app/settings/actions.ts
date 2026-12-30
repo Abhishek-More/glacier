@@ -12,7 +12,8 @@ import { systemDb } from '../../lib/db';
 import { zoneLabel } from '../../lib/format';
 import { managesPeople } from '../../lib/people';
 import { expireDue } from '../../lib/queue';
-import { ADMIN, session } from '../../lib/session';
+import { ADMIN } from '../../lib/auth';
+import { session } from '../../lib/session';
 import { requireWrite } from '../../lib/studio';
 import { knownZone } from '../../lib/zone';
 

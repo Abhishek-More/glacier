@@ -6,14 +6,16 @@ import { Button } from '../../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card';
 import { Input } from '../../../components/ui/input';
 import { Label } from '../../../components/ui/label';
-import { reviewerLogin } from '../../../lib/studio';
+import { reviewerLogin, signedQuery } from '../../../lib/auth';
 import { signInReviewer } from '../actions';
 
+const EXPIRED = 'That sign-in expired. Try again.', DENIED = 'Glacier is invite-only for now, and that Google account hasn’t been invited.';
+/** By Better Auth's names for them. Any other is a failure at Google. */
 const ERRORS: Record<string, string> = {
-  expired: 'That sign-in expired. Try again.',
-  cancelled: 'Sign-in was cancelled.',
-  failed: 'Google couldn’t complete the sign-in. Try again.',
-  denied: 'Glacier is invite-only for now, and that Google account hasn’t been invited.',
+  state_mismatch: EXPIRED, state_not_found: EXPIRED, please_restart_the_process: EXPIRED, invalid_signature: EXPIRED,
+  access_denied: 'Sign-in was cancelled.',
+  unable_to_create_user: DENIED, unable_to_create_session: DENIED,
+  invalid_client: 'Glacier doesn’t know that app. Connect it again.', invalid_redirect: 'That app asked to return somewhere it isn’t from, so Glacier stopped.',
   reviewer: 'That email or password is wrong.',
 };
 
@@ -42,12 +44,14 @@ export default function Page({ searchParams }: PageProps<'/auth/login'>) {
 }
 
 async function Form({ searchParams }: Pick<PageProps<'/auth/login'>, 'searchParams'>) {
-  const { next, error, signedOut, reviewer } = await searchParams;
-  const message = typeof error === 'string' ? ERRORS[error] : signedOut ? 'You’re signed out.' : undefined;
+  const params = await searchParams, { next, error, signedOut, reviewer } = params;
+  // An AI app's request goes on after signing in.
+  const app = signedQuery(new URLSearchParams(Object.entries(params).flatMap(([key, value]) => [value ?? []].flat().map(one => [key, one]))));
+  const message = typeof error === 'string' ? ERRORS[error] ?? 'Google couldn’t complete the sign-in. Try again.' : signedOut ? 'You’re signed out.' : undefined;
   return (
     <div className="flex flex-col gap-4">
       <Message ok={!error} className="text-center">{message}</Message>
-      {reviewer && reviewerLogin() ? <Reviewer /> : <Google href={typeof next === 'string' ? `/auth/google?${new URLSearchParams({ next })}` : '/auth/google'} />}
+      {reviewer && reviewerLogin() ? <Reviewer /> : <Google href={`/auth/google?${app ?? new URLSearchParams(typeof next === 'string' ? { next } : {})}`} />}
     </div>
   );
 }

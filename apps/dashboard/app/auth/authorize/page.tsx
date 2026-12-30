@@ -8,13 +8,13 @@ import { Suspense } from 'react';
 import { ChatGPTMark, ClaudeMark } from '../../../components/app-marks';
 import { Loading } from '../../../components/loading';
 import { Logo } from '../../../components/nav';
-import { Button, buttonVariants } from '../../../components/ui/button';
-import { backToApp, findClient, readSignIn } from '../../../lib/mcp-access';
+import { Button } from '../../../components/ui/button';
+import { appRequest, auth, signedQuery, studioNeedsLogin } from '../../../lib/auth';
+import { appName, knownApp } from '../../../lib/mcp-access';
 import { read } from '../../../lib/data';
-import { session, studioNeedsLogin, type Role } from '../../../lib/session';
-import { publicOrigin } from '../../../lib/studio';
+import { session, type Role } from '../../../lib/session';
 import { cn } from '../../../lib/utils';
-import { allow } from '../../connect-actions';
+import { allow, refuse } from '../../connect-actions';
 
 const LOOK = { icon: Search, title: 'Look things up', detail: 'Posts, videos, comments, analytics and costs' };
 const CHANGE = { icon: PencilLine, title: 'Make changes', detail: 'Publish, edit and cancel posts, answer comments, and change brands, tags and settings' };
@@ -46,25 +46,25 @@ function destination(uri: string) {
 
 async function Allow({ searchParams }: Pick<PageProps<'/auth/authorize'>, 'searchParams'>) {
   await io(); // Checking a session reads the clock.
-  const [params, h] = [await searchParams, await headers()];
-  const origin = publicOrigin(h);
-  const request = readSignIn(params, origin);
   const broken = <Refused title="This link doesn’t work">Go back to the app you came from and connect Glacier again.</Refused>;
-  if (!request) return broken;
   if (!studioNeedsLogin()) return <Refused title="Google sign-in isn’t set up">Glacier needs it to know that it’s you. Set it up, then connect again.</Refused>;
-  const fields = Object.entries(request) as [string, string][];
+  // Better Auth sent the browser here, with the app's request signed.
+  const query = signedQuery(new URLSearchParams(Object.entries(await searchParams).flatMap(([key, value]) => [value ?? []].flat().map(one => [key, one]))));
+  const request = await appRequest(query);
+  if (!query || !request) return broken;
   const who = await session();
-  if (!who?.member) redirect(`/auth/login?${new URLSearchParams({ next: `/auth/authorize?${new URLSearchParams(fields)}` })}`);
-  const client = await findClient(request);
+  if (!who?.member) redirect(`/auth/login?${query}`);
+  const id = request.get('client_id')!;
+  const client = await auth().api.getOAuthClientPublic({ query: { client_id: id }, headers: await headers() }).catch(() => null);
   if (!client) return broken;
-  const { name, app } = client;
+  const { name, app } = knownApp(id) ?? { name: appName(client.client_name), app: null };
   const { member, role } = who;
   const [me] = await read(tx => tx.select({ email: members.email }).from(members).where(eq(members.id, member)));
-  const back = destination(request.redirect_uri);
+  const back = destination(request.get('redirect_uri')!);
   return <>
     <form action={allow} className={cn(CARD, 'space-y-5 sm:space-y-6')}>
       <input type="hidden" name="member" value={member} />
-      {fields.map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
+      <input type="hidden" name="query" value={query} />
       <div className="space-y-3.5">
         {app === 'chatgpt' ? <ChatGPTMark size={32} /> : app ? <ClaudeMark size={32} /> : <Sparkles size={32} className="text-muted-foreground" aria-hidden />}
         <div className="space-y-1">
@@ -85,7 +85,7 @@ async function Allow({ searchParams }: Pick<PageProps<'/auth/authorize'>, 'searc
         : app ? 'In Manual mode, Claude asks you before each change. In Auto mode it may not. It also reads comments from strangers.'
         : 'Set it to ask you before each change. It also reads comments from strangers.'}</p>
       <div className="grid grid-cols-2 gap-2.5">
-        <a href={backToApp(request, origin, { error: 'access_denied' })} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }))}>Cancel</a>
+        <Button type="submit" variant="outline" size="lg" formAction={refuse}>Cancel</Button>
         <Button type="submit" size="lg">Allow</Button>
       </div>
     </form>

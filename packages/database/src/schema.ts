@@ -1,7 +1,285 @@
-import { pgTable, text, uuid, boolean, bigint, date, timestamp, integer, numeric, customType, jsonb, real, time, doublePrecision, index, uniqueIndex, foreignKey, primaryKey, unique, check, pgPolicy } from "drizzle-orm/pg-core"
+import { pgSchema, pgTable, text, uuid, boolean, bigint, date, timestamp, integer, numeric, customType, jsonb, real, time, doublePrecision, index, uniqueIndex, foreignKey, primaryKey, unique, check, pgPolicy } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
+export const better_auth = pgSchema("better_auth");
 
+
+export const accountInBetter_auth = better_auth.table("account", {
+	id: uuid().defaultRandom().primaryKey(),
+	accountId: text().notNull(),
+	providerId: text().notNull(),
+	userId: uuid().notNull(),
+	accessToken: text(),
+	refreshToken: text(),
+	idToken: text(),
+	accessTokenExpiresAt: timestamp({ withTimezone: true }),
+	refreshTokenExpiresAt: timestamp({ withTimezone: true }),
+	scope: text(),
+	password: text(),
+	createdAt: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	updatedAt: timestamp({ withTimezone: true }).notNull(),
+}, (table) => [
+	foreignKey({
+		columns: [table.userId],
+		foreignColumns: [userInBetter_auth.id],
+		name: "account_userId_fkey"
+	}).onDelete("cascade"),
+	index("account_userId_idx").using("btree", table.userId.asc().nullsLast()),
+]);
+
+export const jwksInBetter_auth = better_auth.table("jwks", {
+	id: uuid().defaultRandom().primaryKey(),
+	publicKey: text().notNull(),
+	privateKey: text().notNull(),
+	createdAt: timestamp({ withTimezone: true }).notNull(),
+	expiresAt: timestamp({ withTimezone: true }),
+	alg: text(),
+	crv: text(),
+});
+
+export const oauthAccessTokenInBetter_auth = better_auth.table("oauthAccessToken", {
+	id: uuid().defaultRandom().primaryKey(),
+	token: text().notNull(),
+	clientId: text().notNull(),
+	sessionId: uuid(),
+	userId: uuid(),
+	referenceId: text(),
+	authorizationCodeId: text(),
+	resources: text().array(),
+	requestedUserInfoClaims: text().array(),
+	refreshId: uuid(),
+	expiresAt: timestamp({ withTimezone: true }).notNull(),
+	createdAt: timestamp({ withTimezone: true }).notNull(),
+	revoked: timestamp({ withTimezone: true }),
+	confirmation: jsonb(),
+	scopes: text().array().notNull(),
+}, (table) => [
+	foreignKey({
+		columns: [table.clientId],
+		foreignColumns: [oauthClientInBetter_auth.clientId],
+		name: "oauthAccessToken_clientId_fkey"
+	}).onDelete("cascade"),
+	foreignKey({
+		columns: [table.refreshId],
+		foreignColumns: [oauthRefreshTokenInBetter_auth.id],
+		name: "oauthAccessToken_refreshId_fkey"
+	}).onDelete("cascade"),
+	foreignKey({
+		columns: [table.sessionId],
+		foreignColumns: [sessionInBetter_auth.id],
+		name: "oauthAccessToken_sessionId_fkey"
+	}).onDelete("set null"),
+	foreignKey({
+		columns: [table.userId],
+		foreignColumns: [userInBetter_auth.id],
+		name: "oauthAccessToken_userId_fkey"
+	}).onDelete("cascade"),
+	index("oauthAccessToken_authorizationCodeId_idx").using("btree", table.authorizationCodeId.asc().nullsLast()),
+	index("oauthAccessToken_clientId_idx").using("btree", table.clientId.asc().nullsLast()),
+	index("oauthAccessToken_refreshId_idx").using("btree", table.refreshId.asc().nullsLast()),
+	index("oauthAccessToken_sessionId_idx").using("btree", table.sessionId.asc().nullsLast()),
+	index("oauthAccessToken_userId_idx").using("btree", table.userId.asc().nullsLast()),
+	unique("oauthAccessToken_token_key").on(table.token),]);
+
+export const oauthClientInBetter_auth = better_auth.table("oauthClient", {
+	id: uuid().defaultRandom().primaryKey(),
+	clientId: text().notNull(),
+	clientSecret: text(),
+	clientDiscoveryId: text(),
+	disabled: boolean(),
+	skipConsent: boolean(),
+	enableEndSession: boolean(),
+	subjectType: text(),
+	scopes: text().array(),
+	clientCredentialsScopes: text().array(),
+	userId: uuid(),
+	createdAt: timestamp({ withTimezone: true }),
+	updatedAt: timestamp({ withTimezone: true }),
+	name: text(),
+	uri: text(),
+	icon: text(),
+	contacts: text().array(),
+	tos: text(),
+	policy: text(),
+	softwareId: text(),
+	softwareVersion: text(),
+	softwareStatement: text(),
+	redirectUris: text().array().notNull(),
+	postLogoutRedirectUris: text().array(),
+	backchannelLogoutUri: text(),
+	backchannelLogoutSessionRequired: boolean(),
+	tokenEndpointAuthMethod: text(),
+	applicationType: text(),
+	jwks: text(),
+	jwksUri: text(),
+	grantTypes: text().array(),
+	responseTypes: text().array(),
+	requirePKCE: boolean(),
+	dpopBoundAccessTokens: boolean(),
+	referenceId: text(),
+	metadata: jsonb(),
+}, (table) => [
+	foreignKey({
+		columns: [table.userId],
+		foreignColumns: [userInBetter_auth.id],
+		name: "oauthClient_userId_fkey"
+	}).onDelete("cascade"),
+	index("oauthClient_userId_idx").using("btree", table.userId.asc().nullsLast()),
+	unique("oauthClient_clientId_key").on(table.clientId),]);
+
+export const oauthClientAssertionInBetter_auth = better_auth.table("oauthClientAssertion", {
+	id: uuid().defaultRandom().primaryKey(),
+	expiresAt: timestamp({ withTimezone: true }).notNull(),
+});
+
+export const oauthClientResourceInBetter_auth = better_auth.table("oauthClientResource", {
+	id: uuid().defaultRandom().primaryKey(),
+	clientId: text().notNull(),
+	resourceId: text().notNull(),
+	metadata: jsonb(),
+	createdAt: timestamp({ withTimezone: true }),
+}, (table) => [
+	foreignKey({
+		columns: [table.clientId],
+		foreignColumns: [oauthClientInBetter_auth.clientId],
+		name: "oauthClientResource_clientId_fkey"
+	}).onDelete("cascade"),
+	foreignKey({
+		columns: [table.resourceId],
+		foreignColumns: [oauthResourceInBetter_auth.identifier],
+		name: "oauthClientResource_resourceId_fkey"
+	}).onDelete("cascade"),
+	index("oauthClientResource_clientId_idx").using("btree", table.clientId.asc().nullsLast()),
+	uniqueIndex("oauthClientResource_clientId_resourceId_uidx").using("btree", table.clientId.asc().nullsLast(), table.resourceId.asc().nullsLast()),
+	index("oauthClientResource_resourceId_idx").using("btree", table.resourceId.asc().nullsLast()),
+]);
+
+export const oauthConsentInBetter_auth = better_auth.table("oauthConsent", {
+	id: uuid().defaultRandom().primaryKey(),
+	clientId: text().notNull(),
+	userId: uuid(),
+	referenceId: text(),
+	resources: text().array(),
+	requestedUserInfoClaims: text().array(),
+	scopes: text().array().notNull(),
+	createdAt: timestamp({ withTimezone: true }).notNull(),
+	updatedAt: timestamp({ withTimezone: true }).notNull(),
+	lastUsedAt: timestamp({ withTimezone: true }),
+}, (table) => [
+	foreignKey({
+		columns: [table.clientId],
+		foreignColumns: [oauthClientInBetter_auth.clientId],
+		name: "oauthConsent_clientId_fkey"
+	}).onDelete("cascade"),
+	foreignKey({
+		columns: [table.userId],
+		foreignColumns: [userInBetter_auth.id],
+		name: "oauthConsent_userId_fkey"
+	}).onDelete("cascade"),
+	index("oauthConsent_clientId_idx").using("btree", table.clientId.asc().nullsLast()),
+	uniqueIndex("oauthConsent_person_app").using("btree", table.userId.asc().nullsLast(), table.clientId.asc().nullsLast()),
+	index("oauthConsent_userId_idx").using("btree", table.userId.asc().nullsLast()),
+]);
+
+export const oauthRefreshTokenInBetter_auth = better_auth.table("oauthRefreshToken", {
+	id: uuid().defaultRandom().primaryKey(),
+	token: text().notNull(),
+	clientId: text().notNull(),
+	sessionId: uuid(),
+	userId: uuid().notNull(),
+	referenceId: text(),
+	authorizationCodeId: text(),
+	resources: text().array(),
+	requestedUserInfoClaims: text().array(),
+	expiresAt: timestamp({ withTimezone: true }).notNull(),
+	createdAt: timestamp({ withTimezone: true }).notNull(),
+	revoked: timestamp({ withTimezone: true }),
+	rotatedAt: timestamp({ withTimezone: true }),
+	rotationReplayResponse: text(),
+	rotationReplayExpiresAt: timestamp({ withTimezone: true }),
+	authTime: timestamp({ withTimezone: true }),
+	confirmation: jsonb(),
+	scopes: text().array().notNull(),
+}, (table) => [
+	foreignKey({
+		columns: [table.clientId],
+		foreignColumns: [oauthClientInBetter_auth.clientId],
+		name: "oauthRefreshToken_clientId_fkey"
+	}).onDelete("cascade"),
+	foreignKey({
+		columns: [table.sessionId],
+		foreignColumns: [sessionInBetter_auth.id],
+		name: "oauthRefreshToken_sessionId_fkey"
+	}).onDelete("set null"),
+	foreignKey({
+		columns: [table.userId],
+		foreignColumns: [userInBetter_auth.id],
+		name: "oauthRefreshToken_userId_fkey"
+	}).onDelete("cascade"),
+	index("oauthRefreshToken_authorizationCodeId_idx").using("btree", table.authorizationCodeId.asc().nullsLast()),
+	index("oauthRefreshToken_clientId_idx").using("btree", table.clientId.asc().nullsLast()),
+	index("oauthRefreshToken_sessionId_idx").using("btree", table.sessionId.asc().nullsLast()),
+	index("oauthRefreshToken_userId_idx").using("btree", table.userId.asc().nullsLast()),
+	unique("oauthRefreshToken_token_key").on(table.token),]);
+
+export const oauthResourceInBetter_auth = better_auth.table("oauthResource", {
+	id: uuid().defaultRandom().primaryKey(),
+	identifier: text().notNull(),
+	name: text().notNull(),
+	accessTokenTtl: integer(),
+	refreshTokenTtl: integer(),
+	signingAlgorithm: text(),
+	signingKeyId: text(),
+	allowedScopes: text().array(),
+	customClaims: jsonb(),
+	dpopBoundAccessTokensRequired: boolean(),
+	disabled: boolean(),
+	createdAt: timestamp({ withTimezone: true }),
+	updatedAt: timestamp({ withTimezone: true }),
+	policyVersion: integer(),
+	metadata: jsonb(),
+}, (table) => [
+	unique("oauthResource_identifier_key").on(table.identifier),]);
+
+export const sessionInBetter_auth = better_auth.table("session", {
+	id: uuid().defaultRandom().primaryKey(),
+	expiresAt: timestamp({ withTimezone: true }).notNull(),
+	token: text().notNull(),
+	createdAt: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	updatedAt: timestamp({ withTimezone: true }).notNull(),
+	ipAddress: text(),
+	userAgent: text(),
+	userId: uuid().notNull(),
+}, (table) => [
+	foreignKey({
+		columns: [table.userId],
+		foreignColumns: [userInBetter_auth.id],
+		name: "session_userId_fkey"
+	}).onDelete("cascade"),
+	index("session_userId_idx").using("btree", table.userId.asc().nullsLast()),
+	unique("session_token_key").on(table.token),]);
+
+export const userInBetter_auth = better_auth.table("user", {
+	id: uuid().defaultRandom().primaryKey(),
+	name: text().notNull(),
+	email: text().notNull(),
+	emailVerified: boolean().notNull(),
+	image: text(),
+	createdAt: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	updatedAt: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+}, (table) => [
+	unique("user_email_key").on(table.email),]);
+
+export const verificationInBetter_auth = better_auth.table("verification", {
+	id: uuid().defaultRandom().primaryKey(),
+	identifier: text().notNull(),
+	value: text().notNull(),
+	expiresAt: timestamp({ withTimezone: true }).notNull(),
+	createdAt: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	updatedAt: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+}, (table) => [
+	index("verification_identifier_idx").using("btree", table.identifier.asc().nullsLast()),
+]);
 
 export const accounts = pgTable.withRLS("accounts", {
 	id: text().default(sql`(gen_random_uuid())`).primaryKey(),

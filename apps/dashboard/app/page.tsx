@@ -1,13 +1,12 @@
 import { cacheLife } from 'next/cache';
-import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import { postItems, Refs } from '../lib/assistant-tools';
 import type { Message } from '../lib/chat';
 import { connections } from '../lib/mcp-access';
 import { ago, platform, today } from '../lib/format';
 import { posts, settle } from '../lib/posts';
-import { isDemo, studioNeedsLogin } from '../lib/session';
-import { publicOrigin } from '../lib/studio';
+import { ORIGIN, studioNeedsLogin } from '../lib/auth';
+import { isDemo } from '../lib/session';
 import { zone } from '../lib/zone';
 import { loadReport } from './analytics/report';
 import { parseRange } from './analytics/range';
@@ -48,7 +47,7 @@ async function Connect() {
     const used = Math.max(...group.map(c => +(c.used ?? 0)));
     return [key, { ids: group.map(c => c.id), name: group[0].name, since: date.format(group[0].since), used: used ? ago(used) : null }];
   }));
-  return <ConnectApps mcp={`${publicOrigin(await headers())}/mcp`} demo={demo} apps={apps} />;
+  return <ConnectApps mcp={`${ORIGIN}/mcp`} demo={demo} apps={apps} />;
 }
 
 /** What signed-out visitors see: a finished conversation about the demo's own numbers. No model is called. */

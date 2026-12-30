@@ -17,6 +17,7 @@ The **Docker** column says where each value comes from:
 | --- | --- | --- |
 | `ADMIN_EMAIL` | The Google account that owns this Glacier. Others can only sign in after you invite them. | Setup |
 | `AUTH_SECRET` | Signs the 30-day sessions and the access of connected AI apps. Changing it ends both. Make one with `openssl rand -hex 32`. | Setup |
+| `DASHBOARD_URL` | Your dashboard's address, such as `https://glacier.example.com`. People and AI apps can only sign in there. On Vercel, leave it out to use the project's production domain. | Setup |
 | `TOKEN_KEY` | Encrypts channel sign-ins. Must be 64 hex characters: `openssl rand -hex 32`. If you lose it, you have to reconnect every channel. | Setup |
 | `CRON_SECRET` | Lets the timer start the background jobs. Use the same value in the timer. | Setup |
 
@@ -91,11 +92,10 @@ All optional. The **Costs** page always lists every provider. Ones without an am
 
 ## Only in `deploy/.env`
 
-`setup.sh` also writes these. The dashboard doesn't read them directly.
+`setup.sh` also writes these. The dashboard doesn't read them directly. `DASHBOARD_URL` is used for HTTPS and `MEDIA_URL` too.
 
 | Variable | What it does |
 | --- | --- |
-| `DASHBOARD_URL` | Your dashboard's address, used for HTTPS and `MEDIA_URL`. |
 | `COMPOSE_PROFILES` | `https` with a domain, so the web server that handles HTTPS starts. Blank on localhost. |
 | `POSTGRES_PASSWORD` | Password of the included database. |
 
