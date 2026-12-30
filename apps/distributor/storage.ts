@@ -6,6 +6,7 @@ import { cancelMultipart, inventory } from '@glacier/storage/multipart';
 // including legacy library renders, without assuming that Glacier is allowed to delete them.
 export async function reconcile(db: Db, bucket: string, files: { path: string; bytes: number }[]) {
   await db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('glacier-inventory'))`);
     await tx.execute(sql`select singleton from storage_policy for update`);
     const incoming = sql`jsonb_to_recordset(${JSON.stringify(files)}::text::jsonb) as f(path text, bytes bigint)`;
     await tx.execute(sql`with files as (select * from ${incoming})
@@ -40,6 +41,31 @@ export async function expireFiles(db: Db) {
   await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('glacier-uploads'))`);
     await tx.execute(sql`delete from upload_staging where updated_at < now() - interval '1 hour'`);
+    // Transfer the bytes and the only deletion handle in the same transaction.
+    // Serialize against reconciliation so a file cannot be charged twice or missed.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('glacier-inventory'))`);
+    await tx.execute(sql`with eligible as (
+        select v.id, v.preview_url as path, n.workspace_id
+        from videos v join tips t on t.id=v.tip_id join niches n on n.id=t.niche_id
+        where v.preview_url is not null and v.thumbnail_url is not null
+          and not exists (select from demo.clips where preview_url=v.preview_url)
+          and not exists (select from manual_uploads where path=v.preview_url or still_url=v.preview_url)
+          and not exists (select from videos other where (other.id<>v.id and other.preview_url=v.preview_url)
+            or other.thumbnail_url=v.preview_url)
+          and exists (select from posts where media_url=v.preview_url)
+          and not exists (select from posts p where (p.media_url=v.preview_url or p.cover_url=v.preview_url)
+            and (p.state<>'published' or coalesce(p.published_at,p.updated_at)>now()-interval '48 hours'))
+        order by v.id limit 20 for update of v skip locked
+      ), released as (
+        update videos v set preview_url=null, updated_at=now() from eligible e
+        where v.id=e.id returning e.path,e.workspace_id
+      ), charged as (
+        delete from storage_library using released where storage_library.path=released.path
+        returning storage_library.path,storage_library.bytes
+      )
+      insert into storage_cleanup(path,workspace_id,bytes)
+        select r.path,r.workspace_id,coalesce(c.bytes,0) from released r left join charged c using(path)
+        on conflict(path) do update set bytes=greatest(storage_cleanup.bytes, excluded.bytes)`);
     const match = sql`(p.upload_id=u.id or p.cover_upload_id=u.id or p.media_url=u.path or p.cover_url=u.path)`;
     const eligible = sql`u.created_at <= now()-interval '24 hours'
       and not exists (select from demo.clips where preview_url=u.path)
@@ -88,12 +114,14 @@ export async function drainCleanup(db: Db, erase = remove, abort = cancelMultipa
       } catch { failures++; }
     }));
   }
-  if (failures) console.error('Storage deletions pending retry', failures);
+  return failures;
 }
 
 export async function maintainStorage(db: Db) {
   const bucket = storageBucket();
   await expireFiles(db);
-  await drainCleanup(db);
+  const failures = await drainCleanup(db);
+  // Always refresh the audit, even if a single deletion must wait for the next sweep.
   if (bucket) await reconcile(db, bucket, await inventory());
+  if (failures) throw new Error('Storage deletions pending retry');
 }

@@ -385,6 +385,7 @@ check("channel_jobs_kind_check", sql`(kind = ANY (ARRAY['comments'::text, 'analy
 export const channel_limits = pgTable.withRLS("channel_limits", {
 	account_id: text().primaryKey(),
 	limited_until: timestamp({ withTimezone: true }).notNull(),
+	limited_from: timestamp({ withTimezone: true }),
 }, (table) => [
 	foreignKey({
 		columns: [table.account_id],
@@ -1121,6 +1122,8 @@ export const storage_policy = pgTable("storage_policy", {
 	bucket: text(),
 	audited_at: timestamp({ withTimezone: true }),
 	installed_at: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	maintenance_at: timestamp({ withTimezone: true }),
+	maintenance_ok: boolean(),
 }, (table) => [
 check("storage_policy_capacity_check", sql`(capacity >= 0)`),check("storage_policy_singleton_check", sql`singleton`),check("storage_policy_unmanaged_check", sql`(unmanaged >= 0)`),]);
 

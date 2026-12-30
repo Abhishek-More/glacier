@@ -14,7 +14,7 @@ import { alertSettings, library, postVideos, video, type Video } from './data';
 import { platform, today } from './format';
 import { nativeSyncs, videoCounters } from './native-analytics';
 import { channels, excerpt, POST_STATE, postsBetween, postsById, queueHealth, released, settle, timer, type Post } from './posts';
-import { storageSummary } from './people';
+import { maintenanceHealth, storageSummary } from './people';
 import { postsIn } from './publishing';
 import type { Role } from './session';
 import { tags } from './tags';
@@ -276,6 +276,7 @@ export const TOOLS = {
       const [clock, connected, replies, synced, { when }, queue] = await Promise.all([settle(timer()), settle(channels()), settle(accounts()), settle(nativeSyncs()), dates(), settle(queueHealth())]);
       return {
         storage_bytes: await settle(storageSummary()),
+        maintenance: await settle(maintenanceHealth()),
         queue: queue && { due: queue.due, oldest_due_seconds: queue.oldest_seconds, retrying: queue.retrying,
           published_last_24h: queue.live, failed_last_24h: queue.failed, rate_limited_channels: queue.limited, channels_with_sync_errors: queue.sync_errors },
         publishing: clock ? { status: clock.stopped ? 'stopped' : 'working', last_checked: clock.last && when(clock.last) } : 'unknown',

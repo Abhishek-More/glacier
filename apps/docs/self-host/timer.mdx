@@ -69,7 +69,7 @@ Each publish tick checks Postgres directly, so frequent ticks can keep a sleepin
 
 ## Overlapping runs
 
-Apply migration 057 before updating either runner. Stop the old comment runner before switching versions.
+Apply migrations 057 and 061 before updating either runner. The one-hour missed-post window restarts after a platform cooldown that delayed the post. Stop the old comment runner before switching versions.
 Analytics and comments claim each channel separately for up to six minutes. Failed channels back off for 5, 10, 20, 40 and then 60 minutes, checked on the next timer tick.
 A newly published post or queued reply can bring a healthy channel forward. A platform HTTP 429 sets a shared cooldown on that channel.
 The existing timer intervals and publishing claims still apply. Avoid running two schedulers.
@@ -81,11 +81,15 @@ To check this on an empty disposable database after migrations, run
 
 Use a dedicated bucket. The operator can set limits in **Settings → People**. The installation starts at 9 GB (9,000,000,000 bytes), including 3 GB available to the studio and its owner. Customer workspaces default to 1 GB and members to 500 MB. Limits are ceilings, not guaranteed allocations. The CLI charges the workspace owner unless you set `GLACIER_UPLOAD_MEMBER` to a member UUID in that workspace. Choose channels from one workspace per CLI upload.
 
-### Upgrade from migration 059
+### Upgrade from migration 059 or 060
 
 1. Review the [retention schedule](/help/limits#how-long-uploads-are-kept) and back up anything you need. Tell users about the shorter lifetimes. Older drafts and failed posts get a 48-hour grace period from migration. Old unused and published media can expire on the first run.
-2. Pause uploads and the old scheduler, finish outstanding transfers, and apply migration 060. Deploy the updated dashboard, CLI and worker together. The old dashboard cannot start new uploads after migration. Previous default workspace limits are replaced. Custom limits stay in place. Uploads without a known member count toward the owner.
+2. Pause uploads and the old scheduler, finish outstanding transfers, and apply all pending migrations through 062. Deploy the updated dashboard, CLI and worker together. The old dashboard cannot start new uploads after migration. Previous default workspace limits are replaced. Custom limits stay in place. Uploads without a known member count toward the owner.
 3. With R2, grant the worker bucket listing, read, write and delete access. Keep the incomplete multipart lifecycle rule. Run the authenticated hourly `/cron/costs` job before reopening uploads. It reconciles object sizes even with cost tracking disabled. R2 uploads pause if no successful inventory exists for the configured bucket in the last three hours.
 4. Verify the totals and the bucket's contents. Library files matched to a workspace count toward its usage. Unknown objects count against the global cap. Inventory never deletes an object just because Glacier doesn't recognize it. Retention applies to tracked uploads. Files in other buckets and writes outside Glacier can still incur charges. Reduce the global limit to leave room for those. Local storage uses the same database limits without a bucket scan.
 
 The worker releases reservations for abandoned transfers after one hour and retries failed removals. It processes up to 25 expired uploads per tick, increasing to 100 at 8 GB or 90% of a smaller budget. Each tick also retries up to 100 pending removals. A failed removal stays charged. Stopping the worker pauses cleanup. Restoring a database backup alone cannot recover deleted files.
+
+### Monitoring maintenance
+
+The operator can check **Settings → System health → Maintenance**. The timer reports a failed hourly run if cleanup, inventory or a cost provider fails. Maintenance shows the cleanup and inventory result separately from provider billing. A missing maintenance run shows as overdue after two hours. Library video deletions and unfinished transfers from before migration 060 use the same retry queue as dashboard uploads. Already lost storage references cannot be recovered by migration 062.

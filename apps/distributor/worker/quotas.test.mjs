@@ -98,3 +98,42 @@ await test('cleanup respects the last destination, retries deletion and preserve
     throw Error('rollback fixture');
   }),/rollback fixture/);
 });
+
+await test('library files and pre-quota multipart sessions stay charged through failed cleanup', { skip: !url }, async t => {
+  const c=postgres(url,{onnotice:()=>{}});
+  t.after(()=>c.end());
+  await assert.rejects(open(c).transaction(async db => {
+    const tx=db.session.client;
+    await tx`delete from storage_cleanup`;
+    const [{id:w}]=await tx`select id from workspaces where studio`;
+    const [{id:a}]=await tx`insert into accounts(workspace_id,platform,external_id,name) values(${w},'facebook','400','test') returning id`;
+    const [{id:n}]=await tx`insert into niches(workspace_id,slug,name,voice) values(${w},'review','review','voice') returning id`;
+    const [{id:t}]=await tx`insert into tips(niche_id,slug,mistake,fix,why,source_url) values(${n},'review','a','b','c','d') returning id`;
+    const [{id:v}]=await tx`insert into videos(tip_id,status,preview_url,thumbnail_url) values(${t},'published','https://example.invalid/file.mp4','thumb') returning id`;
+    await tx`insert into posts(workspace_id,account_id,state,publish_at,media_url,video_id,published_at) values(${w},${a},'published',now()-interval '3 days','https://example.invalid/file.mp4',${v},now()-interval '3 days')`;
+    await tx`insert into upload_staging(workspace_id,name,object_key,multipart_id,size,updated_at) values(${w},'old.mp4','old.mp4','pending',3000,now()-interval '2 hours')`;
+    const path='https://example.invalid/file.mp4';
+    await tx`insert into storage_library(path,workspace_id,bytes) values(${path},${w},1234)`;
+    const [{id:b}]=await tx`insert into accounts(workspace_id,platform,external_id,name) values(${w},'facebook','401','second') returning id`;
+    const [{id:queued}]=await tx`insert into posts(workspace_id,account_id,state,publish_at,media_url,video_id)
+      values(${w},${b},'queued',now(),${path},${v}) returning id`;
+    await expireFiles(db);
+    const preview=async ()=>(await tx`select preview_url from videos where id=${v}`)[0].preview_url;
+    assert.equal(await preview(),path);
+    await tx`delete from posts where id=${queued}`;
+    await expireFiles(db);
+    assert.equal(await preview(),null);
+    assert.equal((await tx`select from storage_library where path=${path}`).length,0);
+    const used=async ()=>Number((await tx`select coalesce(sum(bytes),0) total from storage_usage where workspace_id=${w}`)[0].total);
+    const fail=async ()=>{throw Error('timeout');};
+    assert.equal(await drainCleanup(db,fail,fail),2);
+    assert.equal(await used(),4234);
+    await tx`update storage_cleanup set due=now()`;
+    const deleted=[],aborted=[];
+    assert.equal(await drainCleanup(db,async p=>deleted.push(p),async (key,id)=>aborted.push([key,id])),0);
+    assert.deepEqual(deleted,[path]);
+    assert.deepEqual(aborted,[['old.mp4','pending']]);
+    assert.equal(await used(),0);
+    throw Error('rollback fixture');
+  }),/rollback fixture/);
+});

@@ -16,7 +16,7 @@ import { costs } from '../../lib/costs';
 import { alertSettings, health, isStudio, owner } from '../../lib/data';
 import { count, ago, platform, today, zoneLabel } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
-import { budgets, managesPeople, people, storageSummary, team } from '../../lib/people';
+import { budgets, maintenanceHealth, managesPeople, people, storageSummary, team } from '../../lib/people';
 import { channels, posts, queueHealth, settle, timer } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
 import { can, publicOrigin, studioAccess } from '../../lib/studio';
@@ -112,9 +112,9 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
 }
 
 async function Health() {
-  const [db, connected, feed, clock, replies, control, synced, bills, access, studio, manages, queue] = await Promise.all([
+  const [db, connected, feed, clock, replies, control, synced, bills, access, studio, manages, queue, maintenance] = await Promise.all([
     settle(health()), settle(channels()), settle(posts(today())), settle(timer()), settle(accounts()), settle(commentControl()),
-    settle(nativeSyncs()), settle(costs()), studioAccess(), settle(isStudio()), settle(can('owner')), settle(queueHealth()),
+    settle(nativeSyncs()), settle(costs()), studioAccess(), settle(isStudio()), settle(can('owner')), settle(queueHealth()), settle(maintenanceHealth()),
   ]);
   const services: [string, LucideIcon, string | null, Check][] = [
     ['Publishing', CalendarDays, '/publishing', publishing(clock, feed)],
@@ -133,6 +133,16 @@ async function Health() {
       ['Last 24 hours', ChartLine, '/publishing', { now: `${queue.live} published · ${queue.failed} failed`, status: queue.failed ? 'Check posts' : 'No failures', tone: queue.failed ? 'danger' : 'neutral' }],
       ['Channel sync', Layers, '/brands', { now: `${queue.limited} rate limited · ${queue.sync_errors} with errors`,
         status: queue.limited || queue.sync_errors ? 'Waiting to retry' : 'No errors', tone: 'neutral' }]);
+  }
+  if (maintenance) {
+    const last = maintenance.checked_at;
+    const check: Check = maintenance.overdue
+      ? { last, now: 'Check the hourly costs job', status: 'Overdue', tone: 'danger' }
+      : maintenance.ok === false
+        ? { last, now: 'Check the worker logs for cleanup or storage errors', status: 'Failed', tone: 'danger' }
+        : last ? working('Hourly cleanup completed', last)
+          : { now: 'Waiting for the first hourly run', status: 'Pending', tone: 'neutral' };
+    services.push(['Maintenance', Database, '/settings?view=people', check]);
   }
   // Customers only see what their own posts depend on.
   const shown = studio !== false ? services : services.filter(([name]) => name !== 'Costs' && name !== 'Database');

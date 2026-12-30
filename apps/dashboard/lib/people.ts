@@ -65,3 +65,13 @@ export async function budgets() {
       left join storage_usage u on u.workspace_id=w.id and (u.uploaded_by=m.id or (u.uploaded_by is null and m.role='owner'))
       group by m.id,w.id order by label`)];
 }
+
+/** The hourly worker spans tenants. Only the operator sees its aggregate result. */
+export async function maintenanceHealth() {
+  if (!await managesPeople()) return null;
+  const [row] = await systemDb().execute<{ checked_at: Date | null; ok: boolean | null; overdue: boolean }>(sql`
+    select maintenance_at as checked_at, maintenance_ok as ok,
+      coalesce(maintenance_at,installed_at) < now() - interval '2 hours' as overdue
+      from storage_policy where singleton`);
+  return row ?? null;
+}
