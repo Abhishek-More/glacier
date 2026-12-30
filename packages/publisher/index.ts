@@ -1,3 +1,4 @@
+import { RateLimit, throttle } from '@glacier/accounts/jobs';
 import { randomUUID } from 'node:crypto';
 import { accessToken, metaProof, SignInEnded, type Account, type Platform } from '@glacier/accounts';
 import { and, eq, lt, reason, sql, type Db } from '@glacier/database';
@@ -51,8 +52,8 @@ export type Summary = { published: number; waiting: number; failed: number };
 /** When a run next has something to do, or null. Runs before then can be skipped. */
 export async function nextDue(db: Db): Promise<Date | null> {
   const [{ at }] = await db.execute<{ at: Date | null }>(sql`
-    select min(greatest(case when state = 'queued' then publish_at else next_at end, claimed_until)) as at
-    from posts where state in ('queued', 'publishing')`);
+    select min(greatest(case when state = 'queued' then publish_at else coalesce(next_at, publish_at) end, claimed_until, l.limited_until)) as at
+    from posts p left join channel_limits l on l.account_id = p.account_id where state in ('queued', 'publishing')`);
   return at;
 }
 
@@ -64,8 +65,9 @@ const take = (db: Db, claim: string, ms: number) => db.execute<Post>(sql`
         -- Workspaces take turns, so one with hundreds of posts can't hold up the others. Within one, longest waiting first,
         -- so posts a platform keeps processing take turns with new ones.
         select id, due, row_number() over (partition by workspace_id order by due, id) as turn
-        from (select id, workspace_id, case when state = 'queued' then publish_at else coalesce(next_at, publish_at) end as due from posts
-          where state in ('queued', 'publishing') and (claimed_until is null or claimed_until < now())) waiting
+        from (select id, workspace_id, case when state = 'queued' then publish_at else coalesce(next_at, publish_at) end as due from posts candidate
+          where not exists (select from channel_limits l where l.account_id = candidate.account_id and l.limited_until > now())
+            and state in ('queued', 'publishing') and (claimed_until is null or claimed_until < now())) waiting
         where due <= now()) next on next.id = p.id
       -- Again on the locked row: another run, or a person, may have changed it since the ranking.
       where case when p.state = 'queued' then p.publish_at else coalesce(p.next_at, p.publish_at) end <= now()
@@ -109,7 +111,7 @@ async function publish(db: Db, post: Post, claim: string, signal: AbortSignal): 
     return 'failed' as const;
   };
   // Asked to go live by an earlier run, so it may be live whatever goes wrong now.
-  const asked = !!post.upload?.asked;
+  let asked = !!post.upload?.asked;
   let startedAt = post.upload_started_at;
   const [account] = await db.select().from(accounts).where(eq(accounts.id, post.account_id)) as Account[];
   try {
@@ -127,6 +129,7 @@ async function publish(db: Db, post: Post, claim: string, signal: AbortSignal): 
         startedAt = new Date();
         const { count } = await db.update(posts).set({ upload, upload_started_at: startedAt, updated_at: sql`now()` }).where(mine);
         if (!count) throw new Error('Another run took over this post');
+        if (upload.asked) asked = true;
       },
     };
     const done = await PLATFORMS[account.platform](job);
@@ -145,6 +148,7 @@ async function publish(db: Db, post: Post, claim: string, signal: AbortSignal): 
     }).where(mine);
     return 'published';
   } catch (error) {
+    if (error instanceof RateLimit) await throttle(db, post.account_id, error.seconds);
     if (error instanceof Refused && (error.failed || !asked)) return fail(error.message, true);
     if (error instanceof SignedOut || error instanceof SignInEnded) {
       // Only the sign-in this run used: someone may have reconnected meanwhile.
@@ -158,7 +162,7 @@ async function publish(db: Db, post: Post, claim: string, signal: AbortSignal): 
     console.error('Publishing', post.id, 'failed:', (error as Error).name, message);
     if (post.attempts + 1 >= ATTEMPTS) return fail(`${message}. Glacier tried ${ATTEMPTS} times. Retrying checks the platform first.`, false);
     await db.update(posts).set({
-      attempts: sql`${posts.attempts} + 1`, error: message.slice(0, 500), next_at: sql`now() + ${2 ** (post.attempts + 1)} * interval '1 minute'`, ...release,
+      attempts: sql`${posts.attempts} + 1`, error: message.slice(0, 500), next_at: sql`now() + ${Math.max(60 * 2 ** (post.attempts + 1), error instanceof RateLimit ? error.seconds : 0)} * interval '1 second'`, ...release,
     }).where(mine);
     return 'waiting';
   }

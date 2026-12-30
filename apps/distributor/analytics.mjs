@@ -1,3 +1,4 @@
+import { claimChannel, finishChannel, RateLimit, throttle } from '@glacier/accounts/jobs';
 import { accessToken } from '@glacier/accounts';
 import { and, eq, getColumns, isNull, max, reason, refusal, sql } from '@glacier/database';
 import { accounts as connections, audience, native_posts, youtube_daily } from '@glacier/database/schema';
@@ -42,30 +43,42 @@ export async function syncAnalytics(db) {
   }
   let failed = 0;
   const now = Date.now();
-  const attempt = async (account, work) => {
+  const attempt = async (account, work, group = [account]) => {
+    if (account.limited) return;
     try {
       await work();
       return true;
     } catch (error) {
       console.error(`${account.id}: ${(refusal(error) ?? error).code ?? reason(error)}`);
       failed++;
+      for (const item of group) {
+        item.failed = true;
+        if (error instanceof RateLimit) {
+          item.limited = true;
+          await throttle(db, item.id, error.seconds);
+        }
+      }
     }
   };
   await dropPosted(db);
   const accounts = await connected(db);
   const updates = new Map();
   for (const [name, { most }] of Object.entries(platforms)) for (const [id, due] of await videoUpdates(db, name, now, most)) updates.set(id, due);
-  const signIn = account => attempt(account, async () => {
-    if (!platforms[account.platform].accountId.test(account.external_id)) throw new Error(`Invalid ${account.platform} account`);
-    account.token = await accessToken(db, account);
-  });
+  const signIn = async account => {
+    account.lease = await claimChannel(db, account.id, 'analytics');
+    if (!account.lease) return;
+    await attempt(account, async () => {
+      if (!platforms[account.platform].accountId.test(account.external_id)) throw new Error(`Invalid ${account.platform} account`);
+      account.token = await accessToken(db, account);
+    });
+  };
 
   const first = now + FIRST_MS;
   // YouTube allows so many requests a day for all channels together, and one can ask about 50 videos of any channel.
   const channels = accounts.filter(account => account.platform === 'youtube');
   await inLanes(channels, LANES, first, signIn);
   const workspaces = Map.groupBy(channels.filter(account => account.token), account => account.workspace_id);
-  await inLanes([...workspaces.values()], LANES, first, group => attempt(group[0], () => youtube.counters(db, group, updates)));
+  await inLanes([...workspaces.values()], LANES, first, group => attempt(group[0], () => youtube.counters(db, group, updates), group));
 
   const ready = [];
   await inLanes(accounts, LANES, first, async account => {
@@ -87,5 +100,7 @@ export async function syncAnalytics(db) {
   // YouTube limits requests a minute for all channels together, and one channel's details already take ten at once.
   await Promise.all([[youtube, 1], [facebook, 4], [instagram, 4]].map(([platform, lanes]) =>
     inLanes(ready.filter(account => platforms[account.platform] === platform), lanes, later, wait)));
+  await inLanes(accounts.filter(a => a.lease), LANES, Infinity, account =>
+    finishChannel(db, account.lease, !!account.failed, 8));
   return failed;
 }

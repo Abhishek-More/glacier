@@ -1,3 +1,4 @@
+import { retrySeconds } from '@glacier/accounts/jobs';
 // Native comment APIs for YouTube, Facebook Pages and Instagram (via its linked Page).
 // Ids are strings, dates ISO strings. Tokens never reach URLs, logs or error messages.
 const GRAPH = 'https://graph.facebook.com/v27.0';
@@ -54,6 +55,7 @@ async function request(label, url, init = {}) {
   const subcode = detail?.error_subcode;
   const error = new Error(`${label} failed (${[response.status, code, subcode].filter(Boolean).join(' ')})`);
   Object.assign(error, { status: response.status, code, subcode });
+  error.retrySeconds = retrySeconds(response.headers.get('retry-after'));
   error.limited = response.status === 429 || ['quotaExceeded', 'dailyLimitExceeded', 'rateLimitExceeded',
     'userRateLimitExceeded', 4, 17, 32, 613, 80001].includes(code);
   const transient = detail?.is_transient === true || [1, 2].includes(detail?.code);

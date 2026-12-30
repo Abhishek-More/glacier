@@ -362,6 +362,40 @@ export const audience = pgTable.withRLS("audience", {
    FROM accounts))` }),
 check("audience_kind_check", sql`(kind = ANY (ARRAY['age'::text, 'gender'::text, 'country'::text]))`),]);
 
+export const channel_jobs = pgTable.withRLS("channel_jobs", {
+	account_id: text().notNull(),
+	kind: text().notNull(),
+	claim: uuid(),
+	claimed_until: timestamp({ withTimezone: true }),
+	next_at: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
+	last_run: timestamp({ withTimezone: true }),
+	failures: integer().default(0).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.account_id, table.kind], name: "channel_jobs_pkey"}),
+	foreignKey({
+		columns: [table.account_id],
+		foreignColumns: [accounts.id],
+		name: "channel_jobs_account_id_fkey"
+	}).onUpdate("cascade").onDelete("cascade"),
+
+	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(account_id IN ( SELECT accounts.id
+   FROM accounts))` }),
+check("channel_jobs_kind_check", sql`(kind = ANY (ARRAY['comments'::text, 'analytics'::text]))`),]);
+
+export const channel_limits = pgTable.withRLS("channel_limits", {
+	account_id: text().primaryKey(),
+	limited_until: timestamp({ withTimezone: true }).notNull(),
+}, (table) => [
+	foreignKey({
+		columns: [table.account_id],
+		foreignColumns: [accounts.id],
+		name: "channel_limits_account_id_fkey"
+	}).onUpdate("cascade").onDelete("cascade"),
+
+	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(account_id IN ( SELECT accounts.id
+   FROM accounts))` }),
+]);
+
 export const channels = pgTable.withRLS("channels", {
 	id: uuid().defaultRandom().primaryKey(),
 	niche_id: uuid().notNull(),

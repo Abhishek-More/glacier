@@ -1,3 +1,4 @@
+import { RateLimit } from '@glacier/accounts/jobs';
 import { sql } from '@glacier/database';
 import { facebook_daily, facebook_videos } from '@glacier/database/schema';
 import { back, backfilled, daily, hourly, incoming, KEEP, number, pacificDay, reached, saveFollowerDays, saveFollowers, saveReach, series } from './history.mjs';
@@ -23,6 +24,7 @@ export async function graph(token, paths) {
       body: new URLSearchParams({ batch: JSON.stringify(batch.map(relative_url => ({ method: 'GET', relative_url }))) }),
       redirect: 'error', signal: AbortSignal.timeout(60_000),
     });
+    if (response.status === 429) throw new RateLimit(response.headers.get('retry-after'));
     if (!response.ok) throw new Error(`Meta HTTP ${response.status}`);
     const answers = await response.json();
     if (!Array.isArray(answers) || answers.length !== batch.length) throw new Error('Incomplete Meta batch');
