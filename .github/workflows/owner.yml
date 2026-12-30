@@ -1,0 +1,44 @@
+name: Owner
+
+# Holds a pull request that touches a file in CODEOWNERS until the owner approves it on this run's page. GitHub's own rule for
+# those files doesn't stop pull requests made from the owner's account, which agents use too.
+# pull_request_target runs this file as it is on main, so a pull request can't change its own gate. Never run its code here.
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: owner-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  owner-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      touched: ${{ steps.find.outputs.touched }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          grep -v '^#' .github/CODEOWNERS | awk 'NF { print $1 }' > "$RUNNER_TEMP/patterns"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files"
+          # CODEOWNERS is written like .gitignore, so git can do the matching. It exits with 1 when nothing matches.
+          code=0; git -c core.excludesFile="$RUNNER_TEMP/patterns" check-ignore --no-index --stdin < "$RUNNER_TEMP/files" || code=$?
+          case $code in 0) echo touched=yes ;; 1) echo touched=no ;; *) exit "$code" ;; esac >> "$GITHUB_OUTPUT"
+
+  owner:
+    needs: owner-files
+    # Also when the step above broke.
+    if: always() && needs.owner-files.outputs.touched != 'no'
+    runs-on: ubuntu-latest
+    environment: owner
+    steps:
+      - run: echo "Approved by the owner."
