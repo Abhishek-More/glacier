@@ -82,8 +82,8 @@ export async function uploadVideo(file: File, onProgress?: (fraction: number) =>
   if (!file.size) throw new Error('That file is empty.');
   if (file.size > MAX_UPLOAD_BYTES) throw new Error(`Videos must be ${MAX_UPLOAD_BYTES / 1024 / 1024} MB or smaller.`);
 
-  const { id } = await call<{ id: string }>(ENDPOINT, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: file.name, size: file.size }),
+  const { id, direct } = await call<{ id: string; direct?: { urls: string[]; partBytes: number } }>(ENDPOINT, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: file.name, size: file.size, direct: true }),
   });
   const url = `${ENDPOINT}?id=${id}`;
   try {
@@ -91,22 +91,41 @@ export async function uploadVideo(file: File, onProgress?: (fraction: number) =>
     signal?.throwIfAborted();
     // Drawn while the chunks upload, so it rarely adds a wait.
     const picture = still(file, signal).catch(() => null);
-    const chunks = Math.ceil(file.size / CHUNK_BYTES);
+    const bytes = direct?.partBytes ?? CHUNK_BYTES;
+    const chunks = Math.ceil(file.size / bytes);
     onProgress?.(0);
     // The server answers with the next chunk it expects, so a retried chunk that already landed is skipped.
     for (let seq = 0; seq < chunks;) {
-      const body = file.slice(seq * CHUNK_BYTES, (seq + 1) * CHUNK_BYTES);
-      ({ next: seq } = await call<{ next: number }>(`${url}&seq=${seq}`, { method: 'PUT', body, signal }, ATTEMPTS));
-      onProgress?.(Math.min(seq * CHUNK_BYTES, file.size) / file.size);
+      const body = file.slice(seq * bytes, (seq + 1) * bytes);
+      if (direct) {
+        await putPart(direct.urls[seq], body, signal);
+        seq++;
+      } else {
+        ({ next: seq } = await call<{ next: number }>(`${url}&seq=${seq}`, { method: 'PUT', body, signal }, ATTEMPTS));
+      }
+      onProgress?.(Math.min(seq * bytes, file.size) / file.size);
     }
     // A browser still working on it by now doesn't hold up the video.
     const late = Promise.withResolvers<null>();
     setTimeout(late.resolve, 2000, null);
     const body = await Promise.race([picture, late.promise]);
     // A blob brings its own Content-Type and can be sent again. Null sends no body.
-    return await call<{ id: string; path: string }>(url, { method: 'POST', body, signal });
+    return await call<{ id: string; path: string }>(url, { method: 'POST', body, signal }, direct ? ATTEMPTS : 1);
   } catch (error) {
     fetch(url, { method: 'DELETE' }).catch(() => {});
     throw error;
   }
+}
+
+// R2 returns an empty body. Retrying a part replaces only that part, never an already completed video.
+async function putPart(url: string, body: Blob, signal?: AbortSignal) {
+  for (let i = 0; i < ATTEMPTS; i++) {
+    signal?.throwIfAborted();
+    const response = await fetch(url, { method: 'PUT', body, signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }).catch(() => null);
+    signal?.throwIfAborted();
+    if (response?.ok) return;
+    if (response && response.status < 500 && response.status !== 429) break;
+    if (i + 1 < ATTEMPTS) await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)));
+  }
+  throw new Error('R2 upload failed. Check your connection or ask the owner to check bucket CORS.');
 }

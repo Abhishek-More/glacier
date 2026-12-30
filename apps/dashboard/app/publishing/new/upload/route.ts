@@ -1,7 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { and, eq, isNull, lt, or, sql, type Tx } from '@glacier/database';
+import { and, eq, gt, isNotNull, isNull, lt, or, sql, type Tx } from '@glacier/database';
 import { manual_uploads, upload_chunks, upload_staging } from '@glacier/database/schema';
 import { remove, storageReady, store } from '@glacier/storage';
+import { cancelMultipart, directUploads, finishMultipart, startMultipart } from '@glacier/storage/multipart';
 import { write, writer } from '../../../../lib/data';
 import { requireWrite } from '../../../../lib/studio';
 import { CHUNK_BYTES, MAX_COVER_BYTES, MAX_STILL_BYTES, MAX_UPLOAD_BYTES } from '../upload';
@@ -32,7 +33,9 @@ async function guard(request: Request) {
   return { denied: null, id: id && UUID.test(id) ? id : null };
 }
 
-const sweep = (tx: Tx) => tx.delete(upload_staging).where(lt(upload_staging.updated_at, sql`now() - ${ABANDONED}::interval`));
+// The hourly worker must abort expired multipart sessions before releasing them.
+const sweep = (tx: Tx) => tx.delete(upload_staging).where(and(isNull(upload_staging.multipart_id),
+  lt(upload_staging.updated_at, sql`now() - ${ABANDONED}::interval`)));
 
 /** Why `size` more bytes don't fit in this workspace, or null. Locks, so uploads starting together can't overshoot. */
 async function full(tx: Tx, size: number, what: string) {
@@ -47,14 +50,14 @@ async function full(tx: Tx, size: number, what: string) {
 
 /** Starts an upload, or finishes one when ?id is given. */
 export async function POST(request: Request) {
-  const { denied, id } = await guard(request);
+  const { denied, id: requested } = await guard(request);
   if (denied) return denied;
-  if (new URL(request.url).searchParams.has('id')) return id ? finish(id, await readStill(request)) : fail(400, 'Unknown upload.');
+  if (new URL(request.url).searchParams.has('id')) return requested ? finish(requested, await readStill(request)) : fail(400, 'Unknown upload.');
   if (!storageReady()) return fail(503, 'Video storage is not set up. Add the R2 keys or an upload folder.');
   const cover = new URL(request.url).searchParams.get('cover');
   if (cover !== null) return storeCover(request, Number(cover));
 
-  const input: { name?: unknown; size?: unknown } | null = await request.json().catch(() => null);
+  const input: { name?: unknown; size?: unknown; direct?: unknown } | null = await request.json().catch(() => null);
   const size = input?.size, raw = input?.name;
   if (typeof raw !== 'string' || !/\.mp4$/i.test(raw)) return fail(400, 'Choose an MP4 video.');
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1024) return fail(400, 'That file is too small to be a video.');
@@ -70,7 +73,22 @@ export async function POST(request: Request) {
     const [row] = await tx.insert(upload_staging).values({ name, size }).returning({ id: upload_staging.id });
     return row;
   });
-  return 'error' in started ? fail(429, started.error) : Response.json({ id: started.id });
+  if ('error' in started) return fail(429, started.error);
+  const { id } = started;
+  if (input?.direct !== true || !directUploads()) return Response.json({ id });
+  let session;
+  try {
+    session = await startMultipart(size);
+    const { Key, UploadId, direct } = session;
+    const result = await write(async tx => tx.update(upload_staging).set({ object_key: Key, multipart_id: UploadId })
+      .where(and(eq(upload_staging.id, id), eq(upload_staging.next_seq, 0))));
+    if (!result.count) throw new Error('Upload expired');
+    return Response.json({ id, direct }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch {
+    if (session) await cancelMultipart(session.Key, session.UploadId).catch(() => {});
+    await write(async tx => tx.delete(upload_staging).where(eq(upload_staging.id, id)));
+    return fail(502, 'Could not start the R2 upload. Try again.');
+  }
 }
 
 async function storeCover(request: Request, size: number) {
@@ -103,7 +121,7 @@ export async function PUT(request: Request) {
   if (!id || !/^\d{1,6}$/.test(raw)) return fail(400, 'Unknown upload.');
   const [upload] = await write(async tx => tx.select({
     size: upload_staging.size, next_seq: upload_staging.next_seq, finishing: sql<boolean>`${upload_staging.finishing_at} is not null`,
-  }).from(upload_staging).where(eq(upload_staging.id, id)));
+  }).from(upload_staging).where(and(eq(upload_staging.id, id), isNull(upload_staging.multipart_id))));
   if (!upload) return fail(410, 'This upload expired. Start again.');
   if (seq < upload.next_seq) return Response.json({ next: upload.next_seq });
   if (seq > upload.next_seq) return fail(409, 'Chunks arrived out of order. Start again.');
@@ -119,7 +137,7 @@ export async function PUT(request: Request) {
     // Guards concurrent requests for the same chunk: only the one that advances next_seq inserts.
     const [row] = await tx.update(upload_staging).set({
       next_seq: sql`${upload_staging.next_seq} + 1`, received: sql`${upload_staging.received} + ${expected}`, updated_at: sql`now()`,
-    }).where(and(eq(upload_staging.id, id), eq(upload_staging.next_seq, seq), isNull(upload_staging.finishing_at))).returning({ next_seq: upload_staging.next_seq });
+    }).where(and(eq(upload_staging.id, id), eq(upload_staging.next_seq, seq), isNull(upload_staging.multipart_id), isNull(upload_staging.finishing_at))).returning({ next_seq: upload_staging.next_seq });
     if (row) await tx.insert(upload_chunks).values({ upload_id: id, seq, data });
     return row?.next_seq;
   });
@@ -131,7 +149,21 @@ export async function PUT(request: Request) {
 export async function DELETE(request: Request) {
   const { denied, id } = await guard(request);
   if (denied) return denied;
-  if (id) await write(async tx => tx.delete(upload_staging).where(eq(upload_staging.id, id)));
+  if (id) {
+    // Expire first so finish cannot race cancellation. The hourly sweep retries failed storage calls.
+    const [row] = await write(async tx => tx.update(upload_staging).set({ updated_at: sql`now() - interval '2 hours'` })
+      .where(and(eq(upload_staging.id, id), isNotNull(upload_staging.multipart_id), isNull(upload_staging.finishing_at)))
+      .returning({ key: upload_staging.object_key, session: upload_staging.multipart_id }));
+    if (row?.key && row.session) {
+      try {
+        await cancelMultipart(row.key, row.session);
+      } catch {
+        return fail(502, 'Storage cleanup will retry automatically.');
+      }
+    }
+    await write(async tx => tx.delete(upload_staging).where(and(eq(upload_staging.id, id), isNull(upload_staging.finishing_at),
+      row ? eq(upload_staging.multipart_id, row.session!) : isNull(upload_staging.multipart_id))));
+  }
   return Response.json({});
 }
 
@@ -180,9 +212,10 @@ async function storeStill(data: Buffer) {
 async function finish(id: string, image: Buffer | null) {
   const save = await writer();
   const [upload] = await save(async tx => tx.update(upload_staging).set({ finishing_at: sql`now()`, updated_at: sql`now()` }).where(and(
-    eq(upload_staging.id, id), eq(upload_staging.received, upload_staging.size),
+    eq(upload_staging.id, id), or(eq(upload_staging.received, upload_staging.size),
+      and(isNotNull(upload_staging.multipart_id), gt(upload_staging.updated_at, sql`now() - interval '1 hour'`))),
     or(isNull(upload_staging.finishing_at), lt(upload_staging.finishing_at, sql`now() - ${FINISH_STALE}::interval`)),
-  )).returning({ name: upload_staging.name, size: upload_staging.size, chunks: upload_staging.next_seq }));
+  )).returning({ key: upload_staging.object_key, session: upload_staging.multipart_id, name: upload_staging.name, size: upload_staging.size, chunks: upload_staging.next_seq }));
   if (!upload) {
     // A retried finish that already succeeded.
     const [done] = await save(async tx => tx.select({ id: manual_uploads.id, path: manual_uploads.path }).from(manual_uploads).where(eq(manual_uploads.id, id)));
@@ -193,7 +226,7 @@ async function finish(id: string, image: Buffer | null) {
 
   let seq = 0;
   // Pull-based: Postgres is read one chunk at a time, only as fast as storage accepts bytes.
-  const body = new ReadableStream<Uint8Array>({
+  const staged = () => new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (seq === upload.chunks) return controller.close();
       const [chunk] = await save(async tx => tx.select({ data: sql<Buffer>`${upload_chunks.data}` }).from(upload_chunks)
@@ -207,9 +240,10 @@ async function finish(id: string, image: Buffer | null) {
 
   let path: string;
   try {
-    path = await store({ size: upload.size, body });
-  } catch (error) {
-    console.error(error);
+    path = upload.key && upload.session ? await finishMultipart(upload.key, upload.session, upload.size)
+      : await store({ size: upload.size, body: staged() });
+  } catch {
+    console.error('Video storage failed');
     await save(async tx => tx.update(upload_staging).set({ finishing_at: null }).where(eq(upload_staging.id, id)));
     return fail(502, 'The video could not be stored. Try again.');
   }

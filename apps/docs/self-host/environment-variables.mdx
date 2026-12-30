@@ -102,3 +102,24 @@ All optional. The **Costs** page always lists every provider. Ones without an am
 <Warning>
   Don't change `POSTGRES_PASSWORD` after the first start. The database keeps the old one, and Glacier can't connect anymore.
 </Warning>
+
+## Direct browser uploads to R2
+
+Apply migration 059 and deploy both runners before enabling `R2_DIRECT_UPLOADS=1` on the dashboard.
+Leave it unset to use the original chunk endpoint. Local files, covers and MCP uploads keep that endpoint.
+Configure R2 CORS to allow PUT from the exact dashboard origin, including the scheme. Allow Content-Type.
+Set a bucket lifecycle rule to abort incomplete multipart sessions after one day.
+
+The dashboard reserves workspace storage before it issues 30-minute URLs for individual 8 MiB parts.
+Only the server can complete the upload. It checks part lengths, the final size and the MP4 header.
+A failed part retries in the open tab. Reloading starts a new upload. The video limit remains 256 MiB.
+Keep the hourly costs tick enabled for abandoned upload cleanup.
+
+Test with a disposable bucket and a video larger than 8 MiB. Confirm that the browser sends the parts to R2,
+the recorded video plays, and cancelling an upload leaves no completed file. Remove the flag to switch new uploads back.
+
+For an optional live check, use a disposable bucket with CORS allowing your exact dashboard origin.
+Export `R2_TEST_ACCOUNT`, `R2_TEST_BUCKET`, `R2_TEST_KEY`, `R2_TEST_SECRET`, `R2_TEST_ORIGIN` (no trailing slash)
+and `R2_TEST_MP4` (a local MP4 over 8 MiB and up to 16 MiB). Run `node --test packages/storage/r2.live.test.mjs`.
+The test checks CORS, repeats a part, completes and deletes one test object, and aborts a second upload.
+It skips unless the test bucket is explicitly set. Keep credentials out of source control.

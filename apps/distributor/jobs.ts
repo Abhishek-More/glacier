@@ -1,8 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { and, eq, lt, notExists, sql, type Db } from '@glacier/database';
+import { and, eq, isNull, isNotNull, lt, notExists, sql, type Db } from '@glacier/database';
 import * as tables from '@glacier/database/schema';
 import { nextDue, publishDue } from '@glacier/publisher';
 import { remove } from '@glacier/storage';
+import { cancelMultipart } from '@glacier/storage/multipart';
 import { alerts } from './comments/alerts.mjs';
 import { syncAnalytics } from './analytics.mjs';
 import { syncComments } from './comments/worker.mjs';
@@ -62,11 +63,24 @@ export async function runJob(request: Request, job: string, db: () => Db, tick =
 
 async function maintain(db: Db) {
   const results = await Promise.allSettled([
-    db.delete(upload_staging).where(lt(upload_staging.updated_at, sql`now() - interval '1 hour'`)),
+    expireUploads(db),
     sweepUploads(db), sweepLibrary(db), sweepSignIns(db),
   ]);
   for (const result of results) if (result.status === 'rejected') console.error('Maintenance failed');
   return results.every(result => result.status === 'fulfilled');
+}
+
+// Expired direct sessions cannot be finished. Keep the reservation until storage confirms cleanup.
+async function expireUploads(db: Db) {
+  const expired = lt(upload_staging.updated_at, sql`now() - interval '1 hour'`);
+  await db.delete(upload_staging).where(and(expired, isNull(upload_staging.multipart_id)));
+  const rows = await db.select().from(upload_staging).where(and(expired, isNotNull(upload_staging.multipart_id)))
+    .orderBy(upload_staging.updated_at).limit(10);
+  const results = await Promise.allSettled(rows.map(async row => {
+    await cancelMultipart(row.object_key!, row.multipart_id!);
+    await db.delete(upload_staging).where(and(eq(upload_staging.id, row.id), expired));
+  }));
+  if (results.some(r => r.status === 'rejected')) throw new Error('Could not expire uploads');
 }
 
 /** Clears what is over, which nothing else does. Apps that registered and were never allowed go after a day. */
