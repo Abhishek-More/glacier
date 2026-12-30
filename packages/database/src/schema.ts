@@ -1,4 +1,4 @@
-import { pgSchema, pgTable, text, uuid, boolean, bigint, date, timestamp, integer, numeric, customType, jsonb, real, time, doublePrecision, index, uniqueIndex, foreignKey, primaryKey, unique, check, pgPolicy } from "drizzle-orm/pg-core"
+import { pgSchema, pgTable, text, uuid, boolean, bigint, date, timestamp, integer, numeric, customType, jsonb, real, time, doublePrecision, index, uniqueIndex, foreignKey, primaryKey, unique, check, pgPolicy, pgView } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 export const better_auth = pgSchema("better_auth");
@@ -788,7 +788,7 @@ export const manual_uploads = pgTable.withRLS("manual_uploads", {
 		name: "manual_uploads_workspace_id_fkey"
 	}).onDelete("cascade"),
 	index("manual_uploads_path").using("btree", table.path.asc().nullsLast()),
-
+	unique("manual_uploads_workspace_id_id_key").on(table.workspace_id, table.id),
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(workspace_id = current_workspace())` }),
 check("manual_uploads_kind_check", sql`(kind = ANY (ARRAY['video'::text, 'cover'::text]))`),]);
 
@@ -965,6 +965,8 @@ export const posts = pgTable.withRLS("posts", {
 	needs_approval: boolean().default(false).notNull(),
 	options: jsonb().default({}).notNull(),
 	first_comment: text().default("").notNull(),
+	upload_id: uuid(),
+	cover_upload_id: uuid(),
 }, (table) => [
 	foreignKey({
 		columns: [table.account_id],
@@ -982,13 +984,25 @@ export const posts = pgTable.withRLS("posts", {
 		name: "posts_video_id_fkey"
 	}).onDelete("set null"),
 	foreignKey({
+		columns: [table.workspace_id, table.cover_upload_id],
+		foreignColumns: [manual_uploads.workspace_id, manual_uploads.id],
+		name: "posts_workspace_id_cover_upload_id_fkey"
+	}).onDelete("set null"),
+	foreignKey({
 		columns: [table.workspace_id],
 		foreignColumns: [workspaces.id],
 		name: "posts_workspace_id_fkey"
 	}).onDelete("cascade"),
+	foreignKey({
+		columns: [table.workspace_id, table.upload_id],
+		foreignColumns: [manual_uploads.workspace_id, manual_uploads.id],
+		name: "posts_workspace_id_upload_id_fkey"
+	}).onDelete("set null"),
 	index("posts_account").using("btree", table.account_id.asc().nullsLast(), table.publish_at.desc().nullsFirst()),
+	index("posts_cover_upload").using("btree", table.cover_upload_id.asc().nullsLast()).where(sql`(cover_upload_id IS NOT NULL)`),
 	index("posts_due").using("btree", table.publish_at.asc().nullsLast()).where(sql`(state = ANY (ARRAY['queued'::text, 'publishing'::text]))`),
 	index("posts_release").using("btree", table.account_id.asc().nullsLast(), table.release_id.asc().nullsLast()).where(sql`(release_id IS NOT NULL)`),
+	index("posts_upload").using("btree", table.upload_id.asc().nullsLast()).where(sql`(upload_id IS NOT NULL)`),
 	uniqueIndex("posts_video_account").using("btree", table.video_id.asc().nullsLast(), table.account_id.asc().nullsLast()).where(sql`(video_id IS NOT NULL)`),
 	index("posts_waiting").using("btree", table.workspace_id.asc().nullsLast(), table.state.asc().nullsLast(), table.publish_at.asc().nullsLast()).where(sql`(state = ANY (ARRAY['draft'::text, 'failed'::text]))`),
 	index("posts_workspace").using("btree", table.workspace_id.asc().nullsLast(), table.publish_at.asc().nullsLast()),
@@ -1272,3 +1286,14 @@ export const youtube_videos = pgTable.withRLS("youtube_videos", {
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(integration_id IN ( SELECT accounts.id
    FROM accounts))` }),
 ]);
+export const media_assets = pgView("media_assets", {	source: text(),
+	id: uuid(),
+	workspace_id: uuid(),
+	kind: text(),
+	object_key: text(),
+	path: text(),
+	still_url: text(),
+	bytes: bigint({ mode: 'number' }),
+	duration_seconds: doublePrecision(),
+	created_at: timestamp({ withTimezone: true }),
+}).with({"securityInvoker":true}).as(sql`SELECT 'upload'::text AS source, manual_uploads.id, manual_uploads.workspace_id, manual_uploads.kind, manual_uploads.media_id AS object_key, manual_uploads.path, manual_uploads.still_url, manual_uploads.size AS bytes, NULL::double precision AS duration_seconds, manual_uploads.created_at FROM manual_uploads UNION ALL SELECT 'library'::text AS source, v.id, n.workspace_id, 'video'::text AS kind, "substring"(v.preview_url, '[^/]+$'::text) AS object_key, v.preview_url AS path, v.thumbnail_url AS still_url, NULL::bigint AS bytes, v.duration_seconds, v.created_at FROM videos v JOIN tips t ON v.tip_id = t.id JOIN niches n ON n.id = t.niche_id`);

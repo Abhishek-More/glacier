@@ -75,4 +75,4 @@ A newly published post or queued reply can bring a healthy channel forward. A pl
 The existing timer intervals and publishing claims still apply. Avoid running two schedulers.
 
 To check this on an empty disposable database after migrations, run
-`GLACIER_TEST_DATABASE="$DATABASE_URL_UNPOOLED" node --test apps/distributor/worker/*.test.mjs`.
+`GLACIER_TEST_DATABASE="$DATABASE_URL_UNPOOLED" node --test --test-concurrency=1 apps/distributor/worker/*.test.mjs`.

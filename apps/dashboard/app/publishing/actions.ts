@@ -1,10 +1,11 @@
 'use server';
 
-import { and, eq, inArray, sql, type Tx } from '@glacier/database';
-import { manual_uploads, posts } from '@glacier/database/schema';
+import { eq, inArray, sql, type Tx } from '@glacier/database';
+import { posts } from '@glacier/database/schema';
 import { z } from 'zod';
 import { write } from '../../lib/data';
 import { platform } from '../../lib/format';
+import { asset } from '../../lib/media-assets';
 import { platformOptions, PostOptions } from '../../lib/post-options';
 import { editProblem, LEAD_MS, mayChange, postProblem, same, textProblem, type Operation } from '../../lib/post-rules';
 import { postRows, toPost } from '../../lib/posts';
@@ -161,7 +162,7 @@ export async function saveVideo(input: SaveInput): Promise<Result> {
     if (uploadId || cover) await keepUploads(tx);
     const current = await lock(tx, seen.map(p => p.id));
     const file = async (id: string, kind: 'video' | 'cover') => {
-      const [row] = await tx.select({ path: manual_uploads.path }).from(manual_uploads).where(and(eq(manual_uploads.id, id), eq(manual_uploads.kind, kind)));
+      const row = await asset(tx, 'upload', id, kind);
       if (!row) throw new Refuse(`This ${kind} is no longer available. Add it again.`);
       return row.path;
     };
@@ -189,8 +190,8 @@ export async function saveVideo(input: SaveInput): Promise<Result> {
       // What is undefined keeps what the post has.
       await tx.update(posts).set({
         title, caption: words.caption, visibility: key === 'youtube' ? words.visibility : 'public', options: platformOptions(key, words.options), updated_at,
-        made_with_ai: key === 'facebook' ? undefined : words.madeWithAi, first_comment: firstComment, media_url: media,
-        ...(cover !== undefined && { cover_url: image ?? null, cover_ms: cover?.ms ?? null }),
+        made_with_ai: key === 'facebook' ? undefined : words.madeWithAi, first_comment: firstComment, media_url: media, upload_id: uploadId,
+        ...(cover !== undefined && { cover_upload_id: cover?.uploadId ?? null, cover_url: image ?? null, cover_ms: cover?.ms ?? null }),
       }).where(eq(posts.id, id));
       const approve = schedule && post.state === 'DRAFT';
       const moved = at && !same(at, post.publishDate);
