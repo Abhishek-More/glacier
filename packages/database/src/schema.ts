@@ -1169,6 +1169,8 @@ export const upload_staging = pgTable.withRLS("upload_staging", {
 	finishing_at: timestamp({ withTimezone: true }),
 	updated_at: timestamp({ withTimezone: true }).default(sql`now()`).notNull(),
 	workspace_id: uuid().default(sql`current_workspace()`).notNull(),
+	multipart_id: text(),
+	object_key: text(),
 }, (table) => [
 	foreignKey({
 		columns: [table.workspace_id],
@@ -1177,7 +1179,7 @@ export const upload_staging = pgTable.withRLS("upload_staging", {
 	}).onDelete("cascade"),
 
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(workspace_id = current_workspace())` }),
-check("upload_staging_check", sql`(received <= size)`),check("upload_staging_name_check", sql`((length(name) >= 5) AND (length(name) <= 100))`),check("upload_staging_size_check", sql`(size > 0)`),]);
+check("multipart_pair", sql`((multipart_id IS NULL) = (object_key IS NULL))`),check("upload_staging_check", sql`(received <= size)`),check("upload_staging_name_check", sql`((length(name) >= 5) AND (length(name) <= 100))`),check("upload_staging_size_check", sql`(size > 0)`),]);
 
 export const videos = pgTable.withRLS("videos", {
 	id: uuid().defaultRandom().primaryKey(),
