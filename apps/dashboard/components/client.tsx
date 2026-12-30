@@ -65,15 +65,15 @@ export function Avatar({ src, name }: { src?: string; name: string }) {
   );
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = 'Copy' }: { text: string | (() => string); label?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(timer);
   }, [copied]);
-  return <Button variant="ghost" size="icon-sm" aria-label={copied ? 'Copied' : 'Copy'} title="Copy"
-    onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>{copied ? <Check /> : <Copy />}</Button>;
+  return <Button variant="ghost" size="icon-sm" aria-label={copied ? 'Copied' : label} title={label}
+    onClick={() => navigator.clipboard.writeText(typeof text === 'string' ? text : text()).then(() => setCopied(true), () => {})}>{copied ? <Check /> : <Copy />}</Button>;
 }
 
 /** A moment on the workspace's clock. */

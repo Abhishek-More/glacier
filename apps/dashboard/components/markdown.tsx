@@ -1,6 +1,11 @@
+import { Download } from 'lucide-react';
 import Link from 'next/link';
-import { defaultRehypePlugins, Streamdown, type Components } from 'streamdown/core';
+import Papa from 'papaparse';
+import { useContext, useRef, type ReactNode } from 'react';
+import { defaultRehypePlugins, Streamdown, StreamdownContext, type Components } from 'streamdown/core';
 import 'streamdown/styles.css';
+import { CopyButton } from './client';
+import { Button } from './ui/button';
 
 // Answers can quote viewers, so links only go to this site and the platforms themselves, and pictures never load.
 const HOSTS = /^https:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|facebook\.com|instagram\.com)(\/|$)/;
@@ -24,6 +29,29 @@ const alignNumbers = () => (tree: Node) => {
 };
 const PLUGINS = [defaultRehypePlugins.sanitize, alignNumbers];
 
+/** A spreadsheet would run a cell that starts like a formula, and answers can quote viewers. Streamdown's own export does this to numbers too. */
+const plain = (cell: string) => /^[=+\-@]/.test(cell) && !numeric(cell) ? `'${cell}` : cell;
+
+function Table({ children }: { children?: ReactNode }) {
+  const table = useRef<HTMLTableElement>(null);
+  const { isAnimating } = useContext(StreamdownContext);
+  const written = (delimiter: string) =>
+    Papa.unparse(Array.from(table.current!.rows, row => Array.from(row.cells, cell => plain(cell.textContent.trim()))), { delimiter });
+  function download() {
+    // Excel only reads accents and emoji right with the mark in front.
+    const href = URL.createObjectURL(new Blob([`\uFEFF${written(',')}`], { type: 'text/csv' }));
+    Object.assign(document.createElement('a'), { href, download: 'glacier-table.csv' }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }
+  return <div>
+    <div className="overflow-x-auto overflow-y-hidden"><table ref={table} className="w-full text-left text-sm tabular-nums">{children}</table></div>
+    {!isAnimating && <div className="flex justify-end pt-1 text-muted-foreground">
+      <CopyButton text={() => written('\t')} label="Copy table" />
+      <Button variant="ghost" size="icon-sm" aria-label="Download table" title="Download table" onClick={download}><Download /></Button>
+    </div>}
+  </div>;
+}
+
 const Heading: Components['h1'] = ({ children }) => <p className="font-semibold text-foreground">{children}</p>;
 const components: Components = {
   h1: Heading, h2: Heading, h3: Heading, h4: Heading, h5: Heading, h6: Heading,
@@ -40,7 +68,7 @@ const components: Components = {
   inlineCode: ({ children }) => <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-sm">{children}</code>,
   pre: ({ children }) => <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-sm">{children}</pre>,
   code: ({ children }) => <code>{children}</code>,
-  table: ({ children }) => <div className="overflow-x-auto overflow-y-hidden"><table className="w-full text-left text-sm tabular-nums">{children}</table></div>,
+  table: ({ children }) => <Table>{children}</Table>,
   thead: ({ children }) => <thead>{children}</thead>,
   tbody: ({ children }) => <tbody>{children}</tbody>,
   tr: ({ children }) => <tr className="border-b">{children}</tr>,

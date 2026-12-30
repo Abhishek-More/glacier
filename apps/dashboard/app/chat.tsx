@@ -499,7 +499,7 @@ const Answer = memo(({ reply, decisions, onDecided, live = false, doing, onRetry
       </summary>
       <ul className="mt-2 space-y-1 pl-6">{done.map(step => <li key={step}>{step}</li>)}</ul>
     </details>}
-    {parts.map((part, i) => part.type === 'text' ? <Markdown key={i} text={part.text} live={live} />
+    {parts.map((part, i) => part.type === 'text' ? <Markdown key={i} text={part.text} live={live && i === parts.length - 1} />
       : part.type === 'change' ? <ChangeCard key={part.id} id={part.id} view={part.view} decision={decisions[part.id] ?? WAITING} onDecided={decision => onDecided(part.id, decision)} />
       : <Items key={i} block={part} />)}
     {live && (doing || !parts.length) && <Working label={doing ?? 'Thinking'} />}
