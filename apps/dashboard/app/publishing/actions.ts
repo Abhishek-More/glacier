@@ -1,6 +1,6 @@
 'use server';
 
-import { eq, inArray, sql, type Tx } from '@glacier/database';
+import { eq, inArray, refusal, sql, type Tx } from '@glacier/database';
 import { posts } from '@glacier/database/schema';
 import { z } from 'zod';
 import { write } from '../../lib/data';
@@ -120,6 +120,7 @@ async function run<T>(schema: z.ZodType<T>, input: unknown, fallback: string, wo
     const editor = await can('editor');
     message = await write(tx => work(tx, parsed.data, editor));
   } catch (error) {
+    if (refusal(error)?.code === 'P0601') return fail('This video expired. Replace it before scheduling or retrying.');
     if (error instanceof Refuse) return fail(error.message);
     console.error(error);
     return fail(UNSURE);

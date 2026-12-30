@@ -32,3 +32,21 @@ export function within<T>(db: Db, workspace: string | null, member: string | nul
     return fn(tx);
   });
 }
+
+/** Call in a short within() transaction before writing bytes or signing part URLs. */
+export async function reserveUpload(tx: Tx, name: string, size: number, path: string, preview: string | null, bucket: string | null) {
+  const [result] = await tx.execute<{ id: string | null; problem: string | null }>(sql`
+    select * from reserve_upload(${name}, ${size}, ${path}, ${preview}, ${bucket})`);
+  return result.id ? { id: result.id } : { error: result.problem ?? 'Could not reserve storage.' };
+}
+
+/** Atomically transfer the reserved bytes. The uploader comes from the reservation even for an automated finish. */
+export async function recordUpload(tx: Tx, id: string, path: string, kind: 'video' | 'cover', still: string | null = null, bytes = 0) {
+  const [saved] = await tx.execute(sql`insert into manual_uploads(id,workspace_id,uploaded_by,media_id,path,size,kind,name,still_url,still_bytes)
+    select id, workspace_id, uploaded_by, ${path.split('/').pop()}, ${path}, size + ${bytes}::int, ${kind},
+      name, ${still}, ${bytes} from upload_staging where id=${id} and target_path=${path} and writing
+      and reserved_still >= ${bytes} and (${still}::text is null or preview_path=${still}) for update
+    returning id`);
+  if (!saved) throw new Error('This upload expired. Start again.');
+  await tx.execute(sql`delete from upload_staging where id=${id}`);
+}

@@ -1,6 +1,6 @@
 import 'server-only';
-import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, or, sql, within, type Tx } from '@glacier/database';
-import { alert_settings, manual_uploads, niches, tips, videos, workspaces } from '@glacier/database/schema';
+import { and, asc, count, desc, eq, gt, ilike, or, sql, within, type Tx } from '@glacier/database';
+import { alert_settings, niches, tips, videos, workspaces } from '@glacier/database/schema';
 import { notFound } from 'next/navigation';
 import type { AlertSettings } from './alerts';
 import { demoDb, systemDb } from './db';
@@ -127,10 +127,10 @@ export const postVideos = (ids: string[]) => read(async tx => new Map(
 /** An uploaded video's file -> its still. Older uploads have none, and the demo has no uploads. */
 export async function uploadStills(paths: string[]) {
   if (!paths.length || !await session()) return new Map<string, string>();
-  return read(async tx => new Map(
-    (await tx.select({ path: manual_uploads.path, still: sql<string>`${manual_uploads.still_url}` }).from(manual_uploads)
-      .where(and(inArray(manual_uploads.path, paths), isNotNull(manual_uploads.still_url)))).map(row => [row.path, row.still]),
-  ));
+  return read(async tx => new Map((await tx.execute<{path: string; still: string}>(sql`
+    select path, still_url as still from manual_uploads where path=any(${sql.param(paths)}::text[]) and still_url is not null
+    union all select path, still from retained_stills where path=any(${sql.param(paths)}::text[])`))
+    .map(row => [row.path, row.still])));
 }
 
 export const alertSettings = () => read(async tx => {

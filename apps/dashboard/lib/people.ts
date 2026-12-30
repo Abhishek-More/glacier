@@ -21,7 +21,7 @@ export async function people() {
       (select count(*)::int from accounts where workspace_id = w.id and disconnected_at is null) as channels,
       (select count(*)::int from posts where workspace_id = w.id and state = 'published' and publish_at > now() - interval '30 days') as posts,
       coalesce((select usd from chat_spend where workspace_id = w.id and month = date_trunc('month', now())), 0)::float8 as spent,
-      coalesce((select sum(size) from manual_uploads where workspace_id = w.id), 0)::float8 as stored
+      coalesce((select sum(bytes) from storage_usage where workspace_id = w.id), 0)::float8 as stored
     from workspaces w where not studio order by w.created_at desc`)];
 }
 
@@ -32,3 +32,36 @@ export const team = async (): Promise<Teammate[] | null> => await isDemo() ? nul
   id: members.id, email: members.email, role: sql<Role>`${members.role}`, invited: members.invited_at, joined: members.joined_at,
   you: sql<boolean>`${members.id} is not distinct from current_member()`,
 }).from(members).orderBy(desc(sql`${members.role} = 'owner'`), members.invited_at, members.email));
+
+/** Only this member and their own workspace. The usage view also counts pending deletions. */
+export async function storageSummary() {
+  const who = await session();
+  if (!who) return null;
+  const [row] = await systemDb().execute<{ used: number; cap: number; workspace_used: number; workspace_cap: number }>(sql`
+    select coalesce(sum(u.bytes) filter(where u.uploaded_by is not distinct from m.id or
+        (u.uploaded_by is null and m.role='owner')),0)::float8 as used,
+      coalesce(m.storage_limit,case when w.studio and (m.id is null or m.role='owner') then 3000000000 else 500000000 end)::float8 as cap,
+      coalesce(sum(u.bytes),0)::float8 as workspace_used, w.storage_limit::float8 as workspace_cap
+    from workspaces w left join members m on m.workspace_id=w.id and m.id=${who.member}
+    left join storage_usage u on u.workspace_id=w.id
+    where w.id=${who.workspace} and m.id is not distinct from ${who.member}::uuid group by w.id,m.id`);
+  return row ?? null;
+}
+
+export type Budget = { scope: 'global' | 'workspace' | 'member'; id: string; label: string; cap: number; used: number };
+
+export async function budgets() {
+  if (!await managesPeople()) return [];
+  return [...await systemDb().execute<Budget>(sql`
+    select 'global' as scope, 'all' as id, 'All workspaces' as label, capacity::float8 as cap,
+      (unmanaged + coalesce((select sum(bytes) from storage_usage),0))::float8 as used from storage_policy
+    union all
+    select 'workspace', w.id::text, 'Workspace · ' || coalesce(w.email,w.name), w.storage_limit::float8,
+      coalesce(sum(u.bytes),0)::float8 from workspaces w left join storage_usage u on u.workspace_id=w.id group by w.id
+    union all
+    select 'member', m.id::text, 'Member · ' || m.email,
+      coalesce(m.storage_limit,case when w.studio and m.role='owner' then 3000000000 else 500000000 end)::float8,
+      coalesce(sum(u.bytes),0)::float8 from members m join workspaces w on w.id=m.workspace_id
+      left join storage_usage u on u.workspace_id=w.id and (u.uploaded_by=m.id or (u.uploaded_by is null and m.role='owner'))
+      group by m.id,w.id order by label`)];
+}

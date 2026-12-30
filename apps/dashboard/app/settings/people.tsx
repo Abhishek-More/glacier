@@ -7,7 +7,7 @@ import type { Person } from '../../lib/people';
 import { invite, removePerson } from './actions';
 import { Invite, Joined, Manage, Remove, SignInNote } from './members';
 
-const GB = 1024 ** 3;
+const GB = 1e9;
 
 export function People({ list, address }: { list: Person[]; address: string }) {
   return <>

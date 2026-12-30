@@ -106,6 +106,8 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
     <div className="flex flex-col gap-3 border-b px-4 py-3 empty:hidden md:px-5">
       <Access />
       {clock?.stopped && <TimerStopped />}
+      {view === 'drafts' && <p className="text-muted-foreground">Keep a copy. Uploaded media expires after 14 days without a draft edit. Scheduling protects it.</p>}
+      {view === 'failed' && <p className="text-muted-foreground">Retry or replace failed uploads within 7 days. Glacier keeps the post text when files expire.</p>}
     </div>
     {!live || !loaded ? <Unavailable /> : <ViewerZone zone={local}><Board
       // Panels keep their place while the page refreshes, but not across weeks or views.

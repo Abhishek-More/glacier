@@ -16,7 +16,7 @@ import { costs } from '../../lib/costs';
 import { alertSettings, health, isStudio, owner } from '../../lib/data';
 import { count, ago, platform, today, zoneLabel } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
-import { managesPeople, people, team } from '../../lib/people';
+import { budgets, managesPeople, people, storageSummary, team } from '../../lib/people';
 import { channels, posts, queueHealth, settle, timer } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
 import { can, publicOrigin, studioAccess } from '../../lib/studio';
@@ -26,6 +26,7 @@ import { connectHref } from '../brands/connection';
 import { Alerts } from './alerts';
 import { Checked } from './client';
 import { People } from './people';
+import { StorageLimits } from './storage';
 import { Team } from './team';
 import { TimeZone } from './time-zone';
 
@@ -77,13 +78,15 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
   const { view } = await searchParams;
   if (view === 'health') return <Health />;
   const list = view === 'people' && await settle(people());
-  if (list) return <Frame view="people"><Column wide><People list={list} address={publicOrigin(await headers())} /></Column></Frame>;
+  if (list) return <Frame view="people"><Column wide><People list={list} address={publicOrigin(await headers())} /><StorageLimits rows={await budgets()} /></Column></Frame>;
   const members = view === 'team' && await settle(team());
   if (members) return <Frame view="team"><Column wide><Team list={members} owner={await can('owner')} address={publicOrigin(await headers())} /></Column></Frame>;
   // Signed-out visitors never see a real address.
   const [alerts, email, studio, local, manages] = await Promise.all([
     settle(alertSettings()), isDemo().then(demo => demo ? null : settle(owner())), settle(isStudio()), zone(), can('owner'),
   ]);
+  const storage = await settle(storageSummary());
+  const mb = (bytes: number) => (bytes / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 });
   return <Frame view="general"><Column>
     <section>
       <h2 className="text-base font-semibold">Preferences</h2>
@@ -95,6 +98,14 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
         </Row>
       </div>
     </section>
+    {storage && <section>
+      <h2 className="text-base font-semibold">Storage</h2>
+      <div className="mt-3 divide-y rounded-lg border bg-card">
+        <Row title="Your uploads" detail="Includes reserved space and files awaiting deletion."><span className="tabular-nums">{mb(storage.used)} of {mb(storage.cap)} MB</span></Row>
+        <Row title="Workspace" detail="Shared by everyone on your team."><span className="tabular-nums">{mb(storage.workspace_used)} of {mb(storage.workspace_cap)} MB</span></Row>
+      </div>
+      <p className="mt-2 text-sm text-muted-foreground">Keep your own copies. Unused uploads expire after 24 hours and published files 48 hours after the last destination. Drafts keep files for 14 days after an edit and failed posts for 7 days.</p>
+    </section>}
     {/* The emails go to the owner. */}
     {manages && <Alerts settings={alerts} email={email ?? ''} studio={studio !== false} />}
   </Column></Frame>;

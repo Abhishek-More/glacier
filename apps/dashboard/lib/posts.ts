@@ -97,7 +97,8 @@ export const queueHealth = cache(async () => {
 
 /** `from` + columns for a Post; append `where ...`. Aliases p, a, m. Not for the demo, which has no members. */
 export const postRows = sql`
-  select p.id, p.caption as content, p.publish_at as at, p.release_url as "releaseURL", p.release_id as "releaseId", p.error,
+  select p.id, p.caption as content, p.publish_at as at, p.release_url as "releaseURL", p.release_id as "releaseId",
+    case when p.media_expired then 'This video expired. Replace it before scheduling or retrying.' else p.error end as error,
     case p.state when 'queued' then 'QUEUE' when 'failed' then 'ERROR' else upper(p.state) end as state, p.upload is not null as started,
     p.xmin::text as version, p.title, p.visibility, p.made_with_ai as "madeWithAi", p.options, p.first_comment as "firstComment",
     p.video_id as "videoId", p.media_url as media,

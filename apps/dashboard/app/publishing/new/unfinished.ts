@@ -2,8 +2,8 @@ import type { Tag } from '../../../lib/tags';
 import { storedUploads } from './actions';
 import { NONE, SHARED, type Brand, type Destination, type Product, type Render, type Start } from './types';
 
-// Uploads no post uses are deleted after a week.
-const KEEP_MS = 7 * 86_400_000;
+// Uploads no post uses are deleted after 24 hours.
+const KEEP_MS = 86_400_000;
 // Browsers give a site about 5 MB. The longest post that can be sent is far below this.
 const MAX_CHARACTERS = 100_000;
 // Raise when Start changes shape, so older ones are dropped.
