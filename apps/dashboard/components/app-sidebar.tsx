@@ -33,6 +33,9 @@ export function AppSidebar({ studio, role }: { studio: boolean; role?: Role }) {
   </>;
 }
 
+/** Until AppSidebar is ready. Signing in never gets one, so it has to be left out here too, or it would show and disappear. */
+export const SidebarPlaceholder = () => usePathname().startsWith('/auth/') ? null : <SidebarNav />;
+
 /**
  * Shown above every dashboard page to signed-out visitors. data-demo also sets --demo-banner and stops polling.
  * Pinned on phones, where Overview and Comments scroll inside the page and the rest scroll the page itself.

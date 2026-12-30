@@ -2,7 +2,7 @@ import { GeistSans } from 'geist/font/sans';
 import { GeistMono } from 'geist/font/mono';
 import { io } from 'next/cache';
 import { Suspense } from 'react';
-import { AppSidebar, DemoBanner, SidebarNav } from '../components/app-sidebar';
+import { AppSidebar, DemoBanner, SidebarNav, SidebarPlaceholder } from '../components/app-sidebar';
 import { QueryProvider } from '../components/query';
 import { ThemeSync } from '../components/theme';
 import { SidebarInset, SidebarProvider } from '../components/ui/sidebar';
@@ -30,7 +30,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <head><script dangerouslySetInnerHTML={{ __html: THEME }} /></head><body>
     <ThemeSync />
     <QueryProvider><SidebarProvider style={{ '--sidebar-width': 'calc(var(--spacing) * 55)' } as React.CSSProperties}>
-      <Suspense fallback={<SidebarNav />}><Navigation /></Suspense>
+      {/* The inner one is for addresses with an id, which aren't known while prerendering. */}
+      <Suspense fallback={<Suspense fallback={<SidebarNav />}><SidebarPlaceholder /></Suspense>}><Navigation /></Suspense>
       <SidebarInset><Suspense><Demo /></Suspense>{children}</SidebarInset>
     </SidebarProvider></QueryProvider>
     {/* Vercel serves the script, so self-hosted copies skip it. */}
