@@ -6,6 +6,7 @@
     "node": "24.x"
   },
   "exports": {
+    "./jobs": "./jobs.ts",
     "./alerts": "./comments/alerts.mjs",
     "./analytics": "./analytics.mjs",
     "./comments": "./comments/worker.mjs",
@@ -19,6 +20,7 @@
   "dependencies": {
     "@glacier/accounts": "workspace:*",
     "@glacier/database": "workspace:*",
+    "@glacier/publisher": "workspace:*",
     "@glacier/storage": "workspace:*",
     "openai": "7.82.1",
     "postgres": "^4.3.0"
