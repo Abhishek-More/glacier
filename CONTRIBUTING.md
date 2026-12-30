@@ -39,7 +39,8 @@ The website is in `apps/landing`: `pnpm --filter @glacier/landing dev`.
 
 ## Before you open a pull request
 
-- Run `pnpm lint` and `pnpm typecheck`. Pull requests run both.
+- Run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm test:browser`. Pull requests run all four. The tests need Docker, and the browser ones Google Chrome.
+- Add a test for what you changed. [AGENTS.md](AGENTS.md#tests) says where.
 - Read [AGENTS.md](AGENTS.md). It has the design rules, and what to do when you add a server action or a route. They're for people too.
 - For a database change, add a new numbered file in `packages/database/db`. Never edit an old one. Then run `pnpm migrate` and `pnpm --filter @glacier/database schema`.
 

@@ -47,6 +47,7 @@ const COVERED = {
   'app/chat/mentions/route.ts': { GET: CHAT },
   'app/chat/route.ts': { GET: CHAT, POST: CHAT, PATCH: CHAT },
   'app/cron/[job]/route.ts': { GET: PLATFORM },
+  'app/errors/route.ts': { POST: 'For the pages themselves, when they break.' },
   'app/mcp/route.ts': { POST: APPS },
   'app/mcp/upload/route.ts': { POST: ['upload_file'], PUT: ['upload_file'], DELETE: ['upload_file'] },
   'app/media/[...path]/route.ts': { GET: PLATFORM, HEAD: PLATFORM },
