@@ -10,7 +10,7 @@ import { platformOptions, PostOptions } from './post-options';
 import { currentChannels } from './posts';
 import { expireDue, syncVideo } from './queue';
 import { setTags } from './tags';
-import { zone } from './zone';
+import { knownZone, zone } from './zone';
 
 export type Result = { message: string; ok: boolean; /** Refused because an earlier copy of this request already did it. */ already?: true };
 type VideoRow = { status: string; pipeline_niche_id: string | null; preview_url: string | null; niche_id: string };
@@ -62,9 +62,9 @@ const requestOf = (id: string, i: number) => i ? createHash('sha256').update(`${
 
 /**
  * Adds one post per channel to the queue, for each time it repeats, all or none. Sending the same request again adds nothing. With `approval`, whatever was
- * asked for becomes a draft that waits for it. Doesn't check who is asking: call requireWrite() first.
+ * asked for becomes a draft that waits for it. The answer words times in `shown`, or else the workspace's zone. Doesn't check who is asking: call requireWrite() first.
  */
-export async function publishPosts(input: PublishRequest, approval: boolean): Promise<Result> {
+export async function publishPosts(input: PublishRequest, approval: boolean, shown?: string): Promise<Result> {
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'Check the post details.' };
   const { destinations, repeat } = parsed.data;
@@ -77,7 +77,8 @@ export async function publishPosts(input: PublishRequest, approval: boolean): Pr
   }
   if (repeat && 'videoId' in parsed.data.source) return { ok: false, message: 'A library video goes to each channel once, so it can’t repeat. Upload the video to repeat it.' };
   if (repeat && parsed.data.type === 'now') return { ok: false, message: 'Pick a date and time to repeat this post.' };
-  const times = occurrences(at.getTime(), repeat, await zone()).map(time => new Date(time));
+  const home = await zone(), local = knownZone(shown) ?? home;
+  const times = occurrences(at.getTime(), repeat, home).map(time => new Date(time));
   if (repeat && times.at(-1)!.getTime() > now + 365 * 86_400_000) return { ok: false, message: 'The last repeat is more than a year from now. Repeat it fewer times.' };
 
   try {
@@ -95,7 +96,7 @@ export async function publishPosts(input: PublishRequest, approval: boolean): Pr
     message: approval ? `Sent ${count(total, 'post')} for approval.`
       : type === 'draft' ? `Saved ${count(total, 'draft')}.`
       : type === 'now' ? `Publishing to ${channels} within a minute or two.`
-      : `Scheduled on ${channels} ${repeat ? `${REPEATS[repeat.every].toLowerCase()}, ${repeat.times} times, starting` : 'for'} ${at.toLocaleString('en-US', { timeZone: await zone(), dateStyle: 'medium', timeStyle: 'short' })}, ${zoneLabel(await zone())}.`,
+      : `Scheduled on ${channels} ${repeat ? `${REPEATS[repeat.every].toLowerCase()}, ${repeat.times} times, starting` : 'for'} ${at.toLocaleString('en-US', { timeZone: local, dateStyle: 'medium', timeStyle: 'short' })}, ${zoneLabel(local)}.`,
   };
 }
 

@@ -9,7 +9,7 @@ import { cn } from '../lib/utils';
 import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Button } from './ui/button';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
-import { useWorkspaceZone } from './zone';
+import { useZone } from './zone';
 
 /** A select whose options are links: picking one navigates to its href. Shows the choice at once, dimmed until the page catches up. */
 export function Jump({ label, value, options }: { label: string; value: string; options: { value: string; label: string; href: string }[] }) {
@@ -78,7 +78,7 @@ export function CopyButton({ text }: { text: string }) {
 
 /** A moment on the workspace's clock. */
 export function LocalTime({ value }: { value: Date | string }) {
-  const timeZone = useWorkspaceZone();
+  const timeZone = useZone();
   const date = new Date(value);
   return (
     <time dateTime={date.toISOString()}>

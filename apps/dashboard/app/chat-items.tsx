@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Status, StillBox, type Tone } from '../components/bits';
 import { PlatformIcon } from '../components/platform-icon';
-import { useWorkspaceZone } from '../components/zone';
+import { useZone } from '../components/zone';
 import type { Block } from '../lib/chat';
 import { sentence, platform } from '../lib/format';
 
@@ -29,7 +29,7 @@ function Row({ href, lead, preview, title, detail, children }: {
 
 /** Posts, videos or comments the assistant chose to show. They arrive whole, never row by row. */
 export function Items({ block }: { block: Block }) {
-  const timeZone = useWorkspaceZone();
+  const timeZone = useZone();
   if (block.type === 'comments') {
     return <ul className={LIST}>{block.items.map(c => <li key={c.ref}>
       <Link href={c.href} className="flex items-start gap-3 px-2 py-3 hover:bg-muted/50">

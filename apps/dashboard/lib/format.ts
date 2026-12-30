@@ -38,6 +38,8 @@ export function platform(identifier: string) {
 
 /** For workspaces that haven't chosen, and the demo. The workspace's own is zone() in zone.ts. */
 export const DEFAULT_ZONE = 'America/New_York';
+/** Holds the time zone of this browser. */
+export const ZONE_COOKIE = 'glacier-zone';
 /** 'America/New_York' as 'New York time'. */
 export const zoneLabel = (zone: string) => zone === 'UTC' ? 'UTC' : `${zone.slice(zone.lastIndexOf('/') + 1).replaceAll('_', ' ')} time`;
 

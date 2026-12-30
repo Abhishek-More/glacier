@@ -3,7 +3,7 @@ import { postCopy } from '../../../lib/hashtags';
 import { textProblem } from '../../../lib/post-rules';
 import type { PostingTimes } from '../../../lib/posting-times';
 import type { PublishRequest } from '../../../lib/publish';
-import { nextTimes } from '../../../lib/slots';
+import { instant, nextTimes } from '../../../lib/slots';
 import { MAX_CHANNELS, type Brand as BaseBrand, type Destination } from '../new/types';
 import { brandKey, fileKey, parseTime, type Line } from './files';
 
@@ -44,7 +44,8 @@ export type List = { rows: Row[]; /** Sheet rows whose video isn't here yet. */ 
 /** Without `daily`, each brand posts at its own times. */
 export type Plan = { daily: string | null; from: string };
 export type Sent = { id: string; brandId: string | null; at: number; file: string; type: PublishRequest['type'] };
-export type Clock = { plan: Plan; times: Record<string, PostingTimes>; zone: string; now: number };
+/** The plan's day and time are in `zone`, the viewer's. The brands' own `times` are in `home`, the workspace's. */
+export type Clock = { plan: Plan; times: Record<string, PostingTimes>; zone: string; home: string; now: number };
 
 /** The same file in two folders is two videos, because it may go to two brands. */
 export const fileId = (file: File, path: string) => `${path}:${file.size}:${file.lastModified}`;
@@ -108,7 +109,7 @@ export function merge(list: List, videos: Row[], lines: Line[], brands: Brand[],
 }
 
 /** When each video goes out: the time picked by hand or already asked for, or its brand's next free one in list order. */
-export function schedule(rows: Row[], sent: Sent[], { plan, times, zone, now }: Clock) {
+export function schedule(rows: Row[], sent: Sent[], { plan, times, zone, home, now }: Clock) {
   const result = new Map(rows.flatMap(row => {
     const at = row.pending ? Date.parse(row.pending.date) : row.at;
     return at === null ? [] : [[row.id, at] as const];
@@ -117,7 +118,7 @@ export function schedule(rows: Row[], sent: Sent[], { plan, times, zone, now }: 
     if (!brandId) continue;
     const open = own.filter(row => !result.has(row.id));
     const taken = [...times[brandId]?.taken ?? [], ...sent.flatMap(s => s.brandId === brandId ? s.at : []), ...own.flatMap(row => result.get(row.id) ?? [])];
-    nextTimes({ times: plan.daily ? [plan.daily] : times[brandId]?.times ?? [], taken, now, zone, from: plan.from, count: open.length })
+    nextTimes({ times: plan.daily ? [plan.daily] : times[brandId]?.times ?? [], taken, now, zone: plan.daily ? zone : home, from: instant(plan.from, '00:00', zone), count: open.length })
       .forEach((at, i) => result.set(open[i].id, Date.parse(at)));
   }
   return result;

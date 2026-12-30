@@ -21,17 +21,18 @@ export function instant(day: string, time: string, zone: string) {
 
 /**
  * The brand's next `count` usual posting times that have no post yet, soonest first, as ISO strings. A brand without its own
- * times gets common ones. Starts at the day `from` (YYYY-MM-DD) if that is later than now, and gives up after a year.
+ * times gets common ones. `zone` is the one the times are in. Starts at the instant `from` if that is later than now, and gives up after a year.
  */
 export function nextTimes({ times, taken, now, zone, from, count = 1 }: {
-  times: string[]; taken: number[]; now: number; zone: string; from?: string; count?: number;
+  times: string[]; taken: number[]; now: number; zone: string; from?: number; count?: number;
 }) {
   const offered = (times.length ? times : COMMON).toSorted();
   // A post near a usual time fills it, unless the brand's own times are that close together.
   const minutes = offered.map(t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)));
   const near = Math.min(HOUR, ...minutes.slice(1).map((m, i) => (m - minutes[i]) * 30_000));
-  const today = wall(now, zone).slice(0, 10);
-  const first = Date.parse(from && from > today ? from : today);
+  // `from` is NaN while its day is half typed.
+  const since = Math.max(now + HOUR / 4, from || 0);
+  const first = Date.parse(wall(since, zone).slice(0, 10));
   const found: string[] = [];
   for (let i = 0; i < 365; i++) {
     // Counted in calendar days: the days the clocks change last 23 or 25 hours.
@@ -39,7 +40,7 @@ export function nextTimes({ times, taken, now, zone, from, count = 1 }: {
     for (const time of offered) {
       if (found.length === count) return found;
       const at = instant(day, time, zone);
-      if (at < now + HOUR / 4 || taken.some(t => Math.abs(t - at) < near)) continue;
+      if (at < since || taken.some(t => Math.abs(t - at) < near)) continue;
       found.push(new Date(at).toISOString());
     }
   }

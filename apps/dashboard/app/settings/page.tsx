@@ -89,7 +89,7 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
       <h2 className="text-base font-semibold">Preferences</h2>
       <div className="mt-3 divide-y rounded-lg border bg-card">
         <Row title="Appearance" detail="Saved in this browser."><ThemeToggle /></Row>
-        <Row title="Time zone" detail={<>Everyone here sees and picks times in {zoneLabel(local)}.{manages
+        <Row title="Time zone" detail={<>Glacier uses {zoneLabel(local)}, except in Publishing, where everyone sees and picks times in their own.{manages
           ? ' If you change it, posts already scheduled still go out at the same moment, and brands keep their usual posting times.' : ' Only the owner can change it.'}</>}>
           {manages && <TimeZone zone={local} zones={ZONES} />}
         </Row>

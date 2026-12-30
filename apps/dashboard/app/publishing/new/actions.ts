@@ -6,8 +6,8 @@ import { publishPosts, type PublishRequest, type Result } from '../../../lib/pub
 import { rewrite, type Rewrite, type Rewritten } from '../../../lib/rewrite';
 import { can, requireWrite } from '../../../lib/studio';
 
-/** Adds one post per channel. From a contributor, whatever they asked for becomes a draft that waits for approval. */
-export async function publish(input: PublishRequest): Promise<Result> {
+/** Adds one post per channel. From a contributor, whatever they asked for becomes a draft that waits for approval. `shown` is the zone to word times in. */
+export async function publish(input: PublishRequest, shown?: string): Promise<Result> {
   let approval: boolean;
   try {
     await requireWrite('contributor');
@@ -15,7 +15,7 @@ export async function publish(input: PublishRequest): Promise<Result> {
   } catch (error) {
     return { ok: false, message: (error as Error).message };
   }
-  return publishPosts(input, approval);
+  return publishPosts(input, approval, shown);
 }
 
 /** Which of these uploads still exist, for an unfinished post kept in the browser. */

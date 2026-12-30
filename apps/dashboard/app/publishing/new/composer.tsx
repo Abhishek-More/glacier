@@ -41,7 +41,11 @@ type Props = {
   brands: Brand[]; destinations: Destination[]; products: Product[]; renders: Render[];
   /** Each brand's next usual posting times, soonest first. More than one, because the page can stay open for hours. */
   next: Record<string, string[]>;
-  tags: PostTag[]; zone: string;
+  tags: PostTag[];
+  /** The viewer's, for every time shown or picked. */
+  zone: string;
+  /** The workspace's. Repeats keep the same time on its clocks. */
+  home: string;
   preselect: string | null; initialDate: string; logo: React.ReactNode; lockable: boolean; timerStopped: boolean;
   /** Contributors only send posts for approval. */
   canPublish: boolean;
@@ -95,7 +99,7 @@ export function Composer({ copy, ...props }: Props & { copy: Start | null }) {
 }
 
 function Form({
-  brands, destinations, products, renders, next, tags, zone, preselect, initialDate, logo, lockable, timerStopped, canPublish, canRewrite, saveKey,
+  brands, destinations, products, renders, next, tags, zone, home, preselect, initialDate, logo, lockable, timerStopped, canPublish, canRewrite, saveKey,
   start, offer, restart,
 }: Props & { start: Start | null; offer: React.ReactNode; restart: () => void }) {
   const initial = start ? undefined : preselect ? renders.find(r => r.id === preselect) : renders[0];
@@ -249,7 +253,7 @@ function Form({
         const year = Date.now() + 365 * 86_400_000;
         if (at < Date.now() + LEAD_MS || at > year) return setTimingError('Pick a time between 5 minutes and 365 days from now.');
         if (wall(at, zone).slice(0, 16) !== `${date} ${time.slice(0, 5)}`) return setTimingError('The clocks change that day and skip this time. Choose another time.');
-        if (occurrences(at, repeat, zone).at(-1)! > year) return setTimingError('The last repeat is more than a year from now. Repeat it fewer times.');
+        if (occurrences(at, repeat, home).at(-1)! > year) return setTimingError('The last repeat is more than a year from now. Repeat it fewer times.');
       }
       if (direct) {
         setMode('schedule');
@@ -273,7 +277,7 @@ function Form({
     busy.current = true;
     startSending(async () => {
       try {
-        const outcome = await publish(input);
+        const outcome = await publish(input, zone);
         if (outcome.ok && saveKey) clear(saveKey);
         setResult(outcome);
         if (outcome.ok) window.scrollTo(0, 0);
@@ -407,7 +411,7 @@ function Form({
                       {Array.from({ length: 11 }, (_, i) => <NativeSelectOption key={i} value={i + 2}>{i + 2} times</NativeSelectOption>)}
                     </NativeSelect>
                   </Field>}
-                  <p className={cn(hint, 'col-span-full')}>{zoneLabel(zone)}.{repeats && scheduled && ` The last one goes out ${inZone(occurrences(at, repeats, zone).at(-1)!, { ...DAY, year: 'numeric' })}.`}</p>
+                  <p className={cn(hint, 'col-span-full')}>{zoneLabel(zone)}.{repeats && scheduled && ` The last one goes out ${inZone(occurrences(at, repeats, home).at(-1)!, { ...DAY, year: 'numeric' })}.`}</p>
                 </div>
               </>}
             </fieldset>

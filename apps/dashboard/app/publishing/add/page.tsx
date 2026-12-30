@@ -15,7 +15,8 @@ import { postingTimes } from '../../../lib/posting-times';
 import { channels, settle } from '../../../lib/posts';
 import { can, studioAccess } from '../../../lib/studio';
 import { tags } from '../../../lib/tags';
-import { zone } from '../../../lib/zone';
+import { viewerZone, zone } from '../../../lib/zone';
+import { ViewerZone } from '../../../components/zone';
 import type { Brand, Destination } from '../new/types';
 import { AddVideos } from './add';
 
@@ -45,8 +46,8 @@ async function Add({ searchParams }: { searchParams: PageProps<'/publishing/add'
     <Panel title="Add videos"><Empty>Your role can see posts but not write them. Ask the owner of this workspace.</Empty></Panel>
   </Closed>;
   const { day, brand } = await searchParams;
-  const [live, times, local, canPublish, allTags, brands] = await Promise.all([
-    settle(channels()), settle(postingTimes()), zone(), can('editor'), tags(),
+  const [live, times, home, local, canPublish, allTags, brands] = await Promise.all([
+    settle(channels()), settle(postingTimes()), zone(), viewerZone(), can('editor'), tags(),
     read(async tx => [...await tx<(Brand & { channels: { id: string; platform: string }[] })[]>`
       select n.id, coalesce(nullif(n.brand_name, ''), n.name) as name, n.default_caption as "defaultCaption", n.hashtags, n.disclosure,
         ${lastMadeWithAi(tx)} as "madeWithAi", ${savedChannels(tx)} as channels from niches n order by 2`]),
@@ -65,7 +66,7 @@ async function Add({ searchParams }: { searchParams: PageProps<'/publishing/add'
     </Panel>
   </Closed>;
 
-  return <AddVideos brands={brands} destinations={destinations} tags={allTags} times={times} zone={local} canPublish={canPublish}
+  return <ViewerZone zone={local}><AddVideos brands={brands} destinations={destinations} tags={allTags} times={times} zone={local} home={home} canPublish={canPublish}
     canWrite={!!process.env.OPENAI_API_KEY} opened={Date.now()} day={z.iso.date().safeParse(day).data ?? null}
-    brandId={brands.find(b => b.id === brand)?.id ?? null} />;
+    brandId={brands.find(b => b.id === brand)?.id ?? null} /></ViewerZone>;
 }

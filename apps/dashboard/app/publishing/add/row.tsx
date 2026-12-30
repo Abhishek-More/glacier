@@ -51,7 +51,7 @@ function Thumb({ row, progress, className }: { row: Row; progress?: number; clas
   </span>;
 }
 
-/** A date and time in the workspace's zone. `children` go above the buttons. */
+/** A date and time in `zone`. `children` go above the buttons. */
 export function TimeForm({ at, zone, submit, onPick, children }: {
   at: number; zone: string; submit: string; onPick: (at: number, form: FormData) => void; children?: React.ReactNode;
 }) {

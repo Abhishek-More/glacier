@@ -26,7 +26,7 @@ import { toBrand, VideoEditor, VideoRow } from './row';
 import { drawStills, useUploads, type Change } from './uploads';
 
 type Props = {
-  brands: BaseBrand[]; destinations: Destination[]; tags: Tag[]; times: Record<string, PostingTimes>; zone: string;
+  brands: BaseBrand[]; destinations: Destination[]; tags: Tag[]; times: Record<string, PostingTimes>; zone: string; home: string;
   /** Contributors only send videos for approval. */
   canPublish: boolean;
   canWrite: boolean;
@@ -44,7 +44,7 @@ const LOST = 'We couldn’t confirm this one. Send it again to check. It won’t
 /** 'Mon, Jan 4' for a calendar day. */
 const dayName = (day: string) => new Date(day).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
 
-export function AddVideos({ brands: base, destinations, tags, times, zone, canPublish, canWrite, opened, day, brandId }: Props) {
+export function AddVideos({ brands: base, destinations, tags, times, zone, home, canPublish, canWrite, opened, day, brandId }: Props) {
   const brands = useMemo<Brand[]>(() => base.map((b, i) => ({ ...b, color: chartColor(i % 6 + 1) })), [base]);
   const [now, setNow] = useState(opened);
   const today = wall(now, zone).slice(0, 10);
@@ -91,7 +91,7 @@ export function AddVideos({ brands: base, destinations, tags, times, zone, canPu
     return () => window.removeEventListener('beforeunload', warn);
   }, [unsent]);
 
-  const clock = useMemo(() => ({ plan, times, zone, now }), [plan, times, zone, now]);
+  const clock = useMemo(() => ({ plan, times, zone, home, now }), [plan, times, zone, home, now]);
   const at = useMemo(() => schedule(rows, sent, clock), [rows, sent, clock]);
   const problems = useMemo(() => new Map(rows.map(row => [row.id, problemOf(row, brands.find(b => b.id === row.brandId), destinations, at.get(row.id), now)])),
     [rows, brands, destinations, at, now]);

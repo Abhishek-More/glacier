@@ -8,9 +8,9 @@ import { FilterMenu } from '../../components/filter-menu';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Thumbnail } from '../../components/thumbnail';
 import { Views } from '../../components/views';
-import { useWorkspaceZone } from '../../components/zone';
+import { useZone } from '../../components/zone';
 import { Button } from '@/components/ui/button';
-import { chartColor, compact, count, zoneLabel } from '../../lib/format';
+import { chartColor, compact, count } from '../../lib/format';
 import type { Tag } from '../../lib/tags';
 import { cn } from '../../lib/utils';
 import { dayLabel, shift, VIDEO_STATE, weekLabel, type BrandItem, type VideoItem, type View } from './model';
@@ -28,7 +28,7 @@ export type BoardProps = {
 export type Opened = { brandId: string; day: string; post?: string };
 
 export const useTime = () => {
-  const timeZone = useWorkspaceZone();
+  const timeZone = useZone();
   return (at: number | string) => new Date(at).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
 };
 
@@ -38,7 +38,6 @@ export function Platforms({ keys, size = 14 }: { keys: string[]; size?: number }
 
 export function Board(props: BoardProps) {
   const { view, day, first, today, brands, videos, counts, tags, tag, openPost } = props;
-  const zone = useWorkspaceZone();
   const days = Array.from({ length: view === 'day' ? 1 : 7 }, (_, i) => shift(first, i));
   // Phones show one day of the week at a time.
   const [chosen, setChosen] = useState(days.includes(day) ? day : days[0]);
@@ -145,7 +144,6 @@ export function Board(props: BoardProps) {
   return <div className="flex min-w-0 flex-1 flex-col">
     {toolbar}
     {body}
-    <p className={cn('mt-auto px-4 py-3 text-xs text-muted-foreground md:px-5', view === 'week' && videos.length > 0 && 'md:border-t')}>Times are in {zoneLabel(zone)}.</p>
     {opened && brands.some(b => b.id === opened.brandId) && <Panel {...props} opened={opened} open={!closing} onClosed={() => setOpened(null)}
       onOpen={show} dirty={dirty} />}
   </div>;

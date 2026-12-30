@@ -10,7 +10,7 @@ import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
 import { OptionRow, PlatformOptions, type Extras } from '../../components/post-options';
 import { TagPicker } from '../../components/tag-picker';
-import { useWorkspaceZone } from '../../components/zone';
+import { useZone } from '../../components/zone';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -192,7 +192,7 @@ function OpenVideo(props: EditorProps) {
 }
 
 function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRewrite, onDirty, onAsk, onDone }: EditorProps & { posts: PostItem[] }) {
-  const zone = useWorkspaceZone();
+  const zone = useZone();
   const mine = posts.filter(p => writer && mayChange(editor, p));
   // Anything else is out already, or may be.
   const open = mine.filter(p => !editProblem(p, true));

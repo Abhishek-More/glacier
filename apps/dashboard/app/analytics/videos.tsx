@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../com
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { RadioGroup, RadioGroupPill } from '../../components/ui/radio-group';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
-import { useWorkspaceZone } from '../../components/zone';
+import { useZone } from '../../components/zone';
 import { chartColor, clock, compact, platform, zoneLabel } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { sortVideos, type PageReport, type PostDetail, type PostNumber, type VideoOrder, type VideoRow } from './model';
@@ -161,7 +161,7 @@ export function Videos({ report, videoCount, compose }: { report: PageReport; vi
 
 /** Everything the platforms say about a video, one post at a time. */
 function Details({ video, report, compose }: { video: VideoRow; report: PageReport; compose: boolean }) {
-  const timeZone = useWorkspaceZone();
+  const timeZone = useZone();
   const [id, setId] = useState(video.posts[0].id);
   const [posts, setPosts] = useState<PostDetail[] | 'failed'>();
   useEffect(() => {

@@ -15,10 +15,11 @@ import { platform } from '../../../lib/format';
 import { postingTimes } from '../../../lib/posting-times';
 import { channels, settle, timer } from '../../../lib/posts';
 import { session, studioNeedsLogin } from '../../../lib/session';
-import { nextTimes, wall } from '../../../lib/slots';
+import { instant, nextTimes, wall } from '../../../lib/slots';
 import { can, studioAccess } from '../../../lib/studio';
 import { tags } from '../../../lib/tags';
-import { zone } from '../../../lib/zone';
+import { viewerZone, zone } from '../../../lib/zone';
+import { ViewerZone } from '../../../components/zone';
 import { Composer } from './composer';
 import { copyOf, postToCopy } from './copy';
 import { publishableRenders, type Brand, type Destination, type Product, type Render } from './types';
@@ -71,9 +72,9 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   </UnavailableComposer>;
   const { video, day, from } = await searchParams;
   const preselect = typeof video === 'string' && UUID.test(video) ? video : null;
-  const [usual, live, clock, local, who, canPublish, allTags, original] = await Promise.all([
+  const [usual, live, clock, home, local, who, canPublish, allTags, original] = await Promise.all([
     // Only a suggestion, so Compose works without it.
-    settle(postingTimes()), settle(channels()), settle(timer()), zone(), session(), can('editor'), tags(),
+    settle(postingTimes()), settle(channels()), settle(timer()), zone(), viewerZone(), session(), can('editor'), tags(),
     !preselect && typeof from === 'string' && /^[\w-]{1,64}$/.test(from) ? postToCopy(from) : null,
   ]);
   if (!live) return <UnavailableComposer><Panel title="Channels"><Unavailable /></Panel></UnavailableComposer>;
@@ -94,10 +95,10 @@ async function New({ searchParams }: { searchParams: PageProps<'/publishing/new'
   const asked = z.iso.date().safeParse(day).data ?? '';
   // Nothing can be scheduled on a day that is over.
   const initialDate = asked < wall(now, local).slice(0, 10) ? '' : asked;
-  const next = Object.fromEntries(Object.entries(usual ?? {}).map(([brand, known]) => [brand, nextTimes({ ...known, now, zone: local, from: initialDate, count: 6 })]));
-  return <Composer {...data} next={next} destinations={destinations} tags={allTags} zone={local}
+  const next = Object.fromEntries(Object.entries(usual ?? {}).map(([brand, known]) => [brand, nextTimes({ ...known, now, zone: home, from: instant(initialDate, '00:00', local), count: 6 })]));
+  return <ViewerZone zone={local}><Composer {...data} next={next} destinations={destinations} tags={allTags} zone={local} home={home}
     preselect={preselect} copy={original && copyOf(original, data.renders, destinations, links.get(original.account)?.brandId)} initialDate={initialDate}
     // Per person, because they may share a browser. Visitors to the demo can't save anything, so there is nothing to finish.
     saveKey={who && `glacier-unfinished:${who.workspace}:${who.member ?? ''}`}
-    canPublish={canPublish} canRewrite={!!process.env.OPENAI_API_KEY} logo={<Logo className="text-sm [&_svg]:size-4" />} timerStopped={!!clock?.stopped} lockable={studioNeedsLogin() && !!who} />;
+    canPublish={canPublish} canRewrite={!!process.env.OPENAI_API_KEY} logo={<Logo className="text-sm [&_svg]:size-4" />} timerStopped={!!clock?.stopped} lockable={studioNeedsLogin() && !!who} /></ViewerZone>;
 }

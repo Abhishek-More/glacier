@@ -7,6 +7,7 @@ import { Access } from '../../components/access';
 import { TimerStopped, Unavailable } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { Fresh, Shell, ShellLoading } from '../../components/shell';
+import { ViewerZone } from '../../components/zone';
 import { Button } from '@/components/ui/button';
 import { channelLinks, savedChannels, type Brand } from '../../lib/channel-mapping';
 import { postVideos, read, uploadStills } from '../../lib/data';
@@ -17,7 +18,7 @@ import { postsIn, waiting } from '../../lib/publishing';
 import { instant, wall } from '../../lib/slots';
 import { can, studioAccess } from '../../lib/studio';
 import { postTags, tagUse } from '../../lib/tags';
-import { zone } from '../../lib/zone';
+import { viewerZone } from '../../lib/zone';
 import { Board } from './board';
 import { monday, NO_BRAND, shift, videoState, type BrandItem, type PostBrief, type VideoItem, type View } from './model';
 import { RefreshButton } from './refresh';
@@ -36,7 +37,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   'use cache: private';
   cacheLife('page');
   const { day: asked, post: wanted, view: seen, tag: asTag } = await searchParams;
-  const [access, local, linked] = await Promise.all([studioAccess(), zone(), typeof wanted === 'string' ? settle(postsById([wanted])) : null]);
+  const [access, local, linked] = await Promise.all([studioAccess(), viewerZone(), typeof wanted === 'string' ? settle(postsById([wanted])) : null]);
   const open = access === 'open';
   const today = wall(Date.now(), local).slice(0, 10);
   // A link to one post opens the week it is in.
@@ -105,11 +106,11 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
       <Access />
       {clock?.stopped && <TimerStopped />}
     </div>
-    {!live || !loaded ? <Unavailable /> : <Board
+    {!live || !loaded ? <Unavailable /> : <ViewerZone zone={local}><Board
       // Panels keep their place while the page refreshes, but not across weeks or views.
       key={`${view} ${first} ${target?.id ?? ''}`}
       view={view} day={day} first={first} today={today} brands={listed} videos={videos} counts={counts ?? { drafts: 0, failed: 0 }}
       tags={tags} tag={tag} openPost={target?.id}
-      editor={editor} writer={writer} canRewrite={!!process.env.OPENAI_API_KEY} />}
+      editor={editor} writer={writer} canRewrite={!!process.env.OPENAI_API_KEY} /></ViewerZone>}
   </Shell>;
 }
