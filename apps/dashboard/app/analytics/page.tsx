@@ -9,6 +9,7 @@ import { Dashboard } from './dashboard';
 import { ExportMenu, FilterMenu } from './filters';
 import { parseFilter, parseRange } from './range';
 import { loadReport, VIDEOS } from './report';
+import { UpdateTimes } from './update-times';
 
 /** Numbers arrive every 10 minutes at the most. */
 const EVERY = 5 * 60_000;
@@ -29,7 +30,7 @@ export default function Page({ searchParams }: PageProps<'/analytics'>) {
 async function Loaded({ searchParams }: Search) {
   'use cache: private';
   cacheLife('page');
-  return <Shell section="/analytics" flush header={<Actions searchParams={searchParams} />}><Analytics searchParams={searchParams} /></Shell>;
+  return <Shell section="/analytics" flush count={<UpdateTimes />} header={<Actions searchParams={searchParams} />}><Analytics searchParams={searchParams} /></Shell>;
 }
 
 async function Actions({ searchParams }: Search) {
