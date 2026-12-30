@@ -140,7 +140,9 @@ If the app says it can't add or post videos, it may still have an old list of wh
 
 ### Let Claude work by itself
 
-Claude normally asks you before each change. To let it finish a job without you, for example every morning:
+In Manual mode, Claude asks you before each change. In Auto mode, it may make changes without asking, so choose **Manual** under the message box if you want to approve them yourself.
+
+To let it finish a job without you, for example every morning:
 
 - **Claude Code:** allow Glacier's tools, and tell it what to do.
 
@@ -149,7 +151,7 @@ Claude normally asks you before each change. To let it finish a job without you,
   ```
 
   To let it upload videos too, it also needs permission to run commands.
-- **Claude on the web, desktop or phone:** in Claude's connector settings, set Glacier's `confirm_change` tool to be allowed every time.
+- **Claude on the web, desktop or phone:** choose **Auto** under the message box. To stay in Manual, open Glacier under **Plugins**, then **Permissions**, and set **Confirm change** to be allowed every time.
 
 Say exactly what it may do. To keep it to certain changes, connect it as a teammate with a smaller role: everything a [contributor](/use/team#choose-a-role) posts waits for your approval.
 

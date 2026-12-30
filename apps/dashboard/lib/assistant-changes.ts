@@ -190,8 +190,10 @@ export async function resolveExtras({ tags: wanted, cover, first_comment }: Part
 export async function uploaded(ref: string, kind: 'video' | 'cover'): Promise<Upload | null> {
   const { data: id } = z.uuid().safeParse(/^upload:(\S+)$/.exec(ref.trim())?.[1]);
   if (!id) return null;
-  const [row] = await read(async tx => [...await tx<{ id: string; url: string }[]>`select id, path as url from manual_uploads where id = ${id} and kind = ${kind}`]);
-  return row ? { ...row, name: '' } : null;
+  const [row] = await read(async tx => [...await tx<{ id: string; url: string; name: string | null; at: Date }[]>`select id, path as url, name, created_at as at from manual_uploads where id = ${id} and kind = ${kind}`]);
+  if (!row) return null;
+  const { clock, date } = await clocks();
+  return { id: row.id, url: row.url, name: `${row.name ?? 'Unnamed file'}, uploaded ${date.format(row.at)}, ${clock.format(row.at)}` };
 }
 
 const MODES = { off: 'off', preview: 'shadow', live: 'live' } as const satisfies Record<string, Mode>;
@@ -348,7 +350,8 @@ export const CHANGE_TOOLS = {
       const madeWithAi = made_with_ai ?? brand.made_with_ai;
       // YouTube is only told when AI made it.
       const told = ['instagram', ...(madeWithAi ? ['youtube'] : [])].filter(key => targets.some(c => platform(c.identifier).key === key)).map(key => platform(key).name);
-      const rows = [...(repeat ? [{ label: 'Repeats', to: `${REPEATS[repeat.every_days]}, ${repeat.times} times` }] : []), ...extraRows(extras)];
+      // Someone who attached a video in the chat sees it on the card. An app only names an upload, so the approval has to say which file it is.
+      const rows = [...(upload && ref.trim().startsWith('upload:') ? [{ label: 'File', to: upload.name }] : []), ...(repeat ? [{ label: 'Repeats', to: `${REPEATS[repeat.every_days]}, ${repeat.times} times` }] : []), ...extraRows(extras)];
       offer({
         targets: [`video:${id}`],
         action: { type: 'publish', title: name, input: {

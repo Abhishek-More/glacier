@@ -100,7 +100,7 @@ To connect Facebook or Instagram, each person makes their own free Meta app, and
 
 ### Use it from Claude, ChatGPT or another AI app
 
-Your AI app can do almost everything the dashboard does: upload and schedule videos, edit and approve posts, answer comments, write reply sets, manage brands and tags, and read your numbers. Connecting channels, your team and the time zone stay in the dashboard. It shows you each change before running it, unless you [let it work by itself](https://docs.glaciersocials.com/use/chat-and-ai-apps#let-claude-work-by-itself).
+Your AI app can do almost everything the dashboard does: upload and schedule videos, edit and approve posts, answer comments, write reply sets, manage brands and tags, and read your numbers. Connecting channels, your team and the time zone stay in the dashboard. It can show you each change before running it, or you can [let it work by itself](https://docs.glaciersocials.com/use/chat-and-ai-apps#let-claude-work-by-itself).
 
 Once Google sign-in is set up, open **Overview** and press the overlapping logos at the top:
 
@@ -112,7 +112,7 @@ Once Google sign-in is set up, open **Overview** and press the overlapping logos
 **Disconnect** in the same window ends an app's access right away.
 
 > [!WARNING]
-> These apps read comments written by strangers, and your approval is what stops one from talking them into a change. Only set `confirm_change` to always allow in Claude if you want it to work by itself. In ChatGPT, set Glacier's permission to **Allow read-only tools**, because it may otherwise make some changes without asking.
+> These apps read comments written by strangers, and your approval is what stops one from talking them into a change. In Claude, only use Auto mode, or set `confirm_change` to always allow, if you want it to work by itself. In ChatGPT, set Glacier's permission to **Allow read-only tools**, because it may otherwise make some changes without asking.
 
 ### Keep the timer running
 
