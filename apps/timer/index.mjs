@@ -6,7 +6,10 @@ export default {
     const run = async job => {
       const response = await fetch(new URL(`/cron/${job}`, GLACIER_URL), { headers: { Authorization: `Bearer ${CRON_SECRET}` } });
       if (!response.ok) throw new Error(`${job}: Glacier answered ${response.status}`);
-      return response.json();
+      const result = await response.json();
+      // Older dashboards may report a failed maintenance run in a successful HTTP response.
+      if (result?.ok === false) throw new Error(`${job}: Glacier reported a failed job`);
+      return result;
     };
     const publish = run('publish');
     const results = await Promise.allSettled([

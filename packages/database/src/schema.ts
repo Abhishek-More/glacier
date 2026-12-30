@@ -385,6 +385,7 @@ check("channel_jobs_kind_check", sql`(kind = ANY (ARRAY['comments'::text, 'analy
 export const channel_limits = pgTable.withRLS("channel_limits", {
 	account_id: text().primaryKey(),
 	limited_until: timestamp({ withTimezone: true }).notNull(),
+	limited_from: timestamp({ withTimezone: true }),
 }, (table) => [
 	foreignKey({
 		columns: [table.account_id],
