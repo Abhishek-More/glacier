@@ -29,8 +29,8 @@ export type Brand = Summary & Pick<Account, 'momentum' | 'spark'> & { id: string
 
 export type Series = (number | null)[];
 export type Metric = 'views' | 'followers' | 'posts' | 'engagement';
-/** What the bars are stacked by: brands, or channels when only one brand is shown. */
-export type Stack = Summary & { id: string; name: string; color: string; bars: { views: Series; posts: Series } };
+/** One line of the chart, or one part of its bars: a brand, or a platform when only one brand is shown. */
+export type Stack = Summary & { id: string; name: string; color: string; series: Record<Metric, Series> };
 export type Chart = {
   /** One per day, or per week on long ranges. */
   points: Span[]; weekly: boolean;

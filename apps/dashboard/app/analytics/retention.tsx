@@ -3,7 +3,7 @@
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 export const TICK = { fill: 'var(--muted-foreground)', fontSize: 12 };
-export const TOOLTIP = { borderRadius: 'var(--radius)', borderColor: 'var(--input)', background: 'var(--popover)' };
+const TOOLTIP = { borderRadius: 'var(--radius)', borderColor: 'var(--input)', background: 'var(--popover)' };
 
 /** How much of the audience is still watching through the video. */
 export function RetentionChart({ curve }: { curve: number[] }) {

@@ -290,12 +290,13 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   for (let end = days; end > 0; end -= step) parts.unshift([Math.max(0, end - step), end]);
   const byPost = !accounts.some(onYouTube) && built.every(b => b.now.every(d => d.views == null)) && shown.some(p => p.views != null);
   const chunks = (group: Built[]) => parts.map(([from, to]) => combine(group.flatMap(b => b.now.slice(from, to))));
-  function bars(group: Built[]): Stack['bars'] {
+  const ends = (series: Series) => parts.map(([, to]) => series[to] ?? null);
+  function seriesOf(group: Built[]): Stack['series'] {
     const values = chunks(group);
     const inGroup = new Set(group.map(b => b.account.id));
     const byDay = Map.groupBy(byPost ? shown.filter(p => inGroup.has(p.channelId)) : [], p => utcDay(p.at));
     return {
-      posts: values.map(v => v.posts),
+      posts: values.map(v => v.posts), engagement: values.map(v => v.engagement), followers: ends(followersOf(group)),
       views: byPost ? parts.map(([from, to]) => total(dates.slice(from, to).flatMap(date => byDay.get(date)?.map(p => p.views) ?? []))) : values.map(v => v.views),
     };
   }
@@ -311,13 +312,12 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
     // With more brands than colors, two of these can share one.
     const color = used.has(piece.color) ? COLORS.find(c => !used.has(c)) ?? piece.color : piece.color;
     used.add(color);
-    return { ...summary(group), ...piece, color, bars: bars(group) };
+    return { ...summary(group), ...piece, color, series: seriesOf(group) };
   });
   if (rest.length) {
     const group = rest.flatMap(p => p.group);
-    stacks.push({ ...summary(group), id: 'others', name: `${rest.length} others`, color: OTHERS, bars: bars(group) });
+    stacks.push({ ...summary(group), id: 'others', name: `${rest.length} others`, color: OTHERS, series: seriesOf(group) });
   }
-  const ends = (series: Series) => parts.map(([, to]) => series[to] ?? null);
   /** A point of the comparison, or null when any channel that reports now has a hole there. */
   const earlierPoints = (key: 'views' | 'posts' | 'engagement', needs: 'views' | 'posts') => {
     const reporting = built.filter(b => b.now.some(d => d[needs] != null));
