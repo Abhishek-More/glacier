@@ -6,10 +6,12 @@ import { Access } from '../../components/access';
 import { Empty, Message, Status, StillBox, TONES, type Tone } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { FilterMenu } from '../../components/filter-menu';
+import { Info, Times } from '../../components/info';
 import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
 import { PageHeader } from '../../components/shell';
 import { Button } from '../../components/ui/button';
+import { PopoverDescription } from '../../components/ui/popover';
 import { Fresh } from '../../components/shell';
 import { ZoneProvider } from '../../components/zone';
 import {
@@ -27,12 +29,22 @@ export default function Page({ searchParams }: PageProps<'/comments'>) {
   return <><Suspense fallback={<Frame><Loading /></Frame>}><Comments searchParams={searchParams} /></Suspense><Fresh /></>;
 }
 
+/** From apps/timer/index.mjs and apps/distributor/comments/worker.mjs. Also in apps/docs/use/comments.mdx. */
+const CHECKS = [
+  ['YouTube', 'Every 15 minutes'],
+  ['Five newest Facebook and Instagram posts', 'Every 15 minutes'],
+  ['Older Facebook and Instagram posts', 'Every 4 hours'],
+];
+
 /** The page's own header and full-height body. */
 const Frame = ({ tools, children }: { tools?: React.ReactNode; children: React.ReactNode }) =>
   <div className="@container/main flex h-[calc(100dvh-var(--demo-banner,0px))] min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-1rem-var(--demo-banner,0px))] md:rounded-xl">
     {/* On phones an open comment has its own bar instead, and an open search takes the title's place. */}
-    <div className="shrink-0 @max-3xl/main:[&:has(~_div_[data-detail-open])]:hidden max-md:has-[[role=search]]:[&_h1]:sr-only">
-      <PageHeader title="Comments">{tools}</PageHeader>
+    <div className="shrink-0 @max-3xl/main:[&:has(~_div_[data-detail-open])]:hidden max-md:has-[[role=search]]:[&_h1]:sr-only max-md:has-[[role=search]]:[&_h1+span]:hidden">
+      <PageHeader title="Comments" count={<Info title="How often comments load" note="Replies you queue go out at the next check." docs="/use/comments#how-often-glacier-checks">
+        <PopoverDescription>Glacier checks posts from the last 30 days:</PopoverDescription>
+        <Times rows={CHECKS} />
+      </Info>}>{tools}</PageHeader>
     </div>
     {children}
   </div>;
