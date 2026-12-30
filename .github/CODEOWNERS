@@ -1,4 +1,5 @@
 # A pull request that changes one of these waits for the owner, so nobody can weaken a check to get their own change through.
+# workflows/owner.yml does the waiting.
 /.github/ @Abhishek-More
 /scripts/ @Abhishek-More
 /package.json @Abhishek-More
