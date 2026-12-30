@@ -70,7 +70,7 @@ export function Attachments({ uploads: { list, problem, remove, retry } }: { upl
   if (!list.length && !problem) return null;
   return <div className="fade mb-2 space-y-2 max-md:p-1">
     {!!list.length && <ul aria-label="Attached videos" className="flex gap-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none] @xl/main:flex-wrap">{list.map(a => <li key={a.key}
-      className="flex w-56 shrink-0 items-center gap-3 rounded-lg border p-2">
+      className="flex w-56 shrink-0 items-center gap-3 rounded-2xl border p-2">
       <StillBox src={a.src} className="h-12 w-9" />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium" title={a.name}>{a.name}</p>

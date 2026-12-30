@@ -424,7 +424,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
                 onRetry={i === messages.length - 1 && !busy && !demo ? retry : undefined} />)}
             {status === 'idle' && !demo && spoken?.role === 'assistant' && !!spoken.next?.length && <Sending value={say}>
               <ul aria-label="Suggestions" className="fade -mt-3 flex flex-wrap gap-2">{spoken.next.map(words => <li key={words}>
-                <Ask words={words} className="rounded-md border px-2.5 py-1 text-left text-sm font-medium hover:bg-muted max-md:py-1.5">{words}</Ask></li>)}</ul>
+                <Ask words={words} className="rounded-2xl border px-3 py-1 text-left text-sm font-medium hover:bg-muted max-md:py-1.5">{words}</Ask></li>)}</ul>
             </Sending>}
             {demo && !messages.length && <Loading />}
             {status === 'waiting' && <Working label="Writing the reply" />}
@@ -432,7 +432,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
             {problem && <Problem text={problem} onRetry={retry} />}
             {queued && <div className="flex items-center justify-end gap-2 opacity-60">
               <Button variant="ghost" size="icon-sm" aria-label="Don't send this" onClick={() => { putBack(queued); setQueued(null); box.current?.focus(); }}><X /></Button>
-              <p className="max-w-[80%] rounded-xl bg-muted px-3.5 py-2 wrap-anywhere whitespace-pre-wrap">{[...queued.videos.map(v => v.name), queued.text].filter(Boolean).join('\n')}<span className="sr-only"> (sends when the reply is done)</span></p>
+              <p className="max-w-[80%] rounded-3xl bg-muted px-4 py-2 wrap-anywhere whitespace-pre-wrap">{[...queued.videos.map(v => v.name), queued.text].filter(Boolean).join('\n')}<span className="sr-only"> (sends when the reply is done)</span></p>
             </div>}
           </div>
         </div>}
@@ -443,20 +443,20 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
         {mentions.menu}
         {editing && <p className="fade flex items-center gap-2 px-1 pb-2 text-muted-foreground">Editing your last message
           <button type="button" className="font-medium text-primary" onClick={cancelEdit}>Cancel</button></p>}
-        <div ref={frame} className={cn('relative overflow-hidden rounded-xl border border-input bg-card p-2 focus-within:border-muted-foreground/40 max-md:p-1', roomy && 'pb-10 max-md:pb-12')}>
+        <div ref={frame} className={cn('relative overflow-hidden rounded-3xl border border-input bg-card p-2 focus-within:border-muted-foreground/40 max-md:p-1', roomy && 'pb-10 max-md:pb-12')}>
           {demo ? <p className="flex min-h-7.5 items-center px-2 text-base text-muted-foreground max-md:min-h-10"><span><a href="/auth/login" className="font-medium text-primary">Sign in</a> to chat with Glacier.</span></p>
             : <>
               <Attachments uploads={uploads} />
               <textarea ref={box} rows={1} value={text} onChange={event => { setText(event.target.value); mentions.moved(event.target.selectionStart); }} onKeyDown={onKeyDown} maxLength={MAX_MESSAGE} {...mentions.props}
                 aria-label="Message" placeholder={started ? 'Reply to Glacier' : 'Ask Glacier anything'}
                 className={cn('block field-sizing-content max-h-[40dvh] w-full resize-none bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground max-md:py-2', roomy ? 'px-2 max-md:px-4' : 'px-8.5 max-md:px-10.5')} />
-              <label title="Attach videos" className="absolute bottom-2 left-2 grid size-7.5 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50 max-md:bottom-1 max-md:left-1 max-md:size-10">
+              <label title="Attach videos" className="absolute bottom-2 left-2 grid size-7.5 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50 max-md:bottom-1 max-md:left-1 max-md:size-10">
                 <Plus className="size-4 max-md:size-5" aria-hidden /><input type="file" multiple accept="video/mp4,.mp4" aria-label="Attach videos" className="sr-only"
                   onChange={event => { uploads.add([...event.target.files ?? []]); event.target.value = ''; box.current?.focus(); }} /></label>
               {busy && !text.trim() && !uploads.list.length
-                ? <button type="button" onClick={stop} aria-label="Stop" className="absolute right-2 bottom-2 grid size-7.5 place-items-center rounded-md bg-foreground text-background transition-transform active:scale-95 max-md:right-1 max-md:bottom-1 max-md:size-10"><Square size={12} fill="currentColor" /></button>
+                ? <button type="button" onClick={stop} aria-label="Stop" className="absolute right-2 bottom-2 grid size-7.5 place-items-center rounded-full bg-foreground text-background transition-transform active:scale-95 max-md:right-1 max-md:bottom-1 max-md:size-10"><Square size={12} fill="currentColor" /></button>
                 : <button type="submit" disabled={!sendable} aria-label={busy ? 'Send next' : 'Send'}
-                  className="absolute right-2 bottom-2 grid size-7.5 place-items-center rounded-md bg-foreground text-background transition-[color,background-color,transform] duration-150 active:scale-95 disabled:bg-muted disabled:text-muted-foreground max-md:right-1 max-md:bottom-1 max-md:size-10"><ArrowUp className="size-4 max-md:size-5" /></button>}
+                  className="absolute right-2 bottom-2 grid size-7.5 place-items-center rounded-full bg-foreground text-background transition-[color,background-color,transform] duration-150 active:scale-95 disabled:bg-muted disabled:text-muted-foreground max-md:right-1 max-md:bottom-1 max-md:size-10"><ArrowUp className="size-4 max-md:size-5" /></button>}
             </>}
         </div>
       </form>
@@ -473,7 +473,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
 const Question = memo(({ text, videos, mentions }: { text: string; videos?: Upload[]; mentions?: Mention[] }) => <div className="rise flex flex-col items-end gap-2">
   {videos && <ul className="flex flex-wrap justify-end gap-2">{videos.map(v => <li key={v.id}>
     <video src={`${v.url}#t=0.5`} controls playsInline preload="metadata" aria-label={v.name} title={v.name} className="aspect-[9/16] h-64 rounded-lg bg-black object-contain" /></li>)}</ul>}
-  {text && <p className="max-w-[85%] rounded-xl bg-muted px-3.5 py-2 wrap-anywhere whitespace-pre-wrap"><Named text={text} mentions={mentions} /></p>}
+  {text && <p className="max-w-[85%] rounded-3xl bg-muted px-4 py-2 wrap-anywhere whitespace-pre-wrap"><Named text={text} mentions={mentions} /></p>}
 </div>);
 Question.displayName = 'Question';
 

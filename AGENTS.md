@@ -42,7 +42,7 @@ Calm and dense, like Linear: thin lines instead of boxes, small text, and color 
 
 - Take heights from `--control`, `--control-lg`, `--row` and `--header-height`. They grow on touch screens by themselves, so don't add phone heights such as `max-md:h-10`.
 - Lists run edge to edge with a line between rows, not inside a card. Cards are for settings and for things you can pick up or open.
-- Corners are `rounded-md` for controls and `rounded-lg` for cards.
+- Corners are `rounded-md` for controls and `rounded-lg` for cards. The Overview chat is the exception: its message box and bubbles are `rounded-3xl`, its suggestions and attached videos `rounded-2xl` and its round buttons `rounded-full`.
 - Every page has to work at 390px wide with nothing running off the side.
 
 ### Components
