@@ -1,9 +1,9 @@
 import 'server-only';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { systemDb } from './db';
-import { ADMIN, isDemo, ROLES, session, SESSION, sessionToken, studioNeedsLogin, viaMcp, type Role } from './session';
+import { ADMIN, isDemo, ROLES, session, SESSION, sessionToken, signature, studioNeedsLogin, viaMcp, type Role } from './session';
 
 const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = process.env;
 const OAUTH = 'glacier-oauth';
@@ -111,6 +111,32 @@ async function memberOf(email: string) {
   return row?.id;
 }
 
+/** The cookies of a response, or of the request a server action answers. */
+type Jar = { set(name: string, value: string, options: object): unknown };
+/** Starts a signed 30-day session. */
+function startSession(jar: Jar, origin: string, member: string, profile: { name: string; email: string; picture: string }) {
+  jar.set(SESSION, sessionToken(member, Date.now() + MAX_AGE * 1000), { ...cookie(origin), maxAge: MAX_AGE });
+  jar.set(PROFILE, JSON.stringify(profile), { ...cookie(origin), httpOnly: false, maxAge: MAX_AGE });
+}
+
+const REVIEWER = process.env.REVIEWER_EMAIL?.trim().toLowerCase() ?? '';
+const REVIEWER_PASSWORD = process.env.REVIEWER_PASSWORD ?? '';
+// ponytail: tries aren't limited, so a password short enough to guess counts as none. Limit them if people get passwords too.
+export const reviewerLogin = () => studioNeedsLogin() && !!REVIEWER && REVIEWER !== ADMIN && REVIEWER_PASSWORD.length >= 24;
+
+/** Signs in Meta's app reviewers, who have no invited Google account. Only ever opens the workspace of an invited person, never the operator's. */
+export async function reviewerSignIn(email: string, password: string) {
+  const origin = await sameOrigin();
+  if (!reviewerLogin()) return false;
+  const [given, expected] = [password, REVIEWER_PASSWORD].map(value => Buffer.from(signature(value, 'reviewer')));
+  if (!timingSafeEqual(given, expected) || email.trim().toLowerCase() !== REVIEWER) return false;
+  const [invited] = await systemDb()`select 1 from workspaces where email = ${REVIEWER} and not studio`;
+  const member = invited && await memberOf(REVIEWER);
+  if (!member) return false;
+  startSession(await cookies(), origin, member, { name: 'Reviewer', email: REVIEWER, picture: '' });
+  return true;
+}
+
 /** GET /auth/callback: exchanges Google's code and starts a signed 30-day session, for accounts that belong to a workspace. */
 export async function googleCallback(request: NextRequest) {
   const origin = publicOrigin(request.headers);
@@ -140,9 +166,7 @@ export async function googleCallback(request: NextRequest) {
   // Only pages of this dashboard. The parsed address is what counts: a path like "//host" leaves it.
   const next = URL.parse(saved.slice(cut + 1), origin);
   const response = NextResponse.redirect(next?.origin === origin ? next : new URL('/', origin));
-  response.cookies.set(SESSION, sessionToken(member, Date.now() + MAX_AGE * 1000), { ...cookie(origin), maxAge: MAX_AGE });
-  response.cookies.set(PROFILE, JSON.stringify({ name: claims.name ?? email, email, picture: claims.picture ?? '' }),
-    { ...cookie(origin), httpOnly: false, maxAge: MAX_AGE });
+  startSession(response.cookies, origin, member, { name: claims.name ?? email, email, picture: claims.picture ?? '' });
   response.cookies.set(OAUTH, '', { ...cookie(origin), path: '/auth', maxAge: 0 });
   return response;
 }

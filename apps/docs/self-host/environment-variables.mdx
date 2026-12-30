@@ -34,6 +34,8 @@ Without `ADMIN_EMAIL`, `AUTH_SECRET` and the Google variables, the dashboard onl
 | `FACEBOOK_APP_SECRET` | The secret of that app. | Setup |
 | `PRIVACY_URL` | Your own privacy policy. People you invite copy it into their Meta app. | You |
 | `DATA_DELETION_URL` | Your own page about deleting data, for the same reason. | You |
+| `REVIEWER_EMAIL` | Only while Meta reviews your app. Lets its reviewers sign in at `/auth/login?reviewer=1` without Google. [Invite this address](/self-host/invite-people) first. | You |
+| `REVIEWER_PASSWORD` | The password for that address, at least 24 characters. Make one with `openssl rand -hex 24`. Remove both after the review. | You |
 
 ## Database
 

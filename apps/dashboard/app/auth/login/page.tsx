@@ -4,12 +4,17 @@ import { Message } from '../../../components/bits';
 import { Logo } from '../../../components/nav';
 import { Button } from '../../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card';
+import { Input } from '../../../components/ui/input';
+import { Label } from '../../../components/ui/label';
+import { reviewerLogin } from '../../../lib/studio';
+import { signInReviewer } from '../actions';
 
 const ERRORS: Record<string, string> = {
   expired: 'That sign-in expired. Try again.',
   cancelled: 'Sign-in was cancelled.',
   failed: 'Google couldn’t complete the sign-in. Try again.',
   denied: 'Glacier is invite-only for now, and that Google account hasn’t been invited.',
+  reviewer: 'That email or password is wrong.',
 };
 
 /** shadcn login-03: where the demo banner's Sign in leads, sign-out lands and failed sign-ins return. */
@@ -21,7 +26,7 @@ export default function Page({ searchParams }: PageProps<'/auth/login'>) {
         <Card>
           <CardHeader className="text-center">
             <CardTitle className="text-xl font-semibold tracking-tight">Welcome back</CardTitle>
-            <CardDescription>Sign in with your Google account</CardDescription>
+            <CardDescription>Sign in to your workspace</CardDescription>
           </CardHeader>
           <CardContent>
             <Suspense fallback={<Google href="/auth/google" />}><Form searchParams={searchParams} /></Suspense>
@@ -37,13 +42,24 @@ export default function Page({ searchParams }: PageProps<'/auth/login'>) {
 }
 
 async function Form({ searchParams }: Pick<PageProps<'/auth/login'>, 'searchParams'>) {
-  const { next, error, signedOut } = await searchParams;
+  const { next, error, signedOut, reviewer } = await searchParams;
   const message = typeof error === 'string' ? ERRORS[error] : signedOut ? 'You’re signed out.' : undefined;
   return (
     <div className="flex flex-col gap-4">
       <Message ok={!error} className="text-center">{message}</Message>
-      <Google href={typeof next === 'string' ? `/auth/google?${new URLSearchParams({ next })}` : '/auth/google'} />
+      {reviewer && reviewerLogin() ? <Reviewer /> : <Google href={typeof next === 'string' ? `/auth/google?${new URLSearchParams({ next })}` : '/auth/google'} />}
     </div>
+  );
+}
+
+/** At /auth/login?reviewer=1, the address Meta's app reviewers get. */
+function Reviewer() {
+  return (
+    <form action={signInReviewer} className="flex flex-col gap-4">
+      <Label className="flex-col items-stretch gap-1.5">Email<Input name="email" type="email" required autoComplete="username" className="font-normal" /></Label>
+      <Label className="flex-col items-stretch gap-1.5">Password<Input name="password" type="password" required autoComplete="current-password" className="font-normal" /></Label>
+      <Button type="submit" size="lg" className="w-full">Sign in</Button>
+    </form>
   );
 }
 
