@@ -235,7 +235,7 @@ await test('a channel that is off or signed out sends nothing', async t => {
   assert.equal(platforms.requests, 0);
 });
 
-await test('a post stops trying after six failures, and asks a person', async t => {
+await test('a post stops trying after six tries, and asks a person', async t => {
   const platforms = new Platforms(), id = await add(studio, 'youtube', 'down');
   t.mock.method(globalThis, 'fetch', async () => { platforms.requests++; return new Response(null, { status: 503 }); });
   for (let run = 0; run < 10; run++) {
