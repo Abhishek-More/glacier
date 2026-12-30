@@ -52,3 +52,17 @@ On Vercel, put your own secret and address in their place.
 ## If the timer was down
 
 Posts that are up to an hour late go out when the timer is back. Later ones are marked **Failed**, so old posts don't all go out at once. You can [retry them or pick a new time](/use/fix-a-failed-post).
+
+## Run jobs outside the dashboard
+
+The optional Node 24 worker serves the same four authenticated GET endpoints. The timer still decides when to run them.
+Build it from the repository root with `docker build -f deploy/Dockerfile --target worker -t glacier-worker .`.
+For a local test, run `docker run --rm --env-file worker.env -p 127.0.0.1:8080:8080 glacier-worker`.
+
+- Supply the dashboard's `DATABASE_URL`, `TOKEN_KEY`, `CRON_SECRET`, channel credentials, storage settings and any enabled AI, email and cost provider settings through your host's secret store. Use the same database and bucket. Keep the sign-in secret on the dashboard.
+- With local storage, mount the same uploads volume at `UPLOAD_DIRECTORY` and set `GLACIER_MEDIA_ORIGIN` to the dashboard's internal origin, such as `http://dashboard:3000`. Keep `MEDIA_URL` public. Use R2 for Cloud Run.
+- On Cloud Run use a request-based service, minimum instances 0, a timeout of at least 300 seconds and a small maximum instance count. Allow the timer to reach the HTTPS service. Glacier checks the bearer secret on every job. Only `/healthz` is public and it checks the process only.
+- Point the existing timer's `GLACIER_URL` at the worker origin instead of the dashboard and redeploy the timer. Run one scheduler. Keep the dashboard as the target to roll back. For a Vercel-only installation the existing dashboard endpoints still work.
+- Check the worker's structured job logs and Settings → System health. The hourly costs tick also cleans up expired files and sign-ins, even without cost credentials. Keep it scheduled.
+
+Each publish tick checks Postgres directly, so frequent ticks can keep a sleeping database active. Budget for database time and outbound video traffic.

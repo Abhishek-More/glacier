@@ -21,7 +21,8 @@ const TAKE_MS = 60_000;
 function readable(url: string) {
   const { UPLOAD_DIRECTORY, MEDIA_URL, PORT } = process.env;
   if (!UPLOAD_DIRECTORY || !MEDIA_URL || !url.startsWith(`${MEDIA_URL}/`)) return url;
-  return `http://127.0.0.1:${PORT || 3000}/media${url.slice(MEDIA_URL.length)}`;
+  const origin = process.env.GLACIER_MEDIA_ORIGIN || `http://127.0.0.1:${PORT || 3000}`;
+  return `${origin}/media${url.slice(MEDIA_URL.length)}`;
 }
 
 /** Sets a live post's cover, or says why it couldn't. Never throws: nothing about a cover may fail or repeat a post that is out. */

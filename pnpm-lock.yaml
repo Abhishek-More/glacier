@@ -147,6 +147,9 @@ importers:
       '@glacier/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@glacier/publisher':
+        specifier: workspace:*
+        version: link:../../packages/publisher
       '@glacier/storage':
         specifier: workspace:*
         version: link:../../packages/storage

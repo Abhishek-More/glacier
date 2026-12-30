@@ -5,7 +5,7 @@ import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { mcp } from '@better-auth/mcp';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
-import { and, eq, lt, notExists, sql } from '@glacier/database';
+import { and, eq, notExists, sql } from '@glacier/database';
 import * as tables from '@glacier/database/schema';
 import { betterAuth, type BetterAuthPlugin } from 'better-auth';
 import { createAuthEndpoint, createAuthMiddleware } from 'better-auth/api';
@@ -109,17 +109,6 @@ export function signedQuery(params: URLSearchParams) {
 
 /** An AI app's request as it arrived, or null if it was changed or is over. */
 export const appRequest = async (query: string | null) => query && await verifyOAuthQueryParams(query, secret!).catch(() => false) ? new URLSearchParams(query) : null;
-
-/** Clears what is over, which nothing else does. Apps that registered and were never allowed go after a day. */
-export async function sweepSignIns() {
-  const db = systemDb();
-  const { sessionInBetter_auth: sessions, verificationInBetter_auth: checks, oauthRefreshTokenInBetter_auth: refresh, oauthClientInBetter_auth: clients, oauthConsentInBetter_auth: consents } = tables;
-  const now = sql`now()`;
-  await db.delete(sessions).where(lt(sessions.expiresAt, now));
-  await db.delete(checks).where(lt(checks.expiresAt, now));
-  await db.delete(refresh).where(lt(refresh.expiresAt, now));
-  await db.delete(clients).where(and(lt(clients.createdAt, sql`now() - interval '1 day'`), notExists(db.select({ id: consents.id }).from(consents).where(eq(consents.clientId, clients.clientId)))));
-}
 
 const once = <T>(make: () => T) => { let made: T | undefined; return () => made ??= make(); };
 
