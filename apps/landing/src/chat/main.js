@@ -3,7 +3,7 @@
 import { asked, checked, CONVERSATIONS, finished, receipt } from './conversations.js';
 
 const section = document.querySelector('.talk'), $ = selector => section.querySelector(selector);
-const thread = $('.thread'), messages = $('.messages'), box = $('.box'), line = $('.box p'), penguin = $('.penguin'), pills = [...section.querySelectorAll('.pills button')];
+const app = $('.window'), thread = $('.thread'), messages = $('.messages'), box = $('.box'), line = $('.box p'), penguin = $('.penguin'), pills = [...section.querySelectorAll('.pills button')];
 const moving = matchMedia('(prefers-reduced-motion: no-preference)').matches;
 
 let current = 0, playing = 0;
@@ -27,6 +27,7 @@ const clear = () => {
   messages.style.translate = '';
   type();
   box.classList.remove('typing');
+  app.classList.add('fresh'); // the message box waits in the middle, like in a new chat
 };
 
 async function play(n) {
@@ -38,11 +39,11 @@ async function play(n) {
   };
   current = n;
   pills.forEach((pill, i) => { pill.ariaPressed = String(i === n); });
-  clear();
   if (!moving) {
     messages.innerHTML = finished(CONVERSATIONS[n]);
     return follow();
   }
+  clear();
 
   messages.ariaBusy = 'true'; // so it's read out once, when it's complete
   if (!await wait(350)) return;
@@ -55,6 +56,7 @@ async function play(n) {
   }
   if (!await wait(450)) return;
   clear();
+  app.classList.remove('fresh'); // and glides down once it's sent
   add(messages, asked(CONVERSATIONS[n]));
   if (!await wait(400)) return;
 
@@ -81,6 +83,9 @@ async function play(n) {
 
 pills.forEach((pill, i) => pill.addEventListener('click', () => {
   messages.ariaLive = 'polite'; // not for the one that plays by itself
+  // On phones the buttons are below the window, which may have scrolled away.
+  const { top, bottom } = app.getBoundingClientRect(), middle = (top + bottom) / 2;
+  if (middle < 120 || middle > innerHeight - 120) app.scrollIntoView({ block: 'center', behavior: moving ? 'smooth' : 'auto' });
   void play(i);
 }));
 messages.addEventListener('click', e => {
@@ -94,15 +99,17 @@ messages.addEventListener('click', e => {
   if (yes && moving) penguin.classList.add('cheering');
 });
 penguin.addEventListener('animationend', () => penguin.classList.remove('cheering'));
-new ResizeObserver(follow).observe(thread);
+const sizes = new ResizeObserver(follow);
+sizes.observe(thread);
+sizes.observe(messages); // pictures and the font can arrive late
 
-// Start when it's in view, unless you're already past it
+// Start once the message box is in view, so you see it being typed, unless you're already past it
 if (moving && thread.getBoundingClientRect().bottom >= 0) {
   clear();
   const watch = new IntersectionObserver(([e]) => {
     if (!e.isIntersecting) return;
     watch.disconnect();
     if (!playing) void play(0);
-  }, { threshold: 0.4 });
-  watch.observe(thread);
+  }, { threshold: 1, rootMargin: '0px 0px -8%' });
+  watch.observe(box);
 }
