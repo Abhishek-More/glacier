@@ -12,6 +12,7 @@ import { accounts, bankFor, seenSettings, sharedSettings, type Account } from '.
 import { choices } from '../../../lib/connections';
 import { isStudio, UUID } from '../../../lib/data';
 import { compact, count, platform, zoneLabel } from '../../../lib/format';
+import { plan } from '../../../lib/plan';
 import { channels, settle, type Channel } from '../../../lib/posts';
 import { can } from '../../../lib/studio';
 import { zone } from '../../../lib/zone';
@@ -64,8 +65,8 @@ const differences = (rows: Account[]) => SETTINGS.filter(([, of]) => new Set(row
   .map(([name, of]) => `${name}: ${rows.map(r => `${platform(r.platform).name} ${of(r)}`).join(', ')}`).join('. ') || null;
 
 async function Detail({ brand, brands }: { brand: Brand; brands: Brand[] }) {
-  const [connected, scheduled, settings, bank, studio, owner, editor, timeZone] = await Promise.all([
-    settle(channels()), settle(upcoming()), accounts(brand.id), bankFor({ brand: brand.id }), isStudio(), can('owner'), can('editor'), zone(),
+  const [connected, scheduled, settings, bank, studio, owner, editor, timeZone, { sorts }] = await Promise.all([
+    settle(channels()), settle(upcoming()), accounts(brand.id), bankFor({ brand: brand.id }), isStudio(), can('owner'), can('editor'), zone(), plan(),
   ]);
   const times = brand.channels.flatMap(c => scheduled?.get(c.id)?.next.getTime() ?? []);
   const when = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -102,7 +103,7 @@ async function Detail({ brand, brands }: { brand: Brand; brands: Brand[] }) {
     </Group>
 
     <Group id="comments" title="Comments" detail={`The same for all of ${brand.name}’s channels.`}>
-      {shared ? <Comments key={seen} brand={brand} settings={shared} seen={seen} where={names(settings)} editor={editor}
+      {shared ? <Comments key={seen} brand={brand} settings={shared} seen={seen} where={names(settings)} sorts={sorts} editor={editor}
         differ={differences(settings)} />
         : <p className="px-3.5 py-3 text-muted-foreground">{brand.channels.length ? 'Comments turn on within 15 minutes, once Glacier has checked the new channel.' : 'Connect a channel first.'}</p>}
       <Row title="First comment and replies" detail={bank?.bank ? bank.bank.approved_at ? 'Approved' : 'Draft. Nothing is sent until it’s approved.' : 'Nothing written yet.'}>

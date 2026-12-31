@@ -1,12 +1,13 @@
 import 'server-only';
 import { desc, sql } from '@glacier/database';
+import type { Plan } from '@glacier/database/plans';
 import { members } from '@glacier/database/schema';
 import { isStudio, read } from './data';
 import { systemDb } from './db';
 import { isDemo, session, type Role } from './session';
 
 export type Person = {
-  id: string; email: string; invited: Date; joined: Date | null; channels: number; posts: number;
+  id: string; email: string; plan: Plan; invited: Date; joined: Date | null; channels: number; posts: number;
   spent: number; budget: number; stored: number; limit: number;
 };
 
@@ -17,7 +18,7 @@ export const managesPeople = async () => (await session())?.role === 'owner' && 
 export async function people() {
   if (!await managesPeople()) return null;
   return [...await systemDb().execute<Person>(sql`
-    select w.id, w.email, w.created_at as invited, w.joined_at as joined, w.ai_budget::float8 as budget, w.storage_limit::float8 as "limit",
+    select w.id, w.email, w.plan, w.created_at as invited, w.joined_at as joined, w.ai_budget::float8 as budget, w.storage_limit::float8 as "limit",
       (select count(*)::int from accounts where workspace_id = w.id and disconnected_at is null) as channels,
       (select count(*)::int from posts where workspace_id = w.id and state = 'published' and publish_at > now() - interval '30 days') as posts,
       coalesce((select usd from chat_spend where workspace_id = w.id and month = date_trunc('month', now())), 0)::float8 as spent,

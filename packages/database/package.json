@@ -20,6 +20,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./plans": "./src/plans.ts",
     "./schema": "./src/schema.ts"
   }
 }

@@ -4,6 +4,7 @@ import { Unavailable } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { today } from '../../lib/format';
+import { historyDays } from '../../lib/plan';
 import { can } from '../../lib/studio';
 import { Dashboard } from './dashboard';
 import { ExportMenu, FilterMenu } from './filters';
@@ -18,9 +19,9 @@ type Search = Pick<PageProps<'/analytics'>, 'searchParams'>;
 
 /** Once per request, for the header and the page. */
 const load = cache(async (searchParams: Search['searchParams']) => {
-  const query = await searchParams;
+  const [query, days] = await Promise.all([searchParams, historyDays()]);
   const day = today();
-  return { day, report: await loadReport(parseRange(query, day), day, parseFilter(query)) };
+  return { day, days, report: await loadReport(parseRange(query, day, days), day, parseFilter(query)) };
 });
 
 export default function Page({ searchParams }: PageProps<'/analytics'>) {
@@ -34,9 +35,9 @@ async function Loaded({ searchParams }: Search) {
 }
 
 async function Actions({ searchParams }: Search) {
-  const { day, report } = await load(searchParams);
+  const { day, days, report } = await load(searchParams);
   if (!report) return null;
-  return <><FilterMenu options={report.options} today={day} shown={report.brands.length} /><ExportMenu disabled={!report.accounts.length} /></>;
+  return <><FilterMenu options={report.options} today={day} days={days} shown={report.brands.length} /><ExportMenu disabled={!report.accounts.length} /></>;
 }
 
 async function Analytics({ searchParams }: Search) {

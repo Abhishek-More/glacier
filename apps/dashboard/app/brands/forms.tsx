@@ -71,8 +71,8 @@ const MODES: Record<Mode, string> = { off: 'Off', shadow: 'Preview', live: 'Live
  * The settings all of a brand's channels share. `seen` names what they are now, for the server to check, and works as the key.
  * `differ` lists each channel's own while they aren't the same yet. `where` is the platforms that going live covers.
  */
-export function Comments({ brand, settings, seen, differ, where, editor }: {
-  brand: { id: string; name: string }; settings: CommentSettings; seen: string; differ: string | null; where: string; editor: boolean;
+export function Comments({ brand, settings, seen, differ, where, sorts, editor }: {
+  brand: { id: string; name: string }; settings: CommentSettings; seen: string; differ: string | null; where: string; /** The plan lets AI pick replies. */ sorts: boolean; editor: boolean;
 }) {
   const [result, run, pending] = useActionState(saveComments, null);
   const [mode, setMode] = useState(settings.mode);
@@ -95,7 +95,7 @@ export function Comments({ brand, settings, seen, differ, where, editor }: {
       <Row title={<label htmlFor="first">First comment</label>} detail="Posted once on each new post.">
         <Switch id="first" name="first" disabled={!editor} checked={first} onCheckedChange={setFirst} />
       </Row>
-      <Row title={<label htmlFor="replies">Automatic replies</label>} detail="When off, comments wait for you in the inbox.">
+      <Row title={<label htmlFor="replies">Automatic replies</label>} detail={sorts ? 'When off, comments wait for you in the inbox.' : 'Your plan answers exact keywords. Other comments wait for you in the inbox.'}>
         <Switch id="replies" name="replies" disabled={!editor} checked={replies} onCheckedChange={setReplies} />
       </Row>
       <Row title={<label htmlFor="limit">Daily limit</label>} detail="The most Glacier sends on each channel in a day.">

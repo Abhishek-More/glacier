@@ -31,7 +31,7 @@ const COVERED = {
   'app/publishing/tags/actions.ts': { createTag: ['change_tag'], changeTag: ['change_tag'], deleteTag: ['change_tag'] },
   'app/refresh-actions.ts': { refreshPage: 'Only redraws the open page.' },
   'app/settings/actions.ts': {
-    changeStorage: 'Only a human operator can change storage limits.', changeAlerts: ['change_alerts'], changeZone: PERSON, addTeammate: PERSON, changeRole: PERSON, removeTeammate: PERSON, invite: PERSON, removePerson: PERSON,
+    changeStorage: 'Only a human operator can change storage limits.', changePlan: 'Only a human operator can change plans.', changeAlerts: ['change_alerts'], changeZone: PERSON, addTeammate: PERSON, changeRole: PERSON, removeTeammate: PERSON, invite: PERSON, removePerson: PERSON,
   },
 
   'app/.well-known/oauth-authorization-server/route.ts': { GET: APPS },

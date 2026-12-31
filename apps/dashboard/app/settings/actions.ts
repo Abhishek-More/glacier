@@ -1,6 +1,7 @@
 'use server';
 
 import { and, eq, inArray, isNull, ne, reason, refusal, sql } from '@glacier/database';
+import { full, PLANS, type Plan } from '@glacier/database/plans';
 import { alert_settings, members, posts, workspaces } from '@glacier/database/schema';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
@@ -10,6 +11,7 @@ import { owner, write } from '../../lib/data';
 import { systemDb } from '../../lib/db';
 import { zoneLabel } from '../../lib/format';
 import { managesPeople } from '../../lib/people';
+import { planIn } from '../../lib/plan';
 import { expireDue } from '../../lib/queue';
 import { ADMIN } from '../../lib/auth';
 import { session } from '../../lib/session';
@@ -61,7 +63,8 @@ export async function changeZone(name: string): Promise<Result> {
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 // The owner's role never changes here. The database refuses it too; see 046_teams.sql.
 const TeamRole = z.enum(['editor', 'contributor', 'viewer']);
-const TEAM = 50;
+/** How much one member may upload. On beta that is the database's own default; a paid workspace's people share all of its space. */
+const memberStorage = (limits: { storage: number }) => limits === PLANS.beta ? null : limits.storage;
 const taken = (error: unknown) => refusal(error)?.constraint_name === 'members_email_key';
 
 /** Lets a Google account into this workspace. */
@@ -77,10 +80,11 @@ export async function addTeammate(_: Result, form: FormData): Promise<Result> {
       await tx.select({ id: workspaces.id }).from(workspaces).for('update');
       const team = await tx.select({ email: members.email }).from(members);
       if (team.some(m => m.email === email)) return { ok: false, text: `${email} is already on your team.` };
-      if (team.length >= TEAM) return { ok: false, text: `A team can have up to ${TEAM} people. Remove someone first.` };
+      const limits = await planIn(tx);
+      if (team.length >= limits.people) return { ok: false, text: full(limits, 'people') };
       // Before the operator's first sign-in their address isn't in the table yet, and taking it would lock them out.
       if (email === ADMIN) return elsewhere;
-      await tx.insert(members).values({ email, role });
+      await tx.insert(members).values({ email, role, storage_limit: memberStorage(limits) });
       return null;
     });
     if (problem) return problem;
@@ -125,7 +129,7 @@ export async function removeTeammate(_: string, form: FormData): Promise<string>
   return '';
 }
 
-/** The two actions below reach other workspaces, so they are the operator's alone. Returns a problem to show, or ''. */
+/** The actions below reach other workspaces, so they are the operator's alone. Returns a problem to show, or ''. */
 async function notOperator() {
   try { await requireWrite('owner'); } catch (error) { return reason(error); }
   return await managesPeople() ? '' : 'Only the owner of this Glacier can do that.';
@@ -180,6 +184,32 @@ export async function removePerson(_: string, form: FormData): Promise<string> {
     return 'Could not remove them. Nothing was changed. Try again.';
   }
   expireDue();
+  revalidatePath('/settings');
+  return '';
+}
+
+/**
+ * Moves a customer to another plan, with its AI and storage. Nothing they already have goes away: over a limit, they only can't
+ * add more. Returns a problem to show, or ''.
+ */
+export async function changePlan(workspace: string, wanted: string): Promise<string> {
+  const refused = await notOperator();
+  if (refused) return refused;
+  const { data: id } = z.uuid().safeParse(workspace), { data: plan } = z.enum(Object.keys(PLANS) as Plan[]).safeParse(wanted);
+  if (!id || !plan) return 'Reload the page and try again.';
+  const limits = PLANS[plan];
+  try {
+    const found = await systemDb().transaction(async tx => {
+      const { count } = await tx.update(workspaces).set({ plan, ai_budget: limits.ai, storage_limit: limits.storage })
+        .where(and(eq(workspaces.id, id), eq(workspaces.studio, false)));
+      if (count) await tx.update(members).set({ storage_limit: memberStorage(limits) }).where(eq(members.workspace_id, id));
+      return count;
+    });
+    if (!found) return 'This person was already removed.';
+  } catch (error) {
+    console.error('Changing a plan', error);
+    return 'Could not change the plan. Try again.';
+  }
   revalidatePath('/settings');
   return '';
 }

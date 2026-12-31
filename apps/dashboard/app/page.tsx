@@ -9,7 +9,7 @@ import { ORIGIN, studioNeedsLogin } from '../lib/auth';
 import { isDemo } from '../lib/session';
 import { zone } from '../lib/zone';
 import { loadReport } from './analytics/report';
-import { parseRange } from './analytics/range';
+import { MAX_DAYS, parseRange } from './analytics/range';
 import { Fresh } from '../components/shell';
 import { Attention } from './attention';
 import { About, Chat, Sample } from './chat';
@@ -54,7 +54,7 @@ async function Connect() {
 async function sample(): Promise<Message[]> {
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: await zone() });
   const tomorrow = day.format(Date.now() + 86_400_000);
-  const [feed, report] = await Promise.all([posts(today()), loadReport(parseRange({ range: '30' }, today()), today())]);
+  const [feed, report] = await Promise.all([posts(today()), loadReport(parseRange({ range: '30' }, today(), MAX_DAYS), today())]);
   const items = await postItems(new Refs([]), feed.filter(p => day.format(new Date(p.publishDate)) === tomorrow)
     .sort((a, b) => Date.parse(a.publishDate) - Date.parse(b.publishDate)));
   const ranked = report?.accounts.filter(a => a.views != null).slice(0, 6) ?? [];

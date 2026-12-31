@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { loadReport } from '../app/analytics/report';
 import { loadInsights } from '../app/analytics/insights';
-import { parseRange, shift, span } from '../app/analytics/range';
+import { MAX_DAYS, parseRange, shift, span } from '../app/analytics/range';
 import type { Offer } from './assistant-changes';
 import { brandSettings } from './brands';
 import { channelLinks } from './channel-mapping';
@@ -15,6 +15,7 @@ import { platform, today } from './format';
 import { nativeSyncs, videoCounters } from './native-analytics';
 import { channels, excerpt, POST_STATE, postsBetween, postsById, queueHealth, released, settle, timer, type Post } from './posts';
 import { maintenanceHealth, storageSummary } from './people';
+import { historyDays, planUsage } from './plan';
 import { postsIn } from './publishing';
 import type { Role } from './session';
 import { tags } from './tags';
@@ -128,12 +129,15 @@ export const REPORT = {
   tag: text('A post tag. Narrows posts only, not account totals. Null for all.'),
 };
 export async function reportFor({ from, to, brand, platform: network, tag }: z.infer<z.ZodObject<typeof REPORT>>, brands: Directory) {
+  const days = await historyDays();
+  // Without this, the last 30 days would pass for the days that were asked for.
+  if (days < MAX_DAYS && from && from <= shift(today(), -days)) return { error: `This plan shows the last ${days} days, from ${shift(today(), 1 - days)}.` };
   const match = brandOf(brands, brand);
   if (brand && !match) return { error: `No brand called ${brand}.` };
   const known = tag ? await tags() : [];
   const label = known.find(t => t.name.toLowerCase() === tag?.trim().toLowerCase());
   if (tag && !label) return { error: `No tag called ${tag}.${known.length ? ` There are: ${known.map(t => t.name).join(', ')}.` : ''}` };
-  const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today()), today(),
+  const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today(), days), today(),
     { brands: match ? [match.id] : [], platforms: network ? [network] : [], tag: label?.id ?? null });
   if (!report) return { error: "The numbers can't be loaded right now." };
   // The report ignores a filter that names no connected account, which would pass off everything as the answer.
@@ -270,11 +274,12 @@ export const TOOLS = {
     },
   }),
   read_health: tool({
-    doing: 'Checking connections', did: 'Checked connections', about: 'Upload storage usage and limits, and whether publishing, the social accounts, comment checks and analytics are working. While publishing is stopped, nothing scheduled goes out.',
+    doing: 'Checking connections', did: 'Checked connections', about: 'The workspace’s plan with its limits and how much is used, upload storage, and whether publishing, the social accounts, comment checks and analytics are working. While publishing is stopped, nothing scheduled goes out.',
     input: z.object({}),
     async run() {
       const [clock, connected, replies, synced, { when }, queue] = await Promise.all([settle(timer()), settle(channels()), settle(accounts()), settle(nativeSyncs()), dates(), settle(queueHealth())]);
       return {
+        plan: await settle(planUsage()),
         storage_bytes: await settle(storageSummary()),
         maintenance: await settle(maintenanceHealth()),
         queue: queue && { due: queue.due, oldest_due_seconds: queue.oldest_seconds, retrying: queue.retrying,
