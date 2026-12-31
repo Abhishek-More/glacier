@@ -10,7 +10,7 @@ const RISKY = /\b(drop|truncate|delete\s+from|rename|set\s+not\s+null|type\s+\w+
 
 const risky = sql => RISKY.test(sql.replace(/--.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''));
 
-await test('risky migrations are named so that the owner has to approve them', () => {
+await test('risky migrations are named so that they stand out', () => {
   // Everything before 063 ran before this rule.
   const unmarked = files.filter(name => name >= '063' && !name.endsWith('.approve.sql') && risky(readFileSync(new URL(name, dir), 'utf8')));
   assert.deepEqual(unmarked, [], 'Name these NNN_name.approve.sql, or change them so that nothing is dropped, renamed or deleted.');

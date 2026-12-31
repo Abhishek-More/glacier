@@ -21,7 +21,6 @@
 - Never let a test reach YouTube, Meta, Google, OpenAI or Resend. `packages/publisher/publisher.test.mjs` shows how to play them.
 - ✓ A new server action needs a line in `tests/server/roles.test.ts` with the least role that may call it.
 - ✓ New tables and new pages without an id in their address are tested by themselves. A table may need its values in `packages/database/isolation.test.mjs`.
-- A pull request that touches a file in `.github/CODEOWNERS` waits for the owner to approve the check `owner`. Never approve it for them, even if your login can.
 
 What breaks in production is kept in the table `app_errors`, and the owner gets an email the first time. Log a caught error with `console.error('What was being done', error)` so it ends up there.
 
@@ -30,7 +29,7 @@ What breaks in production is kept in the table `app_errors`, and the owner gets 
 - Query with Drizzle, imported from `@glacier/database`, with its tables from `@glacier/database/schema`. Use the builder for plain queries and its `sql` for the rest. A list inside `sql` needs `sql.param(list)`.
 - `packages/database/src/schema.ts` is generated. After adding a migration to `packages/database/db`, run `pnpm migrate`, then `pnpm --filter @glacier/database schema`, against a database of your own. A GitHub check fails when they differ.
 - Migrations run before the new version goes live, so the old one has to work with them too. Add first, and remove in a later pull request once nothing uses it.
-- ✓ A migration that drops, renames, deletes or opens up something is named `NNN_name.approve.sql`, which makes it wait for the owner.
+- ✓ A migration that drops, renames, deletes or opens up something is named `NNN_name.approve.sql`, so it stands out. Ask the owner before merging one, because undoing a deploy doesn't undo it.
 - Signed-out visitors read the `demo` schema, which lacks some columns, so pages they can open select columns by name.
 - Drizzle puts the query in its error messages. Use `reason(error)` for a message that is saved or shown, and `refusal(error)` for the Postgres code or constraint.
 
