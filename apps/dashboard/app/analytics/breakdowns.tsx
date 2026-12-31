@@ -59,7 +59,6 @@ function Brands({ report }: { report: PageReport }) {
   const more = useMore(rows);
   if (!rows.length) return <Empty>No analytics {report.period}.</Empty>;
   const name = (b: Brand) => <Link data-nav-row href={address(params, { brand: b.id })} title={b.name} className={cn(MAIN, 'hover:underline')}>{b.name}</Link>;
-  const legend = 'Green: more views in the last 7 days than the 7 before. Red: fewer. Gray: about the same.';
 
   return (
     <>
@@ -94,8 +93,7 @@ function Brands({ report }: { report: PageReport }) {
           </TableBody>
         </Table>
         <Note>
-          <p>{legend}</p>
-          <Pager pages={pages} noun="brands" />
+          <div className="ml-auto"><Pager pages={pages} noun="brands" /></div>
         </Note>
       </div>
 
@@ -123,7 +121,7 @@ function Brands({ report }: { report: PageReport }) {
           ))}
         </ul>
         <More more={more} noun="brands" />
-        <Note><p>Lines show daily views over 14 days. {legend}</p></Note>
+        <Note><p>Lines show daily views over 14 days.</p></Note>
       </div>
     </>
   );
