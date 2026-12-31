@@ -224,7 +224,10 @@ test('only the operator changes a plan, which brings its AI and storage', async 
   expect(await row()).toEqual(before);
   expect(await as(studio.owner, () => changePlan(owner.workspace, 'creator'))).toBe('');
   expect(await row()).toEqual({ plan: 'creator', ai: 1, storage: 2e9, mine: 2e9 });
-  expect(await as(owner, planUsage)).toMatchObject({ name: 'Creator', brands: { used: 1, limit: 3 }, scheduled_videos: { used: 0, limit: null }, ai_usd_this_month: { used: 0, limit: 1 } });
+  const usage = await as(owner, planUsage);
+  expect(usage).toMatchObject({ name: 'Creator', brands: { used: 1, limit: 3 }, scheduled_videos: { used: 0, limit: null } });
+  // What AI costs is between the operator and OpenAI.
+  expect(JSON.stringify(usage)).not.toMatch(/ai_usd|budget/);
   expect(await as(studio.owner, () => changePlan(owner.workspace, 'beta'))).toBe('');
   expect(await row()).toEqual(before);
 });
