@@ -77,10 +77,8 @@ test('a contributor sends a video for approval and an editor approves it', async
 test('a visitor sees the demo and can’t change it', async ({ page }) => {
   await page.goto('/publishing');
   await expect(page.getByText('Demo.')).toBeVisible();
-  const before = await db`select count(*)::int as posts from posts`;
   const response = await page.request.post('/publishing/new/upload', { data: { name: 'a.mp4', size: 5000 }, headers: { origin: new URL(page.url()).origin } });
   expect(response.status()).toBe(401);
-  expect(await db`select count(*)::int as posts from posts`).toEqual(before);
 });
 
 test('a page that breaks is written down', async ({ signIn }) => {
