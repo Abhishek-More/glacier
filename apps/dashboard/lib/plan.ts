@@ -62,13 +62,12 @@ export async function planUsage() {
   if (await isStudio()) return null;
   return read(async tx => {
     const limits = await planIn(tx);
-    const [used] = await tx.execute<{ brands: number; scheduled: number; people: number; spent: number; ai: number; customer: boolean }>(sql`
+    const [used] = await tx.execute<{ brands: number; scheduled: number; people: number; customer: boolean }>(sql`
       select (select count(*)::int from niches) as brands, ${waiting} as scheduled, (select count(*)::int from members) as people,
-        coalesce((select usd from chat_spend where month = date_trunc('month', now())), 0)::float8 as spent, ai_budget::float8 as ai,
         stripe_customer is not null as customer from workspaces`);
     return {
       name: limits.name, usd_a_month: limits.price, stripe_customer: used.customer, brands: { used: used.brands, limit: most(limits.brands) }, scheduled_videos: { used: used.scheduled, limit: most(limits.scheduled) },
-      people: { used: used.people, limit: most(limits.people) }, ai_usd_this_month: { used: used.spent, limit: used.ai },
+      people: { used: used.people, limit: most(limits.people) },
       analytics_days: Math.min(limits.days, MAX_DAYS), ai_picks_automatic_replies: limits.sorts,
     };
   });

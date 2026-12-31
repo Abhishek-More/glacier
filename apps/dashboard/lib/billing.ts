@@ -22,9 +22,9 @@ const stripe = () => new Stripe(process.env.STRIPE_SECRET_KEY!, { httpClient: St
 
 /** What someone on Free can move to. Empty where nobody can pay. */
 export const forSale = () => billingOn() ? PAID.toReversed().map(plan => {
-  const { name, price, brands, people, ai, storage } = PLANS[plan];
+  const { name, price, brands, people, storage } = PLANS[plan];
   return { plan, name, usd_a_month: price, includes: [`${brands} brands`, ...people > 1 ? [`${people} people`] : [], 'no limit on scheduled videos',
-    'automatic replies picked by AI', '2 years of analytics', `$${ai} of AI a month`, `${storage / 1e9} GB of storage`].join(', ') };
+    'automatic replies picked by AI', '2 years of analytics', `${storage / 1e9} GB of storage`].join(', ') };
 }) : [];
 
 /** The subscription that pays for this customer's plan, or null. While Stripe still retries a failed payment, it counts. */
