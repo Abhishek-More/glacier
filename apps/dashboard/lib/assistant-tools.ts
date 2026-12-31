@@ -4,7 +4,7 @@ import { loadReport } from '../app/analytics/report';
 import { loadInsights } from '../app/analytics/insights';
 import { parseRange, shift, span } from '../app/analytics/range';
 import type { Offer } from './assistant-changes';
-import { brandSettings } from './brands';
+import { brandSettings, postedVideos } from './brands';
 import { channelLinks } from './channel-mapping';
 import { ALERTS } from './alerts';
 import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
@@ -287,10 +287,10 @@ export const TOOLS = {
     },
   }),
   read_brands: tool({
-    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual posting times in the workspace’s time zone and comment settings, which all of its channels share, plus whether comments are paused everywhere, which stops both loading and sending them, and which email alerts are on.",
+    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual posting times in the workspace’s time zone and comment settings, which all of its channels share, plus whether comments are paused everywhere, which stops both loading and sending them, and which email alerts are on. videos_posted is how many videos have been posted through Glacier, over all time, on the channels the brand has now. A video counts once, however many channels it went out on or times it repeated. Null means it couldn’t be read.",
     input: z.object({}),
     async run(_, { brands }) {
-      const [setup, control, alerts, comments] = await Promise.all([brandSettings(), commentControl(), alertSettings(), accounts()]);
+      const [setup, control, alerts, comments, posted] = await Promise.all([brandSettings(), commentControl(), alertSettings(), accounts(), settle(postedVideos())]);
       const settingsOf = (id: string) => {
         const shared = sharedSettings(comments.filter(a => a.brand_id === id));
         if (!shared) return 'not set up yet';
@@ -298,7 +298,7 @@ export const TOOLS = {
       };
       return { comment_sending_paused: control.paused,
         email_alerts: Object.fromEntries(ALERTS.map(a => [a.key, !!alerts?.[a.key]])), brands: setup.map(b => ({
-        brand: b.name, comments: settingsOf(b.id), link: `/brands/${b.id}`, times: b.times, default_caption: b.default_caption, hashtags: b.hashtags,
+        brand: b.name, videos_posted: posted && (posted.get(b.id) ?? 0), comments: settingsOf(b.id), link: `/brands/${b.id}`, times: b.times, default_caption: b.default_caption, hashtags: b.hashtags,
         accounts: brands.find(d => d.id === b.id)?.accounts.map(a => ({ account: a.name, platform: a.platform })),
       })) };
     },

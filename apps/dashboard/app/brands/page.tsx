@@ -8,8 +8,8 @@ import { FilterMenu } from '../../components/filter-menu';
 import { PlatformIcon } from '../../components/platform-icon';
 import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
-import { brandSettings, upcoming, type Brand } from '../../lib/brands';
-import { platform } from '../../lib/format';
+import { brandSettings, postedVideos, upcoming, type Brand } from '../../lib/brands';
+import { count, platform } from '../../lib/format';
 import { channels, settle, type Channel } from '../../lib/posts';
 import { can, studioAccess } from '../../lib/studio';
 import { zone } from '../../lib/zone';
@@ -20,8 +20,8 @@ type Search = Pick<PageProps<'/brands'>, 'searchParams'>;
 
 /** A platform a brand has a channel on. `problem` is what a person has to fix there. */
 type Spot = { platform: string; channel?: Channel; problem?: string; /** Signing in again fixes it. */ expired?: boolean };
-/** `spots` are in the order of PLATFORMS, and `missing` are the platforms without one. */
-type Row = Brand & { spots: Spot[]; missing: string[]; next: Date | null };
+/** `spots` are in the order of PLATFORMS, and `missing` are the platforms without one. `posted` counts videos, and is null when it can't be read. */
+type Row = Brand & { spots: Spot[]; missing: string[]; next: Date | null; posted: number | null };
 
 function spotOf(brand: Brand, key: string, live: Map<string, Channel>): Spot | [] {
   const own = brand.channels.filter(c => c.platform === key), { name } = platform(key);
@@ -43,7 +43,9 @@ const STATUSES: Record<string, { label: string; has: (row: Row) => boolean }> = 
 const load = cache(async (searchParams: Search['searchParams']) => {
   const [access, query] = await Promise.all([studioAccess(), searchParams]);
   const open = access === 'open';
-  const [connected, brands, scheduled, owner, editor] = await Promise.all([settle(channels()), settle(brandSettings()), settle(upcoming()), open && can('owner'), open && can('editor')]);
+  const [connected, brands, scheduled, posted, owner, editor] = await Promise.all([
+    settle(channels()), settle(brandSettings()), settle(upcoming()), settle(postedVideos()), open && can('owner'), open && can('editor'),
+  ]);
   if (!connected || !brands) return { open, query, owner, editor, rows: null, shown: [], loose: [], groups: [] };
   const live = new Map(connected.map(c => [c.id, c]));
   const rows = brands.map((brand): Row => {
@@ -51,6 +53,7 @@ const load = cache(async (searchParams: Search['searchParams']) => {
     return {
       ...brand, spots: PLATFORMS.flatMap(key => spotOf(brand, key, live)), missing: PLATFORMS.filter(key => !brand.channels.some(c => c.platform === key)),
       next: times.length ? new Date(Math.min(...times)) : null,
+      posted: posted && (posted.get(brand.id) ?? 0),
     };
   });
   const network = PLATFORMS.find(key => key === query.platform);
@@ -118,8 +121,9 @@ async function Brands({ searchParams }: Search) {
         <TableHeader>
           <TableRow>
             <TableHead className="pl-4 md:pl-5">Brand</TableHead>
-            <TableHead className={`${COLUMN} w-[28%]`}>Channels</TableHead>
+            <TableHead className={`${COLUMN} w-[22%]`}>Channels</TableHead>
             <TableHead className={`${COLUMN} w-[23%]`}>Status</TableHead>
+            <TableHead className={`${COLUMN} w-[10%] text-right`}>Posted</TableHead>
             <TableHead className="pr-4 text-right md:pr-5 @3xl/main:w-[19%]">Next post</TableHead>
           </TableRow>
         </TableHeader>
@@ -134,6 +138,7 @@ async function Brands({ searchParams }: Search) {
                   <div className="mt-1.5 flex flex-col gap-1.5 text-muted-foreground @3xl/main:hidden">
                     {row.spots.length ? <Icons row={row} /> : 'No channels'}
                     <Problem row={row} owner={owner} />
+                    {row.posted !== null && <span>{count(row.posted, 'video')} posted</span>}
                   </div>
                 </div>
               </div>
@@ -143,6 +148,7 @@ async function Brands({ searchParams }: Search) {
               {owner ? <ConnectMenu brand={row} platforms={row.missing} look={row.spots.length ? 'icon' : 'text'} /> : !row.spots.length && <span className="text-muted-foreground">No channels</span>}
             </div></TableCell>
             <TableCell className={COLUMN}><div className="flex"><Problem row={row} owner={owner} /></div></TableCell>
+            <TableCell className={`${COLUMN} text-right text-muted-foreground tabular-nums`}>{row.posted?.toLocaleString('en-US')}</TableCell>
             <TableCell className="py-2.5 pr-4 text-right align-top md:pr-5 @3xl/main:py-0 @3xl/main:align-middle">{row.next ? <time dateTime={row.next.toISOString()}>{when.format(row.next)}</time> : <span className="text-muted-foreground">Nothing scheduled</span>}</TableCell>
           </TableRow>)}
         </TableBody>
