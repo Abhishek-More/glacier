@@ -1,7 +1,6 @@
 {
   "name": "glacier",
   "private": true,
-  "packageManager": "pnpm@9.15.9",
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
@@ -9,12 +8,16 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "node scripts/test.mjs",
-    "test:browser": "node scripts/test.mjs browser"
+    "test:browser": "node scripts/test.mjs browser",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check"
   },
   "devDependencies": {
+    "oxfmt": "0.85.0",
     "oxlint": "1.100.0",
     "oxlint-tsgolint": "7.1.2000",
     "postgres": "^4.3.0",
     "turbo": "^2.11.17"
-  }
+  },
+  "packageManager": "pnpm@9.15.9"
 }
