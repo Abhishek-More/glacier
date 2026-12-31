@@ -1302,11 +1302,12 @@ export const workspaces = pgTable.withRLS("workspaces", {
 	ai_budget: numeric({ mode: 'number' }).default(3).notNull(),
 	storage_limit: bigint({ mode: 'number' }).default(1000000000).notNull(),
 	time_zone: text().default("America/New_York").notNull(),
+	plan: text().default("beta").notNull(),
 }, (table) => [
 	uniqueIndex("workspaces_studio").using("btree", table.studio.asc().nullsLast()).where(sql`studio`),
 	unique("workspaces_email_key").on(table.email),
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(id = current_workspace())` }),
-check("workspaces_ai_budget_check", sql`(ai_budget >= (0)::numeric)`),check("workspaces_email_check", sql`(email = lower(email))`),check("workspaces_storage_limit_check", sql`(storage_limit >= 0)`),]);
+check("workspaces_ai_budget_check", sql`(ai_budget >= (0)::numeric)`),check("workspaces_email_check", sql`(email = lower(email))`),check("workspaces_plan_check", sql`(plan = ANY (ARRAY['beta'::text, 'free'::text, 'creator'::text, 'team'::text]))`),check("workspaces_storage_limit_check", sql`(storage_limit >= 0)`),]);
 
 export const youtube_daily = pgTable.withRLS("youtube_daily", {
 	integration_id: text().notNull(),

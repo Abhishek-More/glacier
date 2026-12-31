@@ -6,7 +6,7 @@ import { Suspense } from 'react';
 import { Status, type Tone } from '../../components/bits';
 import { Refresh } from '../../components/client';
 import { PlatformIcon } from '../../components/platform-icon';
-import { Column, Row } from '../../components/settings';
+import { Column, Group, Row } from '../../components/settings';
 import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
@@ -17,11 +17,13 @@ import { alertSettings, health, isStudio, owner } from '../../lib/data';
 import { count, ago, platform, today, zoneLabel } from '../../lib/format';
 import { nativeSyncs } from '../../lib/native-analytics';
 import { budgets, maintenanceHealth, managesPeople, people, storageSummary, team } from '../../lib/people';
+import { planUsage } from '../../lib/plan';
 import { channels, posts, queueHealth, settle, timer } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
 import { can, publicOrigin, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { zone, ZONES } from '../../lib/zone';
+import { MAX_DAYS } from '../analytics/range';
 import { connectHref } from '../brands/connection';
 import { Alerts } from './alerts';
 import { Checked } from './client';
@@ -85,7 +87,7 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
   const [alerts, email, studio, local, manages] = await Promise.all([
     settle(alertSettings()), isDemo().then(demo => demo ? null : settle(owner())), settle(isStudio()), zone(), can('owner'),
   ]);
-  const storage = await settle(storageSummary());
+  const [storage, plan] = await Promise.all([settle(storageSummary()), settle(planUsage())]);
   const mb = (bytes: number) => (bytes / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 });
   return <Frame view="general"><Column>
     <section>
@@ -98,6 +100,7 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
         </Row>
       </div>
     </section>
+    {plan && <Plan plan={plan} />}
     {storage && <section>
       <h2 className="text-base font-semibold">Storage</h2>
       <div className="mt-3 divide-y rounded-lg border bg-card">
@@ -109,6 +112,18 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
     {/* The emails go to the owner. */}
     {manages && <Alerts settings={alerts} email={email ?? ''} studio={studio !== false} />}
   </Column></Frame>;
+}
+
+function Plan({ plan }: { plan: NonNullable<Result<typeof planUsage>> }) {
+  const of = ({ used, limit }: { used: number; limit: number | null }) => limit === null ? `${used}, no limit` : `${used} of ${limit}`;
+  const { used, limit } = plan.ai_usd_this_month;
+  const rows = [
+    ['Brands', of(plan.brands)], ['Scheduled videos', of(plan.scheduled_videos)], ['People', of(plan.people)], ['AI this month', `$${used.toFixed(2)} of $${limit.toFixed(2)}`],
+    ['Analytics', plan.analytics_days === MAX_DAYS ? 'Last 2 years' : `Last ${plan.analytics_days} days`], ['Automatic replies', plan.ai_picks_automatic_replies ? 'Keywords and AI' : 'Exact keywords'],
+  ];
+  return <Group title={`${plan.name} plan`} detail={plan.name === 'Beta' ? 'Free while Glacier is in beta.' : 'If you go over a limit, you keep what you have but can’t add more.'}>
+    {rows.map(([title, value]) => <Row key={title} title={title}><span className="tabular-nums">{value}</span></Row>)}
+  </Group>;
 }
 
 async function Health() {

@@ -5,6 +5,7 @@ import { savedChannels } from './channel-mapping';
 import { adoptSettings } from './comments';
 import { brandName, read } from './data';
 import { chartColor, platform } from './format';
+import { brandLimit } from './plan';
 import { isDemo } from './session';
 import { zone } from './zone';
 
@@ -70,11 +71,13 @@ export async function postedVideos() {
     .map(row => [row.id, row.videos])));
 }
 
-/** Makes a brand. Null when there already is one with this name. */
-export async function addBrand(tx: Tx, name: string) {
-  if (await nameTaken(tx, name)) return null;
+/** Makes a brand. Returns its id, or a problem to show. */
+export async function addBrand(tx: Tx, name: string): Promise<{ id: string } | { problem: string }> {
+  if (await nameTaken(tx, name)) return { problem: taken(name) };
+  const problem = await brandLimit(tx);
+  if (problem) return { problem };
   const [made] = await tx.insert(niches).values({ slug: sql`gen_random_uuid()::text`, name, brand_name: name, voice: '' }).returning({ id: niches.id });
-  return made.id;
+  return made;
 }
 
 export async function nameTaken(tx: Tx, name: string, except: string | null = null) {
@@ -98,8 +101,9 @@ export async function moveToBrand(tx: Tx, id: string, to: { id: string } | { nam
   if (!account) return 'This channel is no longer connected.';
   const [old] = await tx.select({ niche_id: channels.niche_id }).from(channels).where(eq(channels.integration_id, id));
   if ('id' in to && old?.niche_id === to.id) return '';
-  const brand = 'name' in to ? await addBrand(tx, to.name) : to.id;
-  if (!brand) return taken((to as { name: string }).name);
+  const target = 'name' in to ? await addBrand(tx, to.name) : to;
+  if ('problem' in target) return target.problem;
+  const brand = target.id;
   const problem = await noRoom(tx, brand, account.platform);
   if (problem) return problem;
   const [channel] = await tx.insert(channels).values({ niche_id: brand, platform: account.platform, integration_id: id, automated: false })

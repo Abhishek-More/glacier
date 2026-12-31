@@ -7,6 +7,7 @@ import { write } from '../../lib/data';
 import { platform } from '../../lib/format';
 import { asset } from '../../lib/media-assets';
 import { platformOptions, PostOptions } from '../../lib/post-options';
+import { scheduleLimit } from '../../lib/plan';
 import { editProblem, LEAD_MS, mayChange, postProblem, same, textProblem, type Operation } from '../../lib/post-rules';
 import { postRows, toPost } from '../../lib/posts';
 import { expireDue, keepUploads, syncVideo } from '../../lib/queue';
@@ -118,7 +119,12 @@ async function run<T>(schema: z.ZodType<T>, input: unknown, fallback: string, wo
   let message: string;
   try {
     const editor = await can('editor');
-    message = await write(tx => work(tx, parsed.data, editor));
+    message = await write(async tx => {
+      const over = await scheduleLimit(tx), done = await work(tx, parsed.data, editor);
+      const problem = await over();
+      if (problem) throw new Refuse(problem);
+      return done;
+    });
   } catch (error) {
     if (refusal(error)?.code === 'P0601') return fail('This video expired. Replace it before scheduling or retrying.');
     if (error instanceof Refuse) return fail(error.message);

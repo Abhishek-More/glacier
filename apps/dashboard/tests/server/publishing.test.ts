@@ -1,8 +1,13 @@
-// What may be posted where, and by whom.
+// What may be posted where, by whom, and how much of it a plan allows.
 import { randomUUID } from 'node:crypto';
+import { PLANS, type Plan } from '@glacier/database/plans';
 import { beforeAll, expect, test } from 'vitest';
-import { changePost, saveVideo } from '../../app/publishing/actions';
+import { parseRange } from '../../app/analytics/range';
+import { createBrand, moveChannel } from '../../app/brands/actions';
+import { changePost, changePosts, saveVideo } from '../../app/publishing/actions';
 import { publish } from '../../app/publishing/new/actions';
+import { addTeammate, changePlan } from '../../app/settings/actions';
+import { historyDays, planUsage } from '../../lib/plan';
 import type { PublishRequest } from '../../lib/publish';
 import type { Role } from '../../lib/session';
 import { as, brand, db, team, type Person } from './people';
@@ -100,4 +105,122 @@ test('a post that is going out can’t be changed', async () => {
   const current = await again(row);
   for (const operation of ['publish', 'draft', 'cancel'] as const) expect(await change(ours.owner, current, operation)).toMatchObject({ ok: false });
   expect(await again(row)).toMatchObject({ state: 'publishing' });
+});
+
+const HOUR = 3_600_000;
+const later = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
+const form = (fields: Record<string, string>) => {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  return data;
+};
+/** A workspace on this plan, with one brand that can post. */
+async function customer(name: string, plan: Plan) {
+  const people = await team(name), own = await brand(people.owner, name);
+  await db`delete from members where workspace_id = ${people.owner.workspace} and role <> 'owner'`;
+  await db`update workspaces set plan = ${plan} where id = ${people.owner.workspace}`;
+  const schedule = (more: Partial<PublishRequest> = {}) => as(people.owner, () => publish(request({
+    source: { uploadId: own.upload }, brandId: own.id, type: 'schedule', date: later(1), destinations: [{ ...request().destinations[0], id: own.channel }], ...more,
+  })));
+  const rows = () => db<Row[]>`select id, state, publish_at, xmin::text as version from posts where workspace_id = ${people.owner.workspace} order by publish_at, id`;
+  return { ...own, owner: people.owner, schedule, rows };
+}
+
+test('the free plan keeps ten videos scheduled at a time', async () => {
+  const { owner, schedule, rows } = await customer('free-queue', 'free');
+  for (let i = 1; i <= 9; i++) expect(await schedule({ date: later(i) })).toMatchObject({ ok: true });
+  // Two at once can't both take the last place.
+  const last = await Promise.all([schedule({ date: later(10) }), schedule({ date: later(11) })]);
+  expect(last.filter(r => r.ok)).toHaveLength(1);
+  expect(last.find(r => !r.ok)?.message).toBe('The Free plan includes 10 scheduled videos at a time. Creator has no limit.');
+  expect(await rows()).toHaveLength(10);
+
+  // Drafts and what goes out now don't count, but a draft can't slip into the schedule.
+  expect(await schedule({ type: 'now' })).toMatchObject({ ok: true });
+  expect(await schedule({ type: 'draft', date: later(20) })).toMatchObject({ ok: true });
+  const draft = (await rows()).find(r => r.state === 'draft')!, seen = { id: draft.id, version: draft.version, date: draft.publish_at.toISOString() };
+  const words = { title: 'A title', caption: '', visibility: 'public' as const, madeWithAi: false, options: {} };
+  for (const slip of [
+    () => changePost({ ...seen, operation: 'schedule' }), () => changePosts({ posts: [seen], operation: 'schedule' }),
+    () => saveVideo({ posts: [{ id: seen.id, version: seen.version, words }], schedule: true }),
+  ]) expect(await as(owner, slip)).toMatchObject({ ok: false, message: expect.stringContaining('The Free plan includes 10') });
+  expect((await rows()).filter(r => r.state === 'draft')).toHaveLength(1);
+
+  // Taking one out makes room.
+  const first = (await rows()).find(r => r.state === 'queued' && +r.publish_at > Date.now() + HOUR / 2)!;
+  expect(await change(owner, first, 'cancel')).toMatchObject({ ok: true });
+  expect(await change(owner, draft, 'schedule')).toMatchObject({ ok: true });
+});
+
+test('repeats count one by one, and a video on several channels once', async () => {
+  const { owner, id, channel, schedule, rows } = await customer('free-repeat', 'free');
+  expect(await schedule({ repeat: { every: 7, times: 11 } })).toMatchObject({ ok: false });
+  expect(await rows()).toHaveLength(0);
+  const [{ id: second }] = await db`insert into accounts (workspace_id, platform, external_id, name) values (${owner.workspace}, 'facebook', 'free-repeat-fb', 'fb') returning id`;
+  await db`insert into channels (niche_id, platform, integration_id) values (${id}, 'facebook', ${second})`;
+  const both = [channel, second].map(id => ({ ...request().destinations[0], id }));
+  expect(await schedule({ repeat: { every: 7, times: 10 }, destinations: both })).toMatchObject({ ok: true });
+  expect(await rows()).toHaveLength(20);
+});
+
+test('beta and paid plans schedule without a limit', async () => {
+  for (const plan of ['beta', 'creator', 'team'] as const) {
+    const { schedule, rows } = await customer(`${plan}-queue`, plan);
+    expect(await schedule({ repeat: { every: 7, times: 12 } })).toMatchObject({ ok: true });
+    expect(await rows()).toHaveLength(12);
+  }
+});
+
+test('a smaller plan keeps what is scheduled, and it can still be moved', async () => {
+  const { owner, schedule, rows } = await customer('downgraded', 'beta');
+  await schedule({ repeat: { every: 7, times: 12 } });
+  await db`update workspaces set plan = 'free' where id = ${owner.workspace}`;
+  expect(await change(owner, (await rows())[0], 'schedule', { at: later(5) })).toMatchObject({ ok: true });
+  expect((await rows()).filter(r => r.state === 'queued')).toHaveLength(12);
+  expect(await schedule()).toMatchObject({ ok: false });
+});
+
+test('a plan limits brands and people', async () => {
+  for (const [plan, brands, people] of [['free', 1, 1], ['creator', 3, 1], ['team', 10, 10]] as const) {
+    const { owner, channel } = await customer(`${plan}-size`, plan);
+    for (let i = 1; i < brands; i++) expect(await as(owner, () => createBrand(form({ name: `Brand ${i}` })))).toHaveProperty('id');
+    const refused = { problem: expect.stringContaining(`The ${PLANS[plan].name} plan includes ${brands} brand`) };
+    expect(await as(owner, () => createBrand(form({ name: 'One more' })))).toEqual(refused);
+    expect(await as(owner, () => moveChannel(form({ id: channel, brand: 'new', name: 'Another way' })))).toEqual(refused.problem);
+    expect(await db`select from niches where workspace_id = ${owner.workspace}`).toHaveLength(brands);
+
+    const invite = (i: number) => as(owner, () => addTeammate(null, form({ email: `mate${i}@${plan}-size.test`, role: 'editor' })));
+    for (let i = 1; i < people; i++) expect(await invite(i)).toMatchObject({ ok: true });
+    expect(await invite(99)).toMatchObject({ ok: false, text: expect.stringContaining(`The ${PLANS[plan].name} plan includes ${people} `) });
+    expect(await db`select from members where workspace_id = ${owner.workspace}`).toHaveLength(people);
+  }
+});
+
+test('the free plan reads 30 days of analytics, and beta two years', async () => {
+  const free = await customer('free-history', 'free'), beta = await customer('beta-history', 'beta');
+  const [short, long] = [await as(free.owner, historyDays), await as(beta.owner, historyDays)];
+  expect([short, long]).toEqual([30, 730]);
+  const today = '2026-12-31', first = '2026-12-02';
+  for (const query of [{ range: '365' }, { range: '90' }, { from: '2026-12-01', to: today }]) expect(parseRange(query, today, short)).toMatchObject({ key: '30', from: first });
+  expect(parseRange({ from: first, to: today }, today, short)).toMatchObject({ key: 'custom', from: first });
+  for (const compare of ['year', 'month', '2025-01-01']) expect(parseRange({ compare }, today, short).compare).toMatchObject({ key: 'previous' });
+  expect(parseRange({ range: '365', compare: 'year' }, today, long)).toMatchObject({ key: '365', compare: { key: 'year' } });
+});
+
+test('only the operator changes a plan, which brings its AI and storage', async () => {
+  const { owner } = await customer('upgraded', 'beta'), studio = await team('operator', true);
+  const row = async () => (await db`select w.plan, w.ai_budget::float8 as ai, w.storage_limit::float8 as storage, m.storage_limit::float8 as mine
+    from workspaces w join members m on m.workspace_id = w.id where w.id = ${owner.workspace} and m.role = 'owner'`)[0];
+  const before = { plan: 'beta', ai: 3, storage: 1e9, mine: null };
+  expect(await row()).toEqual(before);
+  expect(await as(owner, () => changePlan(owner.workspace, 'team'))).toMatch(/Only the owner of this Glacier/);
+  expect(await as(studio.editor, () => changePlan(owner.workspace, 'team'))).not.toBe('');
+  expect(await as(studio.owner, () => changePlan(owner.workspace, 'gold'))).not.toBe('');
+  expect(await as(studio.owner, () => changePlan(studio.owner.workspace, 'free'))).not.toBe('');
+  expect(await row()).toEqual(before);
+  expect(await as(studio.owner, () => changePlan(owner.workspace, 'creator'))).toBe('');
+  expect(await row()).toEqual({ plan: 'creator', ai: 1, storage: 2e9, mine: 2e9 });
+  expect(await as(owner, planUsage)).toMatchObject({ name: 'Creator', brands: { used: 1, limit: 3 }, scheduled_videos: { used: 0, limit: null }, ai_usd_this_month: { used: 0, limit: 1 } });
+  expect(await as(studio.owner, () => changePlan(owner.workspace, 'beta'))).toBe('');
+  expect(await row()).toEqual(before);
 });

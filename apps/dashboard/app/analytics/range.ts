@@ -31,7 +31,8 @@ export function span({ from, to }: Span) {
   return `${start} – ${from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : end}${year}`;
 }
 
-export function presets(today: string) {
+/** `days` is how far back the plan lets a range start. */
+export function presets(today: string, days: number) {
   const month = `${today.slice(0, 8)}01`;
   const lastMonth = shift(month, -1);
   return [
@@ -42,7 +43,7 @@ export function presets(today: string) {
     { key: '90', label: 'Last 90 days', from: shift(today, -89), to: today },
     { key: '365', label: 'Last 12 months', from: shift(today, -364), to: today },
     { key: '730', label: 'Last 2 years', from: shift(today, 1 - MAX_DAYS), to: today },
-  ];
+  ].filter(p => p.from > shift(today, -days));
 }
 
 const valid = (day: unknown): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
@@ -61,13 +62,16 @@ function comparison(range: Span, value: unknown): Compare | null {
 
 type Query = Record<string, string | string[] | undefined>;
 
-/** Reads ?range= or ?from=&to=, and ?compare=. Anything invalid falls back to the last 30 days. */
-export function parseRange(query: Query, today: string): Range {
+/**
+ * Reads ?range= or ?from=&to=, and ?compare=. Anything invalid falls back to the last 30 days, and so does what starts more than
+ * `days` ago; see historyDays(). With a shorter history, a range is only measured against the days right before it.
+ */
+export function parseRange(query: Query, today: string, days: number): Range {
   const { from, to } = query;
-  const options = presets(today);
-  const range = valid(from) && valid(to) && from <= to && to <= today && from > shift(today, -MAX_DAYS)
+  const options = presets(today, days);
+  const range = valid(from) && valid(to) && from <= to && to <= today && from > shift(today, -days)
     ? { key: 'custom', label: 'Custom range', from, to } : options.find(p => p.key === query.range) ?? options[1];
-  return { ...range, compare: comparison(range, query.compare) };
+  return { ...range, compare: comparison(range, days < MAX_DAYS && query.compare !== '0' ? undefined : query.compare) };
 }
 
 /** An address's parameters the way a page receives them. */

@@ -211,6 +211,7 @@ export async function classify(text, replies, budget) {
   if (!intents.size) return 'REVIEW';
   const hit = keywords.get(folded);
   if (hit) return hit;
+  if (budget && !await budget.sorts()) return 'REVIEW';
 
   const choices = [...intents.keys(), 'REVIEW', 'QUARANTINE'];
   const instructions = [

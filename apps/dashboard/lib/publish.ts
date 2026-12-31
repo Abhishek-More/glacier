@@ -8,6 +8,7 @@ import { currentLinks } from './channel-mapping';
 import { write } from './data';
 import { count, platform, zoneLabel } from './format';
 import { asset } from './media-assets';
+import { scheduleLimit } from './plan';
 import { platformOptions, PostOptions } from './post-options';
 import { currentChannels } from './posts';
 import { expireDue, keepUploads, syncVideo } from './queue';
@@ -104,7 +105,12 @@ async function publishPosts(input: PublishRequest, approval: boolean, shown?: st
   if (repeat && times.at(-1)!.getTime() > now + 365 * 86_400_000) return { ok: false, message: 'The last repeat is more than a year from now. Repeat it fewer times.' };
 
   try {
-    await write(tx => add(tx, { ...parsed.data, type }, times, approval));
+    await write(async tx => {
+      const over = type === 'schedule' && await scheduleLimit(tx);
+      await add(tx, { ...parsed.data, type }, times, approval);
+      const problem = over && await over();
+      if (problem) throw new Refuse(problem);
+    });
   } catch (error) {
     if (error instanceof Refuse) return { ok: false, message: error.message, ...(error.already && { already: true }) };
     console.error(error);

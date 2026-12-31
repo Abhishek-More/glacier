@@ -64,10 +64,9 @@ export async function createBrand(form: FormData): Promise<{ id: string } | { pr
   const problem = await denied('editor') || badName(name);
   if (problem) return { problem };
   try {
-    const id = await write(tx => addBrand(tx, name));
-    if (!id) return { problem: taken(name) };
-    revalidatePath('/brands', 'layout');
-    return { id };
+    const made = await write(tx => addBrand(tx, name));
+    if ('id' in made) revalidatePath('/brands', 'layout');
+    return made;
   } catch (error) {
     console.error(error);
     return { problem: 'Could not create the brand. Try again.' };

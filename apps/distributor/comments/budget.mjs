@@ -1,4 +1,5 @@
 import { and, eq, sql } from '@glacier/database';
+import { PLANS } from '@glacier/database/plans';
 import { chat_spend, workspaces } from '@glacier/database/schema';
 
 /**
@@ -6,6 +7,11 @@ import { chat_spend, workspaces } from '@glacier/database/schema';
  * own workspace has no limit here and isn't counted.
  */
 export const budget = (db, workspace) => ({
+  /** Whether AI may pick a reply when no exact keyword does. */
+  async sorts() {
+    const [row] = await db.select({ plan: workspaces.plan, studio: workspaces.studio }).from(workspaces).where(eq(workspaces.id, workspace));
+    return !!row && (row.studio || PLANS[row.plan].sorts);
+  },
   async left() {
     const [row] = await db.select({ ok: sql`${workspaces.studio} or coalesce(${chat_spend.usd}, 0) < ${workspaces.ai_budget}` }).from(workspaces)
       .leftJoin(chat_spend, and(eq(chat_spend.workspace_id, workspaces.id), eq(chat_spend.month, sql`date_trunc('month', now())`)))

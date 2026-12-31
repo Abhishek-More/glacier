@@ -50,15 +50,15 @@ export function ActiveFilters({ options }: { options: Options }) {
   </ul>;
 }
 
-export function FilterMenu({ options, today, shown }: { options: Options; today: string; shown: number }) {
+export function FilterMenu({ options, today, days, shown }: { options: Options; today: string; days: number; shown: number }) {
   const filters = useFilters(options);
   return <FilterFrame count={filters.count} busy={filters.pending} clear={() => filters.go(NONE)} done={`Show ${shown} ${shown === 1 ? 'brand' : 'brands'}`}>
-    <Choices options={options} today={today} filters={filters} />
+    <Choices options={options} today={today} days={days} filters={filters} />
   </FilterFrame>;
 }
 
 /** Each kind of filter shows once there is something to choose between. */
-function Choices({ options, today, filters }: { options: Options; today: string; filters: ReturnType<typeof useFilters> }) {
+function Choices({ options, today, days, filters }: { options: Options; today: string; days: number; filters: ReturnType<typeof useFilters> }) {
   const [every, setEvery] = useState(false);
   const { query, go, brands, platforms, toggleBrand, togglePlatform } = filters;
   // One left over isn't worth a button.
@@ -71,7 +71,7 @@ function Choices({ options, today, filters }: { options: Options; today: string;
   </li>;
   const heading = 'mb-1 text-xs text-muted-foreground';
   return <div className="flex flex-col gap-3.5">
-    <Dates range={parseRange(toQuery(query), today)} today={today} go={go} />
+    <Dates range={parseRange(toQuery(query), today, days)} today={today} days={days} go={go} />
     {options.platforms.length > 1 && <section aria-labelledby="filter-platform">
       <h3 id="filter-platform" className={heading}>Platform</h3>
       <div className="flex gap-2">

@@ -1,6 +1,6 @@
 // What the analytics chart and its comparison make of days that aren't over or reported yet.
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { parseRange, shift } from '../../app/analytics/range';
+import { MAX_DAYS, parseRange, shift } from '../../app/analytics/range';
 import { loadReport } from '../../app/analytics/report';
 import { as, db, team, type Person } from './people';
 
@@ -37,7 +37,7 @@ afterAll(() => { vi.useRealTimers(); });
 
 async function load(query: Record<string, string>, brand?: string) {
   const day = new Date().toISOString().slice(0, 10);
-  const report = await as(owner, () => loadReport(parseRange(query, day), day, { brands: brand ? [brands[brand]] : [], platforms: [], tag: null }));
+  const report = await as(owner, () => loadReport(parseRange(query, day, MAX_DAYS), day, { brands: brand ? [brands[brand]] : [], platforms: [], tag: null }));
   return report!;
 }
 type Loaded = Awaited<ReturnType<typeof load>>;

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import postgres from 'postgres';
 import { open, within, recordUpload, reserveUpload } from '@glacier/database';
+import { classify } from '../comments/ai.mjs';
+import { budget } from '../comments/budget.mjs';
 import { drainCleanup, expireFiles, reconcile } from '../storage.ts';
 
 // Only run against a disposable database. Freeze all changes in an outer transaction
@@ -46,6 +48,25 @@ await test('quota reservations isolate members, workspaces and concurrent upload
     await c`delete from workspaces where id in (${a.id},${b.id})`;
     await c`delete from storage_cleanup where workspace_id in (${a.id},${b.id})`;
     await c`update storage_policy set ${c(before,'capacity','unmanaged','bucket','audited_at')}`;
+  }
+});
+
+await test('without AI sorting, only an exact keyword gets an automatic reply', { skip: !url }, async t => {
+  const c = postgres(url, { onnotice: () => {} }), db = open(c);
+  t.after(() => c.end());
+  const [{ id }] = await c`insert into workspaces (name, plan) values ('plans', 'free') returning id`;
+  try {
+    const replies = [{ intent: 'HOURS', description: 'Asks when we are open', keyword: 'hours', text: 'We open at 9.' }];
+    const sort = text => classify(text, replies, budget(db, id));
+    assert.equal(await sort('Hours'), 'HOURS');
+    assert.equal(await sort('when do you open?'), 'REVIEW');
+    // The other plans get as far as asking the model, which tests have no key for.
+    for (const plan of ['beta', 'creator', 'team']) {
+      await c`update workspaces set plan = ${plan} where id = ${id}`;
+      await assert.rejects(sort('when do you open?'), /OPENAI_API_KEY/);
+    }
+  } finally {
+    await c`delete from workspaces where id = ${id}`;
   }
 });
 
