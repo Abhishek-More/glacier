@@ -5,6 +5,7 @@ import { savedChannels } from './channel-mapping';
 import { adoptSettings } from './comments';
 import { brandName, read } from './data';
 import { chartColor, platform } from './format';
+import { isDemo } from './session';
 import { zone } from './zone';
 
 export type Brand = {
@@ -56,6 +57,18 @@ export const upcoming = () => read(async tx => new Map((await tx
   .select({ id: posts.account_id, queued: count(), next: sql`min(${posts.publish_at})`.mapWith(posts.publish_at) })
   .from(posts).where(and(eq(posts.state, 'queued'), gt(posts.publish_at, sql`now()`))).groupBy(posts.account_id))
   .map(({ id, ...row }) => [id, row])));
+
+/**
+ * How many videos have gone out on each brand's current channels, by brand id. A video counts once, however many channels
+ * or repeats it went out on. Brands with none are left out.
+ */
+export async function postedVideos() {
+  // Uploads have no video id, and are told apart by their file. The demo doesn't show files, and has no uploads.
+  const video = await isDemo() ? posts.video_id : sql`coalesce(${posts.video_id}::text, ${posts.media_url})`;
+  return read(async tx => new Map((await tx.select({ id: channels.niche_id, videos: sql<number>`count(distinct ${video})::int` })
+    .from(posts).innerJoin(channels, eq(channels.integration_id, posts.account_id)).where(eq(posts.state, 'published')).groupBy(channels.niche_id))
+    .map(row => [row.id, row.videos])));
+}
 
 /** Makes a brand. Null when there already is one with this name. */
 export async function addBrand(tx: Tx, name: string) {
