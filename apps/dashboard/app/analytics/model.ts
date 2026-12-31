@@ -37,7 +37,8 @@ export type Chart = {
   /** Lifetime views of posts by the day they went out, because no channel here has daily views. */
   byPost: boolean;
   stacks: Stack[]; by: 'brand' | 'platform';
-  lines: { followers: Series; engagement: Series };
+  /** Everything together. Views and engagement stop, here and in the stacks, at the last day all of their channels have reported. */
+  lines: Record<Metric, Series>;
   /** The comparison, point for point. Empty spots are days some channel has no number for. */
   before: Record<Metric, Series> | null;
 };
@@ -82,6 +83,8 @@ export type Report = {
   options: { brands: { id: string; name: string; color: string }[]; platforms: string[]; tags: Tag[] };
   accounts: Account[]; brands: Brand[];
   total: Summary; previous: Values & { net: number | null };
+  /** What `previous` is measured against: the total without today, which is still filling up. */
+  compared: Values;
   /** Numbers only YouTube gives per day, kept apart from the totals. */
   youtube: { now: Values; previous: Values } | null;
   chart: Chart;

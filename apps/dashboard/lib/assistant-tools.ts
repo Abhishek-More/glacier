@@ -236,7 +236,7 @@ export const TOOLS = {
   }),
   read_analytics: tool({
     doing: 'Checking the numbers', did: 'Checked the numbers',
-    about: 'Views, likes, comments, followers and engagement by brand and account, compared with the period before, plus the top posts with their all-time numbers, how tags compare, the best hours to post and what stands out. Days are UTC. Null means the platform has not reported it, not zero.',
+    about: 'Views, likes, comments, followers and engagement by brand and account, compared with the period before, plus the top posts with their all-time numbers, how tags compare, the best hours to post and what stands out. Days are UTC. Totals include today so far, but views_change_percent and the previous views, likes, comments, followers and engagement leave it out until it is over. Null means the platform has not reported it, not zero.',
     input: z.object(REPORT),
     async run(input, { brands }) {
       const { report, error } = await reportFor(input, brands);
