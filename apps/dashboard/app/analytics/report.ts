@@ -4,7 +4,7 @@ import { channelLinks, savedChannels } from '../../lib/channel-mapping';
 import { isStudio, postVideos, read, type PostVideo } from '../../lib/data';
 import { ago, platform } from '../../lib/format';
 import {
-  accountHistory, outsideById, outsidePosts, postTimes, retentionCurves, unreportedPosts, videoCounters, type AccountDay, type OutsidePost, type VideoCounter,
+  accountHistory, outsideById, outsidePosts, pacific, postTimes, retentionCurves, unreportedPosts, videoCounters, type AccountDay, type OutsidePost, type VideoCounter,
 } from '../../lib/native-analytics';
 import { channels, publishedById, publishedPosts, settle, type Published } from '../../lib/posts';
 import { postTags, tags } from '../../lib/tags';
@@ -17,6 +17,8 @@ import { EVERYTHING, length, shift, span, type Filter, type Range } from './rang
 const DAY = 86_400_000;
 /** A follower total still counts this many days after its reading. */
 const CARRY = 7;
+/** A channel that hasn't reported for this many days no longer holds back the chart's lines. */
+const SILENT = 7;
 const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)'];
 /** Bars stay readable with this many colors. The rest share a gray one. */
 const COLORED = 5;
@@ -49,18 +51,26 @@ const outsideRow = (post: OutsidePost, counter?: VideoCounter): PostRow => ({
   url: https(post.url), library: null, video: null, image: https(post.thumbnail), outside: true, tags: [],
 });
 
-/** Totals for the range, and for the days of the comparison that match a reported one. A number missing on any of those has no comparison. */
-function periods(now: Values[], before: Values[]) {
+/**
+ * Totals for the range, for its days up to `lastWhole`, and for the days of the comparison that match a reported one of those.
+ * A number missing on any of those has no comparison.
+ */
+function periods(now: ChannelDay[], before: Values[], lastWhole: string) {
   const current = combine(now);
+  const whole = now.filter(day => day.date <= lastWhole);
+  // Earlier posts are only counted up to the same moment, so today's belong here.
+  const compared = { ...combine(whole), posts: current.posts };
+  compared.engagement = engagement(compared);
   const prior = none();
   for (const key of [...SUMS, 'seconds'] as const) {
+    const days = key === 'posts' ? now : whole;
     // Match a partial week or month only to the same elapsed days. Against a partly missing period, everything would look like growth.
-    const paired = before.filter((_, i) => now[i][key] != null);
+    const paired = before.filter((_, i) => days[i]?.[key] != null);
     if (paired.length && paired.every(day => day[key] != null)) prior[key] = combine(paired)[key];
   }
   const partial = (['likes', 'comments'] as const).some(key => current[key] != null && prior[key] == null);
   prior.engagement = partial ? null : engagement(prior);
-  return { current, prior };
+  return { current, compared, prior };
 }
 
 /** One follower total per date. A missed reading keeps the last one for up to a week. */
@@ -178,7 +188,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   // Growth is measured from the day before, and a missed reading reaches back a week more.
   const readings = (from: string, to: string) => ({ from: shift(from, -1 - CARRY), to });
   // Today is still filling up, so counting it would make every channel look like it is slowing down.
-  const lastWhole = [range.to, shift(day, -1)].sort()[0];
+  const lastWhole = [range.to, shift(pacific.format(Date.now()), -1)].sort()[0];
   // The trend needs 14 reported days, and YouTube runs a few days behind.
   const trendFrom = [range.from, shift(range.to, -21)].sort()[0];
   const [{ rows, shown, videos, counters, published, outside }, history, earlier] = await Promise.all([
@@ -215,7 +225,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
     const now = fill(dates, perDay((shownOf.get(c.id) ?? []).map(p => p.at), dates, complete));
     // Before the first post we know of, there may have been others. A channel without any has none to miss.
     const then = compare ? fill(before, perDay(earlier?.times.get(c.id)?.map(t => t.at) ?? [], before, !!earlier && (!first || utcDay(first) <= compare.from))) : [];
-    const { current, prior } = periods(now, then);
+    const { current, compared, prior } = periods(now, then, lastWhole);
 
     const mine = rowsOf.get(c.id) ?? [];
     const late = mine.filter(p => pending.has(p.id));
@@ -242,15 +252,16 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
       ? [carry(history?.totals.get(c.id), Array.from({ length: CARRY + 1 }, (_, i) => shift(days[0].date, i - CARRY - 1))).at(-1)!, ...days.map(d => d.total)] : [];
     const totals = readingsOf(now), totalsBefore = readingsOf(then);
     const trend = own.filter(row => row.views != null && row.date <= lastWhole).slice(-14);
+    const last = trend.at(-1)?.date;
     const whole = trend.length === 14 && Date.parse(trend[13].date) - Date.parse(trend[0].date) === 13 * DAY;
     const sum = (rows: AccountDay[]) => rows.reduce((n, row) => n + row.views!, 0);
     const weeks = whole ? { to: trend[13].date, now: sum(trend.slice(7)), before: sum(trend.slice(0, 7)) } : null;
     const account: Account = {
       id: c.id, name: c.name, identifier: c.identifier, profile: c.profile, brand: names.get(brandOf(c.id)) ?? null,
-      ...current, ...growth(totals), change: percentChange(current.views, prior.views), pendingViews, weeks,
+      ...current, ...growth(totals), change: percentChange(compared.views, prior.views), pendingViews, weeks,
       momentum: weeks && !late.length ? momentum(weeks) : null, spark: Array.from({ length: 14 }, (_, i) => byDate.get(shift(lastWhole, i - 13))?.views ?? null),
     };
-    return { account, now, then, prior, totals, totalsBefore };
+    return { account, now, then, last, compared, prior, totals, totalsBefore };
   }).sort((a, b) => byViews(a.account, b.account));
   type Built = (typeof built)[number];
 
@@ -266,8 +277,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   const followersOf = (group: Built[], key: 'totals' | 'totalsBefore' = 'totals') =>
     together(group.filter(b => b.totals.some(v => v != null)).map(b => b[key]));
   function summary(group: Built[], previous = previousOf(group)): Summary {
-    const values = combine(group.map(b => b.account));
-    return { ...values, ...growth(followersOf(group)), change: percentChange(values.views, previous.views) };
+    return { ...combine(group.map(b => b.account)), ...growth(followersOf(group)), change: percentChange(combine(group.map(b => b.compared)).views, previous.views) };
   }
 
   /** A brand's last two weeks: its channels' views together, and whether they are speeding up. Channels without a trend are left out of that. */
@@ -292,13 +302,19 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   const byPost = !accounts.some(onYouTube) && built.every(b => b.now.every(d => d.views == null)) && shown.some(p => p.views != null);
   const chunks = (group: Built[]) => parts.map(([from, to]) => combine(group.flatMap(b => b.now.slice(from, to))));
   const ends = (series: Series) => parts.map(([, to]) => series[to] ?? null);
+  /** Without the points that some channel hasn't fully reported, which would look like a drop. */
+  function reportedOf(group: Built[], series: Series): Series {
+    const quiet = shift(lastWhole, -SILENT);
+    const last = group.flatMap(b => b.last && b.last > quiet ? [b.last] : []).sort()[0] ?? lastWhole;
+    return series.map((v, i) => dates[parts[i][1] - 1] <= last ? v : null);
+  }
   function seriesOf(group: Built[]): Stack['series'] {
     const values = chunks(group);
     const inGroup = new Set(group.map(b => b.account.id));
     const byDay = Map.groupBy(byPost ? shown.filter(p => inGroup.has(p.channelId)) : [], p => utcDay(p.at));
     return {
-      posts: values.map(v => v.posts), engagement: values.map(v => v.engagement), followers: ends(followersOf(group)),
-      views: byPost ? parts.map(([from, to]) => total(dates.slice(from, to).flatMap(date => byDay.get(date)?.map(p => p.views) ?? []))) : values.map(v => v.views),
+      posts: values.map(v => v.posts), engagement: reportedOf(group, values.map(v => v.engagement)), followers: ends(followersOf(group)),
+      views: byPost ? parts.map(([from, to]) => total(dates.slice(from, to).flatMap(date => byDay.get(date)?.map(p => p.views) ?? []))) : reportedOf(group, values.map(v => v.views)),
     };
   }
   const pieces = grouped.length > 1 ? grouped.map(({ brand: { id, name, color }, group }) => ({ id, name, color, group }))
@@ -329,7 +345,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   };
   const chart: Chart = {
     points: parts.map(([from, to]) => ({ from: dates[from], to: dates[to - 1] })), weekly: step > 1, byPost, stacks, by: grouped.length > 1 ? 'brand' : 'platform',
-    lines: { followers: ends(followersOf(built)), engagement: chunks(built).map(v => v.engagement) },
+    lines: seriesOf(built),
     before: compare && {
       views: byPost ? parts.map(() => null) : earlierPoints('views', 'views'), posts: earlierPoints('posts', 'posts'),
       engagement: earlierPoints('engagement', 'views'), followers: ends(followersOf(built, 'totalsBefore')),
@@ -363,7 +379,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
       // As in the chart, where brands that share the gray bar are gray.
       brands: brandIds.map(id => ({ id, name: nameOf(id), color: stacks.find(s => s.id === id)?.color ?? (rest.some(p => p.id === id) ? OTHERS : colorOf(id)) })), platforms, tags: known ?? [],
     },
-    accounts, brands: grouped.map(g => g.brand), total: all,
+    accounts, brands: grouped.map(g => g.brand), total: all, compared: combine(built.map(b => b.compared)),
     previous: { ...previous, net: earlierFollowers[0] == null ? null : growth(earlierFollowers).net },
     youtube: youtube.some(b => b.account.views != null) ? { now: combine(youtube.map(b => b.account)), previous: previousOf(youtube) } : null,
     chart, posts: shown, videos, tags: tagRows(shown, known ?? []), history: new Map(built.map(b => [b.account.id, b.now])),

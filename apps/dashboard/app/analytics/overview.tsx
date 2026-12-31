@@ -47,7 +47,7 @@ function Delta({ rate, now, prior, against }: { rate: boolean; now: number | nul
 }
 
 /** The change in words, next to the big number. */
-function difference({ total, previous, period, range, brands }: PageReport, metric: Metric) {
+function difference({ total, compared, previous, period, range, brands }: PageReport, metric: Metric) {
   const against = range.compare && span(range.compare);
   const whole = `Across ${brands.length} ${brands.length === 1 ? 'brand' : 'brands'}`;
   if (metric === 'followers') {
@@ -55,14 +55,14 @@ function difference({ total, previous, period, range, brands }: PageReport, metr
     const before = against && previous.net != null ? `, against ${plus(previous.net, previous.net.toLocaleString('en-US'))} in ${against}` : '';
     return `${plus(total.net, total.net.toLocaleString('en-US'))} ${period}${before}`;
   }
-  const [now, prior] = [total[metric], previous[metric]];
+  const [now, prior] = [compared[metric], previous[metric]];
   if (!against || now == null || prior == null) return whole;
   if (metric === 'engagement') return `It was ${fmt(metric, prior)} in ${against}`;
   return now === prior ? `The same as ${against}` : `${compact(Math.abs(now - prior))} ${now > prior ? 'more' : 'fewer'} than ${against}`;
 }
 
 export function Overview({ report }: { report: PageReport }) {
-  const { range, period, accounts, total, previous, chart, gaps } = report;
+  const { range, period, accounts, total, compared, previous, chart, gaps } = report;
   const [metric, setMetric] = useState<Metric>('views');
   const [overlay, setOverlay] = useState(false);
   /** The brand or platform whose number is under the pointer. */
@@ -75,11 +75,7 @@ export function Overview({ report }: { report: PageReport }) {
   const before = overlay ? chart.before?.[metric] : undefined;
   const every = chart.points.map((point, i) => {
     const values = chart.stacks.map(s => s.series[metric][i]);
-    return {
-      at: point.from, point, values, before: before?.[i] ?? null,
-      whole: metric === 'followers' || metric === 'engagement' ? chart.lines[metric][i]
-        : values.some(v => v != null) ? values.reduce<number>((sum, v) => sum + (v ?? 0), 0) : null,
-    };
+    return { at: point.from, point, values, before: before?.[i] ?? null, whole: chart.lines[metric][i] };
   });
   const first = every.findIndex(row => row.before || row.values.some(Boolean));
   // Starts the day before the first number, but never shows less than a week.
@@ -131,7 +127,7 @@ export function Overview({ report }: { report: PageReport }) {
             <span className="text-3xl font-semibold tracking-tight" title={all?.toLocaleString('en-US')}>
               {all == null || metric === 'engagement' ? fmt(metric, all) : large.format(all)}
             </span>
-            {metric !== 'followers' && <Delta rate={metric === 'engagement'} now={total[metric]} prior={previous[metric]} against={against} />}
+            {metric !== 'followers' && <Delta rate={metric === 'engagement'} now={compared[metric]} prior={previous[metric]} against={against} />}
             <p className="text-muted-foreground">{difference(report, metric)}</p>
           </div>
         </div>
@@ -154,7 +150,7 @@ export function Overview({ report }: { report: PageReport }) {
           {metric === 'views' && pendingViews > 0
             ? `YouTube hasn’t reported the daily breakdown for ${pendingViews.toLocaleString('en-US')} views on newer posts yet.`
             : metric === 'followers' ? `No follower totals recorded for all of these channels ${period}.`
-            : metric === 'posts' ? `No posts published ${period}.` : `No ${chart.byPost ? 'post' : 'daily'} ${words.chart} recorded ${period}.`}
+            : metric === 'posts' ? `No posts published ${period}.` : `No ${chart.byPost ? 'post' : 'full days of'} ${words.chart} recorded ${period}.`}
         </p>
         // The bar being read keeps its color while the others fade.
         : <div role="img" aria-label={title} className="mt-4 h-56 @3xl:h-74 [&_.recharts-bar-rectangle]:transition-opacity [&:has(.recharts-active-bar)_.recharts-bar-rectangle:not(:has(.recharts-active-bar))]:opacity-40">
