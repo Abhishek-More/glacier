@@ -1,4 +1,4 @@
-// The heap of comments: it's already there, with the penguin poking out, and every reply you send lands on top.
+// The heap of comments: it's already there, a penguin jumps out of it, and every reply you send lands on top.
 // This one moves even for people who ask for less motion, on purpose.
 import { WAITING } from './comments.js';
 
@@ -84,16 +84,28 @@ section.addEventListener('keydown', e => {
 const load = async () => {
   const { createPile } = await import('./scene.js');
   const small = Math.min(innerWidth, innerHeight) < 700, heap = await createPile(canvas, small ? 0.5 : 1);
+  let spot = 0;
   const fit = () => {
     const outer = canvas.getBoundingClientRect(), { left, top, width } = $('picture').getBoundingClientRect();
-    heap.resize(canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 2), { x: left - outer.left, y: top - outer.top, width });
+    spot = heap.resize(canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 2), { x: left - outer.left, y: top - outer.top, width });
   };
   fit();
   await heap.compile();
 
+  // The penguin stays under the heap until the place where it comes out is well in view.
+  let risen = false;
+  const arrive = () => {
+    const { top, height } = canvas.getBoundingClientRect(), y = top + height * spot;
+    if (y < 0 || y > innerHeight * 0.75) return;
+    risen = true;
+    heap.rise(seconds());
+    wake();
+  };
+
   let running = 0, last = 0, moving = 0;
   const frame = now => {
     running = requestAnimationFrame(frame);
+    if (!risen) arrive();
     if (now > moving && now - last < 30) return; // 30 frames a second is enough for an idle penguin
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
