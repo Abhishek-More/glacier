@@ -29,7 +29,7 @@ The operator checks the daily agenda, uploads videos and manages publishing. The
 - A scheduled post is not confirmation of publication. A video shows Published when at least one linked channel confirms a release. Keep individual channel states available.
 - Distinguish a draft awaiting approval, a queued post, a failed post and an unconfirmed submission. An unconfirmed write may already have succeeded. Check before retrying.
 - Publishing, including Compose, shows and takes times in the viewer's own time zone. Every other time uses the workspace's, including the clock brands' usual posting times and repeats follow. It starts as New York, and the owner can change it in Settings. Make the time zone clear when scheduling.
-- A workspace is on a plan: Beta, Free, Creator or Team (`packages/database/src/plans.ts`). Everyone is on Beta until plans can be bought, and only the operator changes it. Over a limit, people keep what they have, and scheduled posts still go out. They only can't add more.
+- A workspace is on a plan: Beta, Free, Creator or Team (`packages/database/src/plans.ts`). Everyone starts on Beta, and only the operator moves them to another. From Free, an owner can buy Creator or Team on Stripe's pages, where they also change or cancel it. Their plan follows what Stripe says they pay for, and Free comes after a subscription ends. Over a limit, people keep what they have, and scheduled posts still go out. They only can't add more.
 - Platform analytics arrive at different times. Missing counts are not zero. Distinguish lifetime post totals from activity during a reporting period.
 
 ## Brand Commitments

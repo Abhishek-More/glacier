@@ -1303,9 +1303,11 @@ export const workspaces = pgTable.withRLS("workspaces", {
 	storage_limit: bigint({ mode: 'number' }).default(1000000000).notNull(),
 	time_zone: text().default("America/New_York").notNull(),
 	plan: text().default("beta").notNull(),
+	stripe_customer: text(),
+	stripe_subscription: text(),
 }, (table) => [
 	uniqueIndex("workspaces_studio").using("btree", table.studio.asc().nullsLast()).where(sql`studio`),
-	unique("workspaces_email_key").on(table.email),
+	unique("workspaces_email_key").on(table.email),	unique("workspaces_stripe_customer_key").on(table.stripe_customer),	unique("workspaces_stripe_subscription_key").on(table.stripe_subscription),
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(id = current_workspace())` }),
 check("workspaces_ai_budget_check", sql`(ai_budget >= (0)::numeric)`),check("workspaces_email_check", sql`(email = lower(email))`),check("workspaces_plan_check", sql`(plan = ANY (ARRAY['beta'::text, 'free'::text, 'creator'::text, 'team'::text]))`),check("workspaces_storage_limit_check", sql`(storage_limit >= 0)`),]);
 

@@ -24,7 +24,7 @@ const NEEDS: Record<string, Record<string, Role | 'anyone'>> = {
   'app/publishing/tags/actions.ts': { createTag: 'contributor', changeTag: 'editor', deleteTag: 'editor' },
   'app/refresh-actions.ts': { refreshPage: 'anyone' },
   'app/settings/actions.ts': {
-    changeStorage: 'owner', changePlan: 'owner', changeAlerts: 'owner', changeZone: 'owner', addTeammate: 'owner', changeRole: 'owner', removeTeammate: 'owner', invite: 'owner', removePerson: 'owner',
+    subscribe: 'owner', manageBilling: 'owner', changeStorage: 'owner', changePlan: 'owner', changeAlerts: 'owner', changeZone: 'owner', addTeammate: 'owner', changeRole: 'owner', removeTeammate: 'owner', invite: 'owner', removePerson: 'owner',
   },
 };
 /** Actions that look at what they were sent before who sent it, so it has to make sense. The rest get an empty form. */

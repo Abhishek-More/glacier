@@ -71,6 +71,17 @@ Instagram downloads cover images from the address above. If your dashboard isn't
 | `RESEND_API_KEY` | Turns on email alerts, and emails `ADMIN_EMAIL` when something in Glacier breaks. | Setup |
 | `ALERT_FROM` | Sender address on a domain you verified in Resend, such as `Glacier <alerts@example.com>`. Without it, Resend only delivers to your own Resend account's address. | You |
 
+## Paid plans
+
+Optional. With both, people you put on the Free plan can pay for Creator or Team in **Settings**.
+
+| Variable | What it does | Docker |
+| --- | --- | --- |
+| `STRIPE_SECRET_KEY` | Your Stripe key. It has to read prices, and write customers, subscriptions, Checkout sessions and customer portal sessions. | You |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of a Stripe webhook that sends `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted` to `/billing/webhook` on your dashboard. | You |
+
+In Stripe, make a monthly price for each plan: $5 with the lookup key `glacier_creator`, and $20 with `glacier_team`. Give each price the metadata `plan`, set to `creator` or `team`. Then save the customer portal's settings, and let customers switch between the two.
+
 ## Costs page
 
 All optional. The **Costs** page always lists every provider. Ones without an amount are listed after **No bill found for**. R2 costs also need `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_BUCKETNAME`.

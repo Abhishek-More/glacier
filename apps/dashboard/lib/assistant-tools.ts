@@ -4,6 +4,7 @@ import { loadReport } from '../app/analytics/report';
 import { loadInsights } from '../app/analytics/insights';
 import { MAX_DAYS, parseRange, shift, span } from '../app/analytics/range';
 import type { Offer } from './assistant-changes';
+import { forSale } from './billing';
 import { brandSettings, postedVideos } from './brands';
 import { channelLinks } from './channel-mapping';
 import { ALERTS } from './alerts';
@@ -274,12 +275,12 @@ export const TOOLS = {
     },
   }),
   read_health: tool({
-    doing: 'Checking connections', did: 'Checked connections', about: 'The workspace’s plan with its limits and how much is used, upload storage, and whether publishing, the social accounts, comment checks and analytics are working. While publishing is stopped, nothing scheduled goes out.',
+    doing: 'Checking connections', did: 'Checked connections', about: 'The workspace’s plan with its limits and how much is used, the plans its owner can buy in Settings, upload storage, and whether publishing, the social accounts, comment checks and analytics are working. While publishing is stopped, nothing scheduled goes out.',
     input: z.object({}),
     async run() {
       const [clock, connected, replies, synced, { when }, queue] = await Promise.all([settle(timer()), settle(channels()), settle(accounts()), settle(nativeSyncs()), dates(), settle(queueHealth())]);
       return {
-        plan: await settle(planUsage()),
+        plan: await settle(planUsage()), plans_for_sale: forSale(),
         storage_bytes: await settle(storageSummary()),
         maintenance: await settle(maintenanceHealth()),
         queue: queue && { due: queue.due, oldest_due_seconds: queue.oldest_seconds, retrying: queue.retrying,
