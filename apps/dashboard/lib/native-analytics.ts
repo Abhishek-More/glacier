@@ -126,7 +126,8 @@ export const nativeSyncs = () => read(async tx => {
   return { accounts: [...accounts], checked: counters.checked };
 });
 
-const pacific = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
+/** Formats a moment as its Pacific day, YYYY-MM-DD. The platforms count their days in Pacific time. */
+export const pacific = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
 
 // Only these videos have their entire lifetime after the last reported Pacific day.
 // Never add the lifetime counter of an older video to the channel's daily totals.
