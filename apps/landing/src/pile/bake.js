@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { CAMERA, COMMENTS, REPLIES, SENT, SIZE, SPOT, THICK, WAITING, WIDTH, lines, tall } from './comments.js';
 
 const CARDS = 190;
-const BURIED = 3.9, DEEP = 7; // when the penguin starts pushing, after two tries it is out. How deep it stays, in blocks
+const SETTLED = 7, DEEP = 7, LEAP = 0.6; // when the heap lies still. How deep the penguin ends up, in blocks. How far above that it jumps
 const FINE = 500, TURN = 2000; // how finely positions and rotations are stored
 
 await RAPIER.init();
@@ -33,9 +33,10 @@ const pose = ({ body }) => {
   const p = body.translation(), q = body.rotation();
   return [p.x * FINE, p.y * FINE, p.z * FINE, q.x * TURN, q.y * TURN, q.z * TURN, q.w * TURN].map(Math.round);
 };
-const record = seconds => {
+const record = (seconds, move) => {
   const before = cards.map(pose), tracks = [];
   for (let step = 0; step < seconds * 60; step++) {
+    move?.(step / 60);
     world.step();
     if (step % 2) continue;
     cards.forEach((card, i) => (tracks[i] ??= { start: step / 2, poses: [] }).poses.push(pose(card)));
@@ -66,7 +67,6 @@ const pour = t => {
     poured++;
   }
 };
-let top = 0;
 const camera = new THREE.PerspectiveCamera(CAMERA.fov, CAMERA.size[0] / CAMERA.size[1], 0.05, 60);
 camera.position.fromArray(CAMERA.eye);
 camera.lookAt(...CAMERA.target);
@@ -81,20 +81,19 @@ const boxes = () => cards.map(({ body, size }) => {
 });
 const heapAt = (x, z) => new THREE.Raycaster(new THREE.Vector3(x, 20, z), new THREE.Vector3(0, -1, 0)).intersectObjects(boxes())[0]?.point.y ?? 0;
 
-// The penguin digs itself out while the heap settles, which shapes the hole it stands in.
-for (let step = 0; step < 7.6 * 60; step++) {
-  const t = step / 60;
-  pour(t);
-  let y = 0;
-  if (t >= BURIED) {
-    top ||= heapAt(...SPOT) - DEEP * SIZE;
-    const k = t - BURIED, nudge = (from, height) => height * Math.sin(Math.PI * Math.min(1, Math.max(0, (k - from) / 0.26)));
-    const out = Math.min(1, Math.max(0, (k - 0.95) / 0.5)) - 1;
-    y = nudge(0, 0.09) + nudge(0.42, 0.16) + top * (1 + 2 * out ** 3 + out ** 2); // goes up a little too far, then drops back
-  }
-  penguin.setNextKinematicTranslation({ x: SPOT[0], y, z: SPOT[1] });
+// The heap settles on top of the penguin. Then it stirs once and jumps out, which shapes the hole it stands in.
+for (let step = 0; step < SETTLED * 60; step++) {
+  pour(step / 60);
   world.step();
 }
+const top = heapAt(...SPOT) - DEEP * SIZE, speed = Math.sqrt(40 * (top + LEAP)), air = (speed + Math.sqrt(40 * LEAP)) / 20;
+const heights = [];
+const rise = record(4, t => {
+  const s = t - 0.45;
+  const y = s < 0 ? 0.1 * Math.sin(Math.PI * Math.min(1, t / 0.28)) : s < air ? speed * s - 10 * s * s : top;
+  penguin.setNextKinematicTranslation({ x: SPOT[0], y, z: SPOT[1] });
+  heights.push(Math.round(y * FINE));
+});
 const rest = cards.map(pose), segments = [];
 
 // Each reply starts out of sight above the section, tilted a little, and drops from there.
@@ -125,6 +124,6 @@ for (const i of cards.map((_, i) => i).sort((a, b) => seen[b] - seen[a])) {
   looks[i] = i < CARDS ? [fits[next[key]++ % fits.length], under + around * 2] : null;
 }
 
-const out = JSON.stringify({ fine: FINE, turn: TURN, looks: looks.slice(0, CARDS), rise: Math.round(top * FINE), rest, segments });
+const out = JSON.stringify({ fine: FINE, turn: TURN, looks: looks.slice(0, CARDS), heights: heights.filter((_, step) => step % 2 === 0), rise, rest, segments });
 writeFileSync(new URL('./pile.json', import.meta.url), out);
 console.log(`${cards.length} cards, ${(out.length / 1024).toFixed(0)} KB, penguin ends at ${top.toFixed(2)}, highest card ${Math.max(...cards.map(c => c.body.translation().y)).toFixed(2)}`);

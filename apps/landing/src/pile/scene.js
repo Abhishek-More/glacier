@@ -1,4 +1,5 @@
-// The heap of comments, in 3D. Where it lies and how replies drop onto it were worked out beforehand by bake.js.
+// The heap of comments, in 3D. Where it lies, how the penguin jumps out of it and how replies drop onto it were worked
+// out beforehand by bake.js.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePenguin } from '../desk/penguin.js';
@@ -10,10 +11,12 @@ const COLOURS = ['#ff7a59', '#3fa57a', '#6c67ff', '#e4608f'], BLUE = '#2455e6';
 const FPS = 30, COLUMNS = 8, ROOM = tall(3) + 4; // the height of one row of printed cards
 const PICTURE = [52, 389, 1832, 1004]; // the part of what's in front of the camera that pile.avif shows: [left, top, width, height]
 
-const tracks = baked.segments.map(segment => new Map(segment.map(([card, start, ...changes]) => {
+const decode = segment => new Map(segment.map(([card, start, ...changes]) => {
   for (let i = 7; i < changes.length; i++) changes[i] += changes[i - 7];
   return [card, { start, values: changes, count: changes.length / 7 }];
-})));
+}));
+const tracks = baked.segments.map(decode), rise = decode(baked.rise);
+const length = moves => Math.max(...[...moves.values()].map(t => t.start + t.count)); // in frames
 
 // The same marks as Icons.astro, on a 24 pixel square
 const fill = (x, colour, ...rect) => { x.fillStyle = colour; x.beginPath(); x.roundRect(...rect); x.fill(); };
@@ -185,7 +188,7 @@ export async function createPile(target, detail = 1) {
   }
 
   const penguin = makePenguin(SIZE);
-  penguin.root.position.set(SPOT[0], baked.rise / baked.fine, SPOT[1]);
+  penguin.root.position.set(SPOT[0], 0, SPOT[1]);
   penguin.root.rotation.y = -0.3;
   scene.add(penguin.root);
 
@@ -217,30 +220,47 @@ export async function createPile(target, detail = 1) {
     read({ values }, 0, p, q);
     place(i, pose1.compose(p, q, one));
   });
-  const show = (segment, frame) => {
-    for (const [card, track] of tracks[segment]) if (cards[card] && frame >= track.start) place(card, pose(track, frame, pose1));
+  for (const [card, track] of rise) place(card, pose(track, 0, pose1)); // on top of the penguin, until it jumps out
+  const show = (moves, frame) => {
+    for (const [card, track] of moves) if (cards[card] && frame >= track.start) place(card, pose(track, frame, pose1));
+  };
+  const lift = at => {
+    const { heights, fine } = baked, end = heights.at(-1), frame = Math.max(0, at), i = Math.min(Math.floor(frame), heights.length - 2);
+    const height = THREE.MathUtils.lerp(heights[i], heights[i + 1], Math.min(1, frame - i));
+    penguin.root.position.y = height / fine;
+    penguin.flying = height > 100 && height !== end; // not while it only stirs
   };
 
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, CAMERA.size[0] / CAMERA.size[1], 0.1, 60);
   camera.position.fromArray(CAMERA.eye);
   camera.lookAt(...CAMERA.target);
 
-  // Which replies are dropping, and since when. They can overlap when someone replies quickly.
-  let playing = [], stale = true;
+  // What is moving, and since when. Replies can overlap when someone sends them quickly.
+  let playing = [], stale = true, rose = null; // rose: when the penguin started to jump out
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), look = new THREE.Vector3(), ball = new THREE.Sphere();
   let pointer = null, over = false;
 
   return {
+    // Returns how far down the canvas the penguin comes out, from 0 to 1.
     // picture: where the still picture of the heap is on the canvas, {x, y, width}. The live one goes exactly over it.
     resize(width, height, sharpness, picture) {
       renderer.setPixelRatio(sharpness);
       renderer.setSize(width, height, false);
       const scale = picture.width / PICTURE[2];
       camera.setViewOffset(...CAMERA.size, PICTURE[0] - picture.x / scale, PICTURE[1] - picture.y / scale, width / scale, height / scale);
+      camera.updateMatrixWorld();
       stale = true;
+      return (1 - look.set(SPOT[0], baked.heights.at(-1) / baked.fine, SPOT[1]).project(camera).y) / 2;
     },
     compile: () => renderer.compileAsync(scene, camera),
+    rise(now) {
+      if (rose !== null) return;
+      rose = now;
+      playing.push({ moves: rise, since: now });
+    },
     send(i, words, now) {
+      this.rise(now);
+      const since = Math.max(now, rose + length(rise) / FPS); // replies land on the heap as the jump leaves it
       const [sheet, x] = art(1, 1, 1.6), s = shape(tall(SENT)), root = new THREE.Group();
       x.fillStyle = BLUE;
       x.fillRect(0, 0, WIDTH, ROOM);
@@ -253,8 +273,9 @@ export async function createPile(target, detail = 1) {
       const back = face.clone();
       back.applyMatrix4(BACK);
       scene.add(root.add(body, face, back));
-      cards.push({ root });
-      playing.push({ segment: i, since: now, hop: now + 0.73 });
+      const card = cards.push({ root }) - 1;
+      place(card, pose(tracks[i].get(card), 0, pose1));
+      playing.push({ moves: tracks[i], since, hop: since + 0.73 });
     },
     // x and y run from 0 to 1 across the canvas
     point(x, y) { pointer = [x * 2 - 1, 1 - y * 2]; },
@@ -263,14 +284,15 @@ export async function createPile(target, detail = 1) {
     // Returns whether anything is moving or can be clicked.
     draw(now, dt) {
       for (const part of playing) {
-        show(part.segment, (now - part.since) * FPS);
+        show(part.moves, (now - part.since) * FPS);
         if (part.hop && now > part.hop) { part.hop = 0; if (penguin.hop < 0) penguin.hop = 0; }
       }
+      if (rose !== null) lift((now - rose) * FPS);
       const busy = playing.length > 0 || penguin.hop >= 0;
-      playing = playing.filter(part => (now - part.since) * FPS < Math.max(...[...tracks[part.segment].values()].map(t => t.start + t.count)));
+      playing = playing.filter(part => (now - part.since) * FPS < length(part.moves));
       let turn = 0;
       over = false;
-      if (pointer) {
+      if (pointer && rose !== null) {
         ray.setFromCamera(ndc.fromArray(pointer), camera);
         ball.center.copy(penguin.root.position).y += SIZE * 9;
         ball.radius = SIZE * 7;
