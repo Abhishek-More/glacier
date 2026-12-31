@@ -226,7 +226,12 @@ ul { margin: 0; padding: 0; list-style: none; }
 .cheering { background-image: none; animation: hop .55s cubic-bezier(.3, .7, .4, 1) 2; }
 .cheering::after { opacity: 1; }
 @keyframes hop { 40% { translate: 0 -2.6rem; } 100% { translate: 0 0; } }
-.thread { flex: 1; min-height: 0; padding: 1.6rem 2rem .8rem; overflow: hidden; }
+.thread, .talk .window::after { flex: 1 1 0; min-height: 0; transition: flex-grow .32s cubic-bezier(.2, .8, .2, 1); }
+.thread { position: relative; padding: 1.6rem 2rem .8rem; overflow: hidden; }
+/* In a new chat, the space below the message box is as big as the one above it. */
+.talk .window::after { content: ''; }
+.talk .window:not(.fresh)::after { flex-grow: 0; }
+.fresh .thread::after { content: 'What would you like to do?'; position: absolute; inset: auto 1rem 1.25rem; text-align: center; font-size: 1.35rem; font-weight: 600; letter-spacing: -.02em; animation: appear .3s; }
 .messages { display: grid; gap: 1.4rem; transition: translate .35s cubic-bezier(.2, .8, .2, 1); }
 .asked { display: grid; justify-items: end; gap: .5rem; }
 .asked img { width: 7.5rem; height: auto; border-radius: 10px; }
@@ -259,6 +264,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .box { position: relative; margin: 0 2rem 1.4rem; padding: .65rem 3.2rem; border: 1px solid #dadada; border-radius: 28px; background: #fafafa; }
 .box p { min-height: 1.6rem; }
 .box:not(.typing) p::before { content: 'Reply to Glacier'; color: var(--gray); }
+.fresh .box:not(.typing) p::before { content: 'Ask Glacier anything'; }
 .typing p::after { content: ''; display: inline-block; width: 2px; height: 1.2rem; margin-left: 1px; vertical-align: -.2rem; background: var(--blue); }
 .box img { width: 3rem; height: 4rem; margin: .2rem 0 .5rem -2.2rem; object-fit: cover; border-radius: 7px; }
 .box svg { position: absolute; bottom: .55rem; width: 2rem; height: 2rem; padding: .45rem; border-radius: 50%; stroke: var(--gray); }
@@ -393,10 +399,13 @@ footer .logo { width: fit-content; }
   .compare.away { display: none; }
   .rows :is(th, td) { padding-inline: .4rem; }
   .rows td div { gap: .6rem; white-space: normal; }
-  .talk .window { height: 52rem; margin-top: 7.5rem; }
+  /* Fits on the screen, so what's being typed and answered is always in view */
+  .talk .window { height: clamp(30rem, 100svh - 6rem, 40rem); margin-top: 7.5rem; }
   .penguin { right: 1rem; width: 7.5rem; }
-  .thread { padding-inline: 1rem; }
-  .box { margin-inline: .75rem; }
+  .thread { padding: 1.2rem 1rem .8rem; }
+  .messages { gap: 1.1rem; }
+  .asked img { width: 5rem; }
+  .box { margin: 0 1rem 1rem; }
   .more h3 { font-size: 1.12rem; }
   .view header { padding: .8rem 1.25rem; }
   .view nav { gap: 1.1rem; font-size: .95rem; }
