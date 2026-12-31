@@ -23,8 +23,8 @@ export async function can(needs: Role) {
  * Until sign-in is configured, a deployment serves everyone the demo.
  */
 export async function sessionGate(request: NextRequest) {
-  // Connected apps call these without the session cookie. /mcp and /mcp/upload check the app's own, and Better Auth answers the rest.
-  if (/^\/(mcp|mcp\/upload|auth\/oauth2\/\w+)$/.test(request.nextUrl.pathname) && !request.headers.has('next-action')) return NextResponse.next();
+  // Called without the session cookie. /mcp and /mcp/upload check the app's own, /billing/webhook Stripe's signature, and Better Auth answers the rest.
+  if (/^\/(mcp|mcp\/upload|billing\/webhook|auth\/oauth2\/\w+)$/.test(request.nextUrl.pathname) && !request.headers.has('next-action')) return NextResponse.next();
   if (request.method === 'GET' || request.method === 'HEAD' || !await isDemo()) return NextResponse.next();
   // Next also runs 'use cache' functions by action id (first hex digit 8-f), which would return real data. Server
   // actions (0-7) refuse in requireWrite() with a message the page can show.

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 const PERSON = 'Signing in, the team, channels and the time zone stay with a person.';
 const APPS = 'How AI apps connect in the first place.';
+const PAYING = 'Paying stays with a person, on Stripe’s own pages. read_health tells what a plan costs.';
 const PLATFORM = 'For Google, Meta or the timer, not for people.';
 const CHAT = 'The dashboard’s own chat. AI apps bring theirs.';
 const WRITES = 'The app’s model writes captions itself.';
@@ -31,6 +32,7 @@ const COVERED = {
   'app/publishing/tags/actions.ts': { createTag: ['change_tag'], changeTag: ['change_tag'], deleteTag: ['change_tag'] },
   'app/refresh-actions.ts': { refreshPage: 'Only redraws the open page.' },
   'app/settings/actions.ts': {
+    subscribe: PAYING, manageBilling: PAYING,
     changeStorage: 'Only a human operator can change storage limits.', changePlan: 'Only a human operator can change plans.', changeAlerts: ['change_alerts'], changeZone: PERSON, addTeammate: PERSON, changeRole: PERSON, removeTeammate: PERSON, invite: PERSON, removePerson: PERSON,
   },
 
@@ -42,6 +44,8 @@ const COVERED = {
   'app/auth/callback/route.ts': { GET: PERSON },
   'app/auth/google/route.ts': { GET: PERSON },
   'app/auth/oauth2/[endpoint]/route.ts': { GET: APPS, POST: APPS },
+  'app/billing/return/route.ts': { GET: PAYING },
+  'app/billing/webhook/route.ts': { POST: 'For Stripe, not for people.' },
   'app/channels/callback/[provider]/route.ts': { GET: PERSON },
   'app/channels/connect/[platform]/route.ts': { GET: PERSON },
   'app/chat/mentions/route.ts': { GET: CHAT },

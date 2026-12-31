@@ -1,7 +1,7 @@
 import 'server-only';
-import { sql, type Tx } from '@glacier/database';
+import { eq, sql, type Tx } from '@glacier/database';
 import { full, PLANS, type Limits, type Plan } from '@glacier/database/plans';
-import { workspaces } from '@glacier/database/schema';
+import { members, workspaces } from '@glacier/database/schema';
 import { MAX_DAYS } from '../app/analytics/range';
 import { isStudio, read } from './data';
 
@@ -13,6 +13,16 @@ export async function planIn(tx: Tx): Promise<Limits> {
 
 /** The same for whoever is asking. The demo shows everything. */
 export const plan = async (): Promise<Limits> => await isStudio() ? PLANS.beta : read(planIn);
+
+/** How much one member may upload. On beta that is the database's own default; on the others, people share all of the workspace's space. */
+export const memberStorage = (limits: Limits) => limits === PLANS.beta ? null : limits.storage;
+
+/** Moves a workspace to a plan, with its AI and storage. Needs systemDb(). Nothing they have goes away: over a limit, they only can't add more. */
+export async function setPlan(tx: Tx, workspace: string, plan: Plan) {
+  const limits = PLANS[plan];
+  await tx.update(workspaces).set({ plan, ai_budget: limits.ai, storage_limit: limits.storage }).where(eq(workspaces.id, workspace));
+  await tx.update(members).set({ storage_limit: memberStorage(limits) }).where(eq(members.workspace_id, workspace));
+}
 
 /** How many days back analytics may start. */
 export const historyDays = async () => Math.min((await plan()).days, MAX_DAYS);
@@ -52,11 +62,12 @@ export async function planUsage() {
   if (await isStudio()) return null;
   return read(async tx => {
     const limits = await planIn(tx);
-    const [used] = await tx.execute<{ brands: number; scheduled: number; people: number; spent: number; ai: number }>(sql`
+    const [used] = await tx.execute<{ brands: number; scheduled: number; people: number; spent: number; ai: number; customer: boolean }>(sql`
       select (select count(*)::int from niches) as brands, ${waiting} as scheduled, (select count(*)::int from members) as people,
-        coalesce((select usd from chat_spend where month = date_trunc('month', now())), 0)::float8 as spent, ai_budget::float8 as ai from workspaces`);
+        coalesce((select usd from chat_spend where month = date_trunc('month', now())), 0)::float8 as spent, ai_budget::float8 as ai,
+        stripe_customer is not null as customer from workspaces`);
     return {
-      name: limits.name, brands: { used: used.brands, limit: most(limits.brands) }, scheduled_videos: { used: used.scheduled, limit: most(limits.scheduled) },
+      name: limits.name, usd_a_month: limits.price, stripe_customer: used.customer, brands: { used: used.brands, limit: most(limits.brands) }, scheduled_videos: { used: used.scheduled, limit: most(limits.scheduled) },
       people: { used: used.people, limit: most(limits.people) }, ai_usd_this_month: { used: used.spent, limit: used.ai },
       analytics_days: Math.min(limits.days, MAX_DAYS), ai_picks_automatic_replies: limits.sorts,
     };

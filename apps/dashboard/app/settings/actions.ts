@@ -6,12 +6,13 @@ import { alert_settings, members, posts, workspaces } from '@glacier/database/sc
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { ALERTS } from '../../lib/alerts';
+import { billingOn, checkout, forgetCustomer, portalFor } from '../../lib/billing';
 import { moveZone } from '../../lib/brands';
 import { owner, write } from '../../lib/data';
 import { systemDb } from '../../lib/db';
 import { zoneLabel } from '../../lib/format';
 import { managesPeople } from '../../lib/people';
-import { planIn } from '../../lib/plan';
+import { memberStorage, planIn, setPlan } from '../../lib/plan';
 import { expireDue } from '../../lib/queue';
 import { ADMIN } from '../../lib/auth';
 import { session } from '../../lib/session';
@@ -63,8 +64,6 @@ export async function changeZone(name: string): Promise<Result> {
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 // The owner's role never changes here. The database refuses it too; see 046_teams.sql.
 const TeamRole = z.enum(['editor', 'contributor', 'viewer']);
-/** How much one member may upload. On beta that is the database's own default; a paid workspace's people share all of its space. */
-const memberStorage = (limits: { storage: number }) => limits === PLANS.beta ? null : limits.storage;
 const taken = (error: unknown) => refusal(error)?.constraint_name === 'members_email_key';
 
 /** Lets a Google account into this workspace. */
@@ -129,6 +128,34 @@ export async function removeTeammate(_: string, form: FormData): Promise<string>
   return '';
 }
 
+/** The page of Stripe's to go to, or a problem to show. */
+export type Payment = { url: string } | { problem: string };
+
+/** Finds a page of Stripe's for the owner of this workspace. */
+async function toStripe(open: (workspace: string, origin: string) => Promise<string | null>): Promise<Payment> {
+  let origin: string;
+  try { origin = await requireWrite('owner'); } catch (error) { return { problem: reason(error) }; }
+  if (!billingOn()) return { problem: 'Plans can’t be bought on this Glacier.' };
+  try {
+    const url = await open((await session())!.workspace, origin);
+    return url ? { url } : { problem: 'There is nothing to pay for on your plan.' };
+  } catch (error) {
+    console.error('Opening Stripe', error);
+    return { problem: 'Stripe could not be opened. Nothing was charged. Try again.' };
+  }
+}
+
+/** Starts paying for a plan. It only changes once Stripe says it is paid. */
+export async function subscribe(wanted: 'creator' | 'team'): Promise<Payment> {
+  const { data: plan } = z.enum(['creator', 'team']).safeParse(wanted);
+  return toStripe(async (workspace, origin) => plan ? checkout(workspace, plan, origin) : null);
+}
+
+/** Where a customer changes or cancels their plan, their card and their invoices. */
+export async function manageBilling(): Promise<Payment> {
+  return toStripe(portalFor);
+}
+
 /** The actions below reach other workspaces, so they are the operator's alone. Returns a problem to show, or ''. */
 async function notOperator() {
   try { await requireWrite('owner'); } catch (error) { return reason(error); }
@@ -167,11 +194,13 @@ export async function removePerson(_: string, form: FormData): Promise<string> {
   if (form.get('confirm') !== 'on') return 'Confirm that this deletes everything.';
   try {
     const found = await systemDb().transaction(async tx => {
-      const [customer] = await tx.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.id, id), eq(workspaces.studio, false))).for('update');
+      const [customer] = await tx.select({ stripe: workspaces.stripe_customer }).from(workspaces).where(and(eq(workspaces.id, id), eq(workspaces.studio, false))).for('update');
       if (!customer) return null;
       // Locked, so the publisher can't start one of these while they are deleted.
       const waiting = await tx.select({ state: posts.state }).from(posts).where(and(eq(posts.workspace_id, id), inArray(posts.state, ['queued', 'publishing']))).for('update');
       if (waiting.some(p => p.state === 'publishing')) return 'busy';
+      // First, so nobody keeps paying for a workspace that is gone.
+      if (customer.stripe) await forgetCustomer(customer.stripe);
       // The cleanup queue survives the cascade. Remove retained stills with the workspace too.
       await tx.delete(workspaces).where(eq(workspaces.id, id));
       await tx.execute(sql`update storage_cleanup set due=now() where workspace_id=${id}`);
@@ -188,24 +217,22 @@ export async function removePerson(_: string, form: FormData): Promise<string> {
   return '';
 }
 
-/**
- * Moves a customer to another plan, with its AI and storage. Nothing they already have goes away: over a limit, they only can't
- * add more. Returns a problem to show, or ''.
- */
+/** Moves a customer to another plan; see setPlan(). Returns a problem to show, or ''. */
 export async function changePlan(workspace: string, wanted: string): Promise<string> {
   const refused = await notOperator();
   if (refused) return refused;
   const { data: id } = z.uuid().safeParse(workspace), { data: plan } = z.enum(Object.keys(PLANS) as Plan[]).safeParse(wanted);
   if (!id || !plan) return 'Reload the page and try again.';
-  const limits = PLANS[plan];
   try {
-    const found = await systemDb().transaction(async tx => {
-      const { count } = await tx.update(workspaces).set({ plan, ai_budget: limits.ai, storage_limit: limits.storage })
-        .where(and(eq(workspaces.id, id), eq(workspaces.studio, false)));
-      if (count) await tx.update(members).set({ storage_limit: memberStorage(limits) }).where(eq(members.workspace_id, id));
-      return count;
+    const problem = await systemDb().transaction(async tx => {
+      const [customer] = await tx.select({ subscription: workspaces.stripe_subscription }).from(workspaces)
+        .where(and(eq(workspaces.id, id), eq(workspaces.studio, false))).for('update');
+      if (!customer) return 'This person was already removed.';
+      if (customer.subscription) return 'They pay for their plan, so only they can change it.';
+      await setPlan(tx, id, plan);
+      return '';
     });
-    if (!found) return 'This person was already removed.';
+    if (problem) return problem;
   } catch (error) {
     console.error('Changing a plan', error);
     return 'Could not change the plan. Try again.';

@@ -1,12 +1,16 @@
-// What may be posted where, by whom, and how much of it a plan allows.
+// What may be posted where, by whom, how much of it a plan allows, and how a plan is paid for.
 import { randomUUID } from 'node:crypto';
 import { PLANS, type Plan } from '@glacier/database/plans';
-import { beforeAll, expect, test } from 'vitest';
+import Stripe from 'stripe';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { parseRange } from '../../app/analytics/range';
+import { GET as comeBack } from '../../app/billing/return/route';
+import { POST as webhook } from '../../app/billing/webhook/route';
 import { createBrand, moveChannel } from '../../app/brands/actions';
 import { changePost, changePosts, saveVideo } from '../../app/publishing/actions';
 import { publish } from '../../app/publishing/new/actions';
-import { addTeammate, changePlan } from '../../app/settings/actions';
+import { addTeammate, changePlan, manageBilling, removePerson, subscribe } from '../../app/settings/actions';
+import { forSale } from '../../lib/billing';
 import { historyDays, planUsage } from '../../lib/plan';
 import type { PublishRequest } from '../../lib/publish';
 import type { Role } from '../../lib/session';
@@ -223,4 +227,166 @@ test('only the operator changes a plan, which brings its AI and storage', async 
   expect(await as(owner, planUsage)).toMatchObject({ name: 'Creator', brands: { used: 1, limit: 3 }, scheduled_videos: { used: 0, limit: null }, ai_usd_this_month: { used: 0, limit: 1 } });
   expect(await as(studio.owner, () => changePlan(owner.workspace, 'beta'))).toBe('');
   expect(await row()).toEqual(before);
+});
+
+describe('paying for a plan', () => {
+  const SECRET = 'whsec_test';
+  type Subscription = { id: string; status: string; plan?: string };
+  /** What Stripe knows: each customer's subscriptions and checkout pages that are still open. */
+  let customers: Map<string, { email: string; subscriptions: Subscription[]; open: string[] }>, calls: string[], down: boolean;
+  const ids = () => randomUUID().replaceAll('-', '');
+
+  async function stripe(url: string | URL | Request, init?: RequestInit) {
+    const { host, pathname, searchParams } = new URL(url instanceof Request ? url.url : url), sent = new URLSearchParams(init?.body as string);
+    if (host !== 'api.stripe.com') throw new Error(`A test tried to reach ${host}`);
+    const call = `${init?.method} ${pathname.replace('/v1/', '')}`, customer = customers.get((searchParams.get('customer') ?? sent.get('customer'))!);
+    calls.push(call);
+    const answer = (body: object, status = 200) => Response.json(body, { status }), list = (data: object[]) => answer({ object: 'list', data, has_more: false });
+    if (down) return answer({ error: { type: 'api_error', message: 'Down' } }, 400);
+    if (call === 'POST customers') {
+      const id = `cus_${ids()}`;
+      customers.set(id, { email: sent.get('email')!, subscriptions: [], open: [] });
+      return answer({ id });
+    }
+    if (call.startsWith('DELETE customers/')) return customers.delete(call.split('/')[1]) ? answer({ deleted: true })
+      : answer({ error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such customer' } }, 404);
+    if (call === 'GET subscriptions') return list(customer!.subscriptions.map(({ id, status, plan }) => ({ id, status, items: { data: [{ price: { metadata: plan ? { plan } : {} } }] } })));
+    if (call === 'GET prices') return list([{ id: `price_${searchParams.get('lookup_keys[0]')}` }]);
+    if (call === 'GET checkout/sessions') return list(customer!.open.map(id => ({ id })));
+    if (call === 'POST checkout/sessions') {
+      const id = `cs_${ids()}`;
+      customer!.open.push(id);
+      return answer({ id, url: `https://checkout.stripe.test/${sent.get('line_items[0][price]')}` });
+    }
+    if (call.endsWith('/expire')) {
+      for (const { open } of customers.values()) if (open.includes(call.split('/')[2])) open.splice(open.indexOf(call.split('/')[2]), 1);
+      return answer({});
+    }
+    if (call === 'POST billing_portal/sessions') return answer({ url: 'https://portal.stripe.test/' });
+    throw new Error(`Stripe isn't played for ${call}`);
+  }
+
+  beforeEach(() => {
+    [customers, calls, down] = [new Map(), [], false];
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_only');
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', SECRET);
+    vi.stubGlobal('fetch', stripe);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  /** Tells Glacier about a customer, signed like Stripe does. */
+  function tell(customer: string, secret = SECRET, type = 'customer.subscription.updated') {
+    const payload = JSON.stringify({ id: 'evt_1', object: 'event', type, data: { object: { customer } } });
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret });
+    return webhook(new Request('https://glacier.test/billing/webhook', { method: 'POST', body: payload, headers: { 'stripe-signature': signature } }));
+  }
+  const row = async (id: string) => (await db`select plan, ai_budget::float8 as ai, storage_limit::float8 as storage, stripe_customer as customer, stripe_subscription as subscription from workspaces where id = ${id}`)[0];
+  /** Someone on Free who opened checkout for Creator. */
+  async function shopper(name: string) {
+    const own = await customer(name, 'free');
+    expect(await as(own.owner, () => subscribe('creator'))).toEqual({ url: 'https://checkout.stripe.test/price_glacier_creator' });
+    const { customer: id } = await row(own.owner.workspace);
+    return { ...own, id: id as string, at: customers.get(id)!, now: () => row(own.owner.workspace) };
+  }
+
+  test('a plan starts when it is paid, changes with the subscription, and ends in Free', async () => {
+    const { id, at, now } = await shopper('payer');
+    expect(at.email).toBe('owner@payer.test');
+    // Opening the page isn't paying.
+    expect((await tell(id)).status).toBe(200);
+    expect(await now()).toMatchObject({ plan: 'free', subscription: null });
+    at.subscriptions = [{ id: 'sub_payer', status: 'incomplete', plan: 'creator' }];
+    await tell(id);
+    expect(await now()).toMatchObject({ plan: 'free' });
+    for (const [status, plan, ai, storage] of [['active', 'creator', 1, 2e9], ['active', 'team', 6, 1e10], ['past_due', 'team', 6, 1e10]] as const) {
+      at.subscriptions = [{ id: 'sub_payer', status, plan }];
+      await tell(id);
+      expect(await now()).toMatchObject({ plan, ai, storage, subscription: 'sub_payer' });
+    }
+    at.subscriptions = [];
+    await tell(id, SECRET, 'customer.subscription.deleted');
+    expect(await now()).toMatchObject({ plan: 'free', ai: 0.25, storage: 5e8, subscription: null, customer: id });
+  });
+
+  test('coming back from Stripe counts without the webhook', async () => {
+    const { owner, at, now } = await shopper('returning');
+    at.subscriptions = [{ id: 'sub_returning', status: 'active', plan: 'team' }];
+    const request = new Request('https://glacier.test/billing/return', { headers: { host: 'glacier.test', 'x-forwarded-proto': 'https' } });
+    const answer = await as(owner, () => comeBack(request as Parameters<typeof comeBack>[0]));
+    expect(answer.headers.get('location')).toBe('https://glacier.test/settings');
+    expect(await now()).toMatchObject({ plan: 'team' });
+  });
+
+  test('only Stripe can say that someone paid', async () => {
+    const { id, at, now } = await shopper('forged');
+    at.subscriptions = [{ id: 'sub_forged', status: 'active', plan: 'team' }];
+    expect((await tell(id, 'whsec_guessed')).status).toBe(400);
+    expect((await webhook(new Request('https://glacier.test/billing/webhook', { method: 'POST', body: '{}' }))).status).toBe(400);
+    expect(await now()).toMatchObject({ plan: 'free' });
+    // Someone who isn't here, such as a removed workspace, is nothing to retry.
+    expect((await tell('cus_unknown')).status).toBe(200);
+  });
+
+  test('when Stripe can’t answer, or a price has no plan, people keep theirs and Stripe tries again', async () => {
+    const { id, at, now } = await shopper('outage');
+    at.subscriptions = [{ id: 'sub_outage', status: 'active', plan: 'team' }];
+    await tell(id);
+    down = true;
+    expect((await tell(id)).status).toBe(500);
+    down = false;
+    at.subscriptions = [{ id: 'sub_outage', status: 'active' }];
+    expect((await tell(id)).status).toBe(500);
+    expect(await now()).toMatchObject({ plan: 'team', subscription: 'sub_outage' });
+  });
+
+  test('a renewal keeps limits the operator changed', async () => {
+    const { owner, id, at, now } = await shopper('renewal');
+    at.subscriptions = [{ id: 'sub_renewal', status: 'active', plan: 'creator' }];
+    await tell(id);
+    await db`update workspaces set storage_limit = 3000000000 where id = ${owner.workspace}`;
+    await tell(id);
+    expect(await now()).toMatchObject({ plan: 'creator', storage: 3e9 });
+  });
+
+  test('nobody ends up paying twice', async () => {
+    const { owner, id, at } = await shopper('twice');
+    // Two tabs at once: only the page opened last can still be paid.
+    await Promise.all([1, 2].map(() => as(owner, () => subscribe('team'))));
+    expect(at.open).toHaveLength(1);
+    expect(customers.size).toBe(1);
+    at.subscriptions = [{ id: 'sub_twice', status: 'active', plan: 'creator' }];
+    await tell(id);
+    expect(await as(owner, () => subscribe('team'))).toEqual({ url: 'https://portal.stripe.test/' });
+    expect(await as(owner, manageBilling)).toEqual({ url: 'https://portal.stripe.test/' });
+  });
+
+  test('beta has nothing to buy, and neither does a Glacier without Stripe', async () => {
+    const beta = await customer('beta-shopper', 'beta'), free = await customer('free-shopper', 'free');
+    expect(await as(beta.owner, () => subscribe('team'))).toHaveProperty('problem');
+    expect(await as(free.owner, () => subscribe('beta' as 'team'))).toHaveProperty('problem');
+    expect(await as(free.owner, manageBilling)).toHaveProperty('problem');
+    expect(forSale().map(offer => [offer.name, offer.usd_a_month])).toEqual([['Creator', 5], ['Team', 20]]);
+    vi.stubEnv('STRIPE_SECRET_KEY', '');
+    expect(forSale()).toEqual([]);
+    expect(await as(free.owner, () => subscribe('team'))).toHaveProperty('problem');
+    expect((await tell('cus_any')).status).toBe(404);
+    expect(calls).toEqual([]);
+  });
+
+  test('the operator can’t change a paid plan, and removing someone ends their subscription', async () => {
+    const [{ id: workspace }] = await db`select id from workspaces where studio`;
+    const operator: Person = { workspace, member: (await db`select id from members where workspace_id = ${workspace} and role = 'owner'`)[0].id, role: 'owner', studio: true };
+    const { owner, id, at, now } = await shopper('leaver');
+    at.subscriptions = [{ id: 'sub_leaver', status: 'active', plan: 'creator' }];
+    await tell(id);
+    expect(await as(operator, () => changePlan(owner.workspace, 'free'))).toMatch(/They pay for their plan/);
+    const remove = () => as(operator, () => removePerson('', form({ id: owner.workspace, confirm: 'on' })));
+    down = true;
+    expect(await remove()).not.toBe('');
+    expect(await now()).toMatchObject({ plan: 'creator' });
+    down = false;
+    expect(await remove()).toBe('');
+    expect(customers.has(id)).toBe(false);
+    expect(await now()).toBeUndefined();
+  });
 });

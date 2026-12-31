@@ -11,6 +11,7 @@ import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { ThemeToggle } from '../../components/theme';
 import { buttonVariants } from '../../components/ui/button';
 import { Views } from '../../components/views';
+import { billingOn, forSale } from '../../lib/billing';
 import { accounts, commentControl } from '../../lib/comments';
 import { costs } from '../../lib/costs';
 import { alertSettings, health, isStudio, owner } from '../../lib/data';
@@ -25,7 +26,9 @@ import { cn } from '../../lib/utils';
 import { zone, ZONES } from '../../lib/zone';
 import { MAX_DAYS } from '../analytics/range';
 import { connectHref } from '../brands/connection';
+import { manageBilling, subscribe } from './actions';
 import { Alerts } from './alerts';
+import { ToStripe } from './billing';
 import { Checked } from './client';
 import { People } from './people';
 import { StorageLimits } from './storage';
@@ -100,7 +103,7 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
         </Row>
       </div>
     </section>
-    {plan && <Plan plan={plan} />}
+    {plan && <Plan plan={plan} owner={manages} />}
     {storage && <section>
       <h2 className="text-base font-semibold">Storage</h2>
       <div className="mt-3 divide-y rounded-lg border bg-card">
@@ -114,16 +117,26 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
   </Column></Frame>;
 }
 
-function Plan({ plan }: { plan: NonNullable<Result<typeof planUsage>> }) {
+function Plan({ plan, owner }: { plan: NonNullable<Result<typeof planUsage>>; owner: boolean }) {
   const of = ({ used, limit }: { used: number; limit: number | null }) => limit === null ? `${used}, no limit` : `${used} of ${limit}`;
   const { used, limit } = plan.ai_usd_this_month;
   const rows = [
     ['Brands', of(plan.brands)], ['Scheduled videos', of(plan.scheduled_videos)], ['People', of(plan.people)], ['AI this month', `$${used.toFixed(2)} of $${limit.toFixed(2)}`],
     ['Analytics', plan.analytics_days === MAX_DAYS ? 'Last 2 years' : `Last ${plan.analytics_days} days`], ['Automatic replies', plan.ai_picks_automatic_replies ? 'Keywords and AI' : 'Exact keywords'],
   ];
-  return <Group title={`${plan.name} plan`} detail={plan.name === 'Beta' ? 'Free while Glacier is in beta.' : 'If you go over a limit, you keep what you have but can’t add more.'}>
-    {rows.map(([title, value]) => <Row key={title} title={title}><span className="tabular-nums">{value}</span></Row>)}
-  </Group>;
+  const offers = owner && plan.name === 'Free' ? forSale() : [];
+  return <>
+    <Group title={`${plan.name} plan${plan.usd_a_month ? `, $${plan.usd_a_month} a month` : ''}`}
+      detail={plan.name === 'Beta' ? 'Free while Glacier is in beta.' : 'If you go over a limit, you keep what you have but can’t add more.'}
+      action={owner && plan.stripe_customer && billingOn() && <ToStripe action={manageBilling}>Manage billing</ToStripe>}>
+      {rows.map(([title, value]) => <Row key={title} title={title}><span className="tabular-nums">{value}</span></Row>)}
+    </Group>
+    {offers.length > 0 && <Group title="Upgrade" detail="You pay on Stripe’s page, and can cancel at any time.">
+      {offers.map((offer, i) => <Row key={offer.plan} title={`${offer.name}, $${offer.usd_a_month} a month`} detail={`${offer.includes[0].toUpperCase()}${offer.includes.slice(1)}.`}>
+        <ToStripe action={subscribe.bind(null, offer.plan)} main={!i}>Upgrade to {offer.name}</ToStripe>
+      </Row>)}
+    </Group>}
+  </>;
 }
 
 async function Health() {

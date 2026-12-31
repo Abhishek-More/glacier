@@ -18,7 +18,7 @@
 - A feature comes with a test of what it is for, and of what it must refuse.
 - Fix a bug by first writing a test that fails because of it.
 - Never delete, skip or loosen a test to get a change through. If the behavior was meant to change, say so in the pull request.
-- Never let a test reach YouTube, Meta, Google, OpenAI or Resend. `packages/publisher/publisher.test.mjs` shows how to play them.
+- Never let a test reach YouTube, Meta, Google, OpenAI, Resend or Stripe. `packages/publisher/publisher.test.mjs` shows how to play them.
 - ✓ A new server action needs a line in `tests/server/roles.test.ts` with the least role that may call it.
 - ✓ New tables and new pages without an id in their address are tested by themselves. A table may need its values in `packages/database/isolation.test.mjs`.
 
