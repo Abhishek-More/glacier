@@ -1,21 +1,30 @@
 name: Owner
 
-# Holds a pull request that touches a file in CODEOWNERS until the owner approves it on this run's page. GitHub's own rule for
-# those files doesn't stop pull requests made from the owner's account, which agents use too.
-# pull_request_target runs this file as it is on main, so a pull request can't change its own gate. Never run its code here.
+# Gives each pull request the check "owner". One that touches a file in CODEOWNERS only gets it once the owner approves it on this
+# run's page. GitHub's own rule for those files lets pull requests from the owner's account through, and agents use that account.
+# Started by Checks and not by the pull request, so it runs as it is on main and a pull request can't change its own gate.
+# Never run the pull request's code here.
 on:
-  pull_request_target:
+  workflow_run:
+    workflows: [Checks]
+    types: [requested]
 
 permissions:
   contents: read
-  pull-requests: read
+  statuses: write
 
 concurrency:
-  group: owner-${{ github.event.pull_request.number }}
+  group: owner-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  SHA: ${{ github.event.workflow_run.head_sha }}
+  PAGE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
 jobs:
-  owner-files:
+  look:
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -23,22 +32,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: find
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           grep -v '^#' .github/CODEOWNERS | awk 'NF { print $1 }' > "$RUNNER_TEMP/patterns"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files"
+          gh api "repos/$GITHUB_REPOSITORY/compare/main...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files"
           # CODEOWNERS is written like .gitignore, so git can do the matching. It exits with 1 when nothing matches.
           code=0; git -c core.excludesFile="$RUNNER_TEMP/patterns" check-ignore --no-index --stdin < "$RUNNER_TEMP/files" || code=$?
-          case $code in 0) echo touched=yes ;; 1) echo touched=no ;; *) exit "$code" ;; esac >> "$GITHUB_OUTPUT"
+          # GitHub names at most 300 files, so more than that could hide one.
+          if [ "$(wc -l < "$RUNNER_TEMP/files")" -ge 300 ]; then code=0; fi
+          case $code in
+            0) touched=yes state=pending text="Waits for the owner to approve it on this page" ;;
+            1) touched=no state=success text="Touches nothing that needs the owner" ;;
+            *) exit "$code" ;;
+          esac
+          echo "touched=$touched" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=owner -f state="$state" -f target_url="$PAGE" -f description="$text"
 
-  owner:
-    needs: owner-files
-    # Also when the step above broke.
-    if: always() && needs.owner-files.outputs.touched != 'no'
+  approve:
+    needs: look
+    if: needs.look.outputs.touched == 'yes'
     runs-on: ubuntu-latest
     environment: owner
     steps:
-      - run: echo "Approved by the owner."
+      - run: gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=owner -f state=success -f target_url="$PAGE" -f description="Approved by the owner"
