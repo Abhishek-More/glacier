@@ -91,7 +91,7 @@ export function makePenguin(size) {
     headMesh.instanceColor.needsUpdate = true;
   };
 
-  const me = { root, upper, head, left, right, walk: 0, stride: 0, hop: -1, look: 0, seed: Math.random() * 10, flap: 0 };
+  const me = { root, upper, head, left, right, walk: 0, stride: 0, hop: -1, flying: false, look: 0, seed: Math.random() * 10, flap: 0 };
   // look: where to turn the head, in radians from straight ahead. moving: 0 standing to 1 walking
   me.update = (time, dt, moving, look) => {
     me.stride += (moving - me.stride) * Math.min(1, dt * 10);
@@ -112,7 +112,7 @@ export function makePenguin(size) {
     me.look += (look - me.look) * Math.min(1, dt * 5);
     head.rotation.y = me.look;
     head.rotation.z = Math.sin((time + me.seed) * 0.7) * 0.05;
-    me.flap += ((me.hop >= 0 ? 1 : 0) - me.flap) * Math.min(1, dt * 12);
+    me.flap += ((me.hop >= 0 || me.flying ? 1 : 0) - me.flap) * Math.min(1, dt * 12);
     const spread = 0.12 + breath * 0.04 + me.stride * 0.3 + me.flap * (1.5 + Math.sin(time * 38) * 0.5);
     left.rotation.z = -spread;
     right.rotation.z = spread;
