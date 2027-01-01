@@ -119,9 +119,8 @@ async function Settings({ searchParams }: Pick<PageProps<'/settings'>, 'searchPa
 
 function Plan({ plan, owner }: { plan: NonNullable<Result<typeof planUsage>>; owner: boolean }) {
   const of = ({ used, limit }: { used: number; limit: number | null }) => limit === null ? `${used}, no limit` : `${used} of ${limit}`;
-  const { used, limit } = plan.ai_usd_this_month;
   const rows = [
-    ['Brands', of(plan.brands)], ['Scheduled videos', of(plan.scheduled_videos)], ['People', of(plan.people)], ['AI this month', `$${used.toFixed(2)} of $${limit.toFixed(2)}`],
+    ['Brands', of(plan.brands)], ['Scheduled videos', of(plan.scheduled_videos)], ['People', of(plan.people)],
     ['Analytics', plan.analytics_days === MAX_DAYS ? 'Last 2 years' : `Last ${plan.analytics_days} days`], ['Automatic replies', plan.ai_picks_automatic_replies ? 'Keywords and AI' : 'Exact keywords'],
   ];
   const offers = owner && plan.name === 'Free' ? forSale() : [];
