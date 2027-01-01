@@ -7,6 +7,10 @@ const RUPLOAD = 'https://rupload.facebook.com';
 // Meta's codes for "try again later": server errors, unknown, down, and the rate limits.
 const LATER = [-1, 1, 2, 4, 17, 32, 341, 613, 80001, 80002, 80006];
 const NOT_READY = 9007;
+// Since fall 2026 Meta answers most videos over about 45 seconds that are sent to Instagram with this, a 400 it calls final. Some still
+// finish, the others stay "in progress" until they expire: https://developers.facebook.com/community/threads/1720925156117123
+const UNSURE = 'Request processing failed';
+const UNSURE_MS = 10 * 60_000;
 
 type GraphError = { message?: string; error_user_msg?: string; code?: number; is_transient?: boolean };
 
@@ -18,7 +22,7 @@ async function answer<T>(response: Response, what = 'video'): Promise<T> {
   if (code === 190) throw new SignedOut('Meta no longer accepts this sign-in.');
   if (response.ok || response.status >= 500 || response.status === 408 || response.status === 429 || is_transient || body?.debug_info?.retriable
     || LATER.includes(code ?? 0)) throw new Error(`Meta failed (${[response.status, code].filter(Boolean).join(' ')})`);
-  throw new Refused(`Meta refused the ${what}: ${error_user_msg || message || body?.debug_info?.message || response.status}`, { cause: code });
+  throw new Refused(`Meta refused the ${what}: ${error_user_msg || message || body?.debug_info?.message || response.status}`, { cause: code ?? body?.debug_info?.message });
 }
 
 function graph(job: Job) {
@@ -89,23 +93,40 @@ export async function facebookCover(job: Job, id: string, image: Blob) {
 /**
  * Instagram Reels. A container can be published once, and says so afterwards. It is only reused once the upload finished;
  * before that nothing could have gone live, so an interrupted upload starts a new container.
+ *
+ * Instagram downloads the video itself when it can, because it rarely accepts one over a minute that is sent to it. Files this app
+ * serves itself are read over http, and Meta may not reach those, so they are sent.
  */
 export async function instagram(job: Job): Promise<Release> {
   const { get, post } = graph(job);
-  if (!job.upload?.uploaded) {
+  const create = async (source: Record<string, string>) => {
     const { collaborators, feed } = job.options;
-    const size = await mediaSize(job.mediaUrl, job.signal);
     const { id } = await post<{ id?: string }>(`${job.account}/media`, {
-      media_type: 'REELS', upload_type: 'resumable', caption: job.caption, is_ai_generated: String(job.madeWithAi),
+      media_type: 'REELS', ...source, caption: job.caption, is_ai_generated: String(job.madeWithAi),
       // The moment needs no download, so it also works when Meta can't reach our storage.
       ...(job.cover && (job.cover.ms === null ? { cover_url: job.cover.url } : { thumb_offset: String(job.cover.ms) })),
       ...(collaborators?.length && { collaborators: JSON.stringify(collaborators) }),
       ...(feed === false && { share_to_feed: 'false' }),
     });
     if (!id) throw new Error('Meta did not return a container id');
+    return id;
+  };
+  if (!job.upload?.uploaded) {
+    const size = await mediaSize(job.mediaUrl, job.signal);
+    if (job.mediaUrl.startsWith('https://')) {
+      await job.save({ id: await create({ video_url: job.mediaUrl }), size, uploaded: true });
+      return null;
+    }
+    const id = await create({ upload_type: 'resumable' });
     await job.save({ id, size });
-    await send(job, `ig-api-upload/${VERSION}/${id}`, size, 0);
-    await job.save({ id, size, uploaded: true });
+    let unsure = false;
+    try {
+      await send(job, `ig-api-upload/${VERSION}/${id}`, size, 0);
+    } catch (error) {
+      if (!(error instanceof Refused) || error.cause !== UNSURE) throw error;
+      unsure = true;
+    }
+    await job.save({ id, size, uploaded: true, ...(unsure && { unsure }) });
     return null;
   }
 
@@ -122,7 +143,10 @@ export async function instagram(job: Job): Promise<Release> {
     if (post) return post;
     throw uploadFailed(`Instagram couldn’t use this video: ${status || status_code}`);
   }
-  if (status_code !== 'FINISHED') return null;
+  if (status_code !== 'FINISHED') {
+    if (!upload.unsure || upload.asked || Date.now() - (job.startedAt?.getTime() ?? 0) < UNSURE_MS) return null;
+    throw uploadFailed('Instagram couldn’t use this video: it never finished processing. This often happens with videos over a minute. Try again, or post it from the Instagram app.');
+  }
 
   if (!upload.asked) await job.save({ ...upload, asked: true });
   let media: string;

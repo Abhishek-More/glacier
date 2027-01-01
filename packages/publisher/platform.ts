@@ -25,6 +25,8 @@ export type Job = {
 };
 export type Upload = {
   id: string; size?: number; uploaded?: true;
+  /** Instagram didn't say clearly whether it has the video, so it only gets a few minutes to finish it. */
+  unsure?: true;
   /** Saved just before asking the platform to go live. From then on the post may be live. */
   asked?: true;
   /** The platform said yes to going live. */

@@ -23,6 +23,8 @@ class Platforms {
   requests = 0;
   /** Which request goes wrong, and how. */
   fault = null;
+  /** Instagram answers videos sent to it with a 400: 'kept' if it has the video anyway, 'lost' if not, 'refused' for another reason. */
+  unsure = null;
   #uploads = new Map();
 
   fetch = async (input, init = {}) => {
@@ -69,6 +71,11 @@ class Platforms {
       mine(upload.channel);
       assert.equal(Number(headers.get('offset')), upload.received, 'the upload carries on where it stopped');
       await this.#receive(upload, init, fault);
+      if (this.unsure && upload.platform === 'instagram') {
+        if (this.unsure === 'lost') upload.received = 0;
+        const message = this.unsure === 'refused' ? 'unauthorized user request' : 'Request processing failed';
+        return json({ debug_info: { retriable: false, type: 'ProcessingFailedError', message } }, 400);
+      }
       return json({ success: true });
     }
     assert.equal(host, 'graph.facebook.com', `unexpected request to ${url}`);
@@ -82,7 +89,14 @@ class Platforms {
       upload.post ??= body.get('video_state') === 'PUBLISHED' ? this.#publish('facebook', first, body.get('description')) : 'draft';
       return json({ success: true });
     }
-    if (action === 'media' && method === 'POST') return json({ id: this.#start('instagram', first, body.get('caption')) });
+    if (action === 'media' && method === 'POST') {
+      const id = this.#start('instagram', first, body.get('caption'));
+      if (body.has('video_url')) {
+        assert.equal(body.get('video_url'), 'https://media.test/video.mp4');
+        this.#uploads.get(id).received = SIZE;
+      }
+      return json({ id });
+    }
     if (action === 'media') {
       return json({ data: this.live.filter(p => p.platform === 'instagram' && p.channel === first).map(p => ({ id: p.id, caption: p.caption, timestamp: p.timestamp, permalink: `https://instagram.test/${p.id}` })) });
     }
@@ -152,13 +166,14 @@ async function add(space, platform, caption, more = {}) {
 const read = async id => (await client`select state, error, release_id, attempts from posts where id = ${id}`)[0];
 
 /** Runs the timer until nothing is left to do, without waiting between tries. */
-async function settle(t, platforms) {
+async function settle(t, platforms, later = () => {}) {
   t.mock.method(globalThis, 'fetch', platforms.fetch);
   for (let run = 0; run < 12; run++) {
     platforms.crashed = false;
     await publishDue(db, 10_000);
     const waiting = await client`update posts set next_at = null, claimed_until = null where state = 'publishing' returning id`;
     if (!waiting.length) return;
+    later();
   }
   assert.fail('a post never finished');
 }
@@ -166,12 +181,14 @@ async function settle(t, platforms) {
 const studio = await workspace('first'), other = await workspace('second');
 
 const FAULTS = ['never arrives', 'answer is lost', 'cut off halfway', 'server error', 'Glacier crashes'];
+// Read over http, as a private install does, so it is sent to Instagram instead of downloaded by it.
+const PRIVATE = { media_url: 'http://media.test/video.mp4' };
 await test('a post goes out once, whichever request goes wrong', async t => {
-  for (const platform of NETWORKS) for (const how of FAULTS) await t.test(`${platform}: ${how}`, async t => {
+  for (const [platform, more] of [...NETWORKS.map(platform => [platform]), ['instagram', PRIVATE]]) for (const how of FAULTS) await t.test(`${platform}${more ? ', sent' : ''}: ${how}`, async t => {
     for (let at = 1; ; at++) {
       const platforms = new Platforms(), caption = `${platform} ${how} ${at}`;
       platforms.fault = { at, how };
-      const id = await add(studio, platform, caption);
+      const id = await add(studio, platform, caption, more);
       await settle(t, platforms);
       const post = await read(id), where = `request ${at}: ${post.error}`;
       assert.equal(platforms.live.length, 1, where);
@@ -179,6 +196,42 @@ await test('a post goes out once, whichever request goes wrong', async t => {
       assert.equal(post.state, 'published', where);
       if (platforms.requests < at) return assert.ok(at > 3, 'every request had its turn');
     }
+  });
+});
+
+await test('Instagram downloads a video it can reach, so refusing sent ones doesn’t matter', async t => {
+  const platforms = Object.assign(new Platforms(), { unsure: 'lost' }), id = await add(studio, 'instagram', 'long');
+  await settle(t, platforms);
+  assert.equal((await read(id)).state, 'published');
+  assert.equal(platforms.live.length, 1);
+});
+
+await test('a video sent to Instagram that gets an unclear 400', async t => {
+  const run = async (t, unsure) => {
+    const platforms = Object.assign(new Platforms(), { unsure }), id = await add(studio, 'instagram', unsure, PRIVATE);
+    // Each run comes eleven minutes after the last, so the ten minutes are over.
+    const real = Date.now.bind(Date);
+    let ahead = 0;
+    t.mock.method(Date, 'now', () => real() + ahead);
+    await settle(t, platforms, () => { ahead += 11 * 60_000; });
+    return { ...await read(id), live: platforms.live.length };
+  };
+  await t.test('goes out once if Instagram has it anyway', async t => {
+    const post = await run(t, 'kept');
+    assert.equal(post.state, 'published', post.error);
+    assert.equal(post.live, 1);
+  });
+  await t.test('fails with a reason if it never finishes', async t => {
+    const post = await run(t, 'lost');
+    assert.equal(post.state, 'failed');
+    assert.match(post.error, /never finished processing/);
+    assert.equal(post.live, 0);
+  });
+  await t.test('fails at once for any other reason', async t => {
+    const post = await run(t, 'refused');
+    assert.equal(post.state, 'failed');
+    assert.match(post.error, /unauthorized user request/);
+    assert.equal(post.live, 0);
   });
 });
 
