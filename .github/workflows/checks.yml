@@ -1,7 +1,7 @@
 name: Checks
 
-# Every pull request has to pass these to reach main. On main they run once more, and then the database changes. A new version
-# only goes live after that; see release.yml.
+# Every pull request has to pass these to reach main. The owner can also push to main directly. On main they always run, and then
+# the database changes. A new version only goes live after that; see release.yml.
 on:
   push:
     branches: [main]
@@ -33,8 +33,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - name: Old migrations are unchanged
+        env:
+          # A push can bring several commits. Empty on a pull request, which is checked as one merge.
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: |
-          changed=$(git diff --name-only --diff-filter=MDR HEAD^1 HEAD -- packages/database/db)
+          if [ -n "$BEFORE" ]; then git fetch --depth=1 origin "$BEFORE"; fi
+          changed=$(git diff --name-only --diff-filter=MDR "${BEFORE:-HEAD^1}" HEAD -- packages/database/db)
           if [ -n "$changed" ]; then echo "Production already ran these. Add a new migration instead: $changed"; exit 1; fi
 
   browser:

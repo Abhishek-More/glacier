@@ -1,9 +1,10 @@
 # Glacier
 
 - `apps/dashboard` is the app, `apps/landing` the website and `apps/docs` the docs. Read `apps/dashboard/PRODUCT.md` before changing what the dashboard says or does.
-- `main` is production, and only takes pull requests. Once the checks pass, `gh pr merge --auto --squash` merges one. If `main` moved meanwhile, run `gh pr update-branch`.
-- After a merge, the tests run again, then the migrations, then `scripts/check-live.mjs` opens the new version. It only goes live if all of that worked. If it didn't, the old version stays up and `gh run list --workflow release.yml` shows why. Fix it with another pull request.
-- Before you open a pull request, run `pnpm lint`, `pnpm typecheck`, `pnpm test` and, for anything people see, `pnpm test:browser`.
+- `main` is production. When the owner is in the session and asks to ship, commit and run `git push origin HEAD:main`, without a pull request. If `main` moved meanwhile, rebase first. Never force push.
+- Anyone else, and any agent working without the owner, opens a pull request. Once the checks pass, `gh pr merge --auto --squash` merges it. If `main` moved meanwhile, run `gh pr update-branch`.
+- After either, the tests run on `main`, then the migrations, then `scripts/check-live.mjs` opens the new version. It only goes live if all of that worked. If it didn't, the old version stays up and `gh run list --branch main` shows why. Fix it with another change.
+- Before you push to `main` or open a pull request, run `pnpm lint`, `pnpm typecheck`, `pnpm test` and, for anything people see, `pnpm test:browser`.
 
 ## Tests
 
@@ -17,7 +18,7 @@
 
 - A feature comes with a test of what it is for, and of what it must refuse.
 - Fix a bug by first writing a test that fails because of it.
-- Never delete, skip or loosen a test to get a change through. If the behavior was meant to change, say so in the pull request.
+- Never delete, skip or loosen a test to get a change through. If the behavior was meant to change, say so in the commit or pull request.
 - Never let a test reach YouTube, Meta, Google, OpenAI, Resend or Stripe. `packages/publisher/publisher.test.mjs` shows how to play them.
 - ✓ A new server action needs a line in `tests/server/roles.test.ts` with the least role that may call it.
 - ✓ New tables and new pages without an id in their address are tested by themselves. A table may need its values in `packages/database/isolation.test.mjs`.
