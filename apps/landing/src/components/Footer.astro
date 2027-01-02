@@ -1,29 +1,13 @@
 ---
-import Invite from './Invite.astro';
-
-const columns = {
-  Product: {
-    'Try the demo': 'https://dashboard.glaciersocials.com',
-    'Sign in': 'https://dashboard.glaciersocials.com/auth/login',
-    Docs: 'https://docs.glaciersocials.com',
-  },
-  'Open source': {
-    GitHub: 'https://github.com/Abhishek-More/glacier',
-    'Host it yourself': 'https://docs.glaciersocials.com/self-host/install',
-  },
-  Help: {
-    'Email us': 'mailto:admin@glaciersocials.com',
-    'Delete your data': '/data-deletion',
-  },
-};
+import { COLUMNS, START } from '../links.js';
 ---
 <footer>
   <header>
     <h2>hop in, we <br>saved you <br>a spot</h2>
     <div class="copy">
-      <p>It’s free and invite-only during the beta.</p>
+      <p>Free for one brand. No card needed.</p>
       <div class="ways">
-        <Invite />
+        <a class="button" id="ask" href={START}>Get started for free</a>
         <a class="button second" href="https://dashboard.glaciersocials.com">Try the demo</a>
       </div>
     </div>
@@ -41,7 +25,7 @@ const columns = {
         <a class="logo" href="/" aria-label="Glacier home">Glacier</a>
         <p>Schedule videos, reply to comments and track your views on YouTube, Instagram and Facebook.</p>
       </div>
-      {Object.entries(columns).map(([label, links]) => (
+      {Object.entries(COLUMNS).map(([label, links]) => (
         <nav aria-label={label}>
           <b>{label}</b>
           {Object.entries(links).map(([name, href]) => <a href={href}>{name}</a>)}

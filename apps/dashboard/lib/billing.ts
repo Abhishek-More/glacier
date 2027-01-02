@@ -5,7 +5,7 @@ import { workspaces } from '@glacier/database/schema';
 import Stripe from 'stripe';
 import { HOSTED } from './auth';
 import { systemDb } from './db';
-import { setPlan } from './plan';
+import { setPlan } from './set-plan';
 
 /** The plans someone can pay for, the largest first. In Stripe, each has a price with the lookup key glacier_<plan> and that plan in its metadata. */
 const PAID = ['team', 'creator'] as const satisfies Plan[];

@@ -12,6 +12,7 @@ import { changePost, changePosts, saveVideo } from '../../app/publishing/actions
 import { videoState } from '../../app/publishing/model';
 import { publish } from '../../app/publishing/new/actions';
 import { addTeammate, changePlan, manageBilling, removePerson, subscribe } from '../../app/settings/actions';
+import { memberOf } from '../../lib/auth';
 import { ALL, runTool, save } from '../../lib/assistant';
 import type { Offer } from '../../lib/assistant-changes';
 import { directory, postItems, Refs } from '../../lib/assistant-tools';
@@ -339,6 +340,29 @@ test('the free plan reads 30 days of analytics, and beta two years', async () =>
   expect(parseRange({ from: first, to: today }, today, short)).toMatchObject({ key: 'custom', from: first });
   for (const compare of ['year', 'month', '2025-01-01']) expect(parseRange({ compare }, today, short).compare).toMatchObject({ key: 'previous' });
   expect(parseRange({ range: '365', compare: 'year' }, today, long)).toMatchObject({ key: '365', compare: { key: 'year' } });
+});
+
+test('with sign-ups open, anyone starts on Free, and people who were invited go where they were invited', async () => {
+  const found = (email: string) => db`select w.id, w.plan, w.ai_budget::float8 as ai, w.storage_limit::float8 as storage, m.role, m.storage_limit::float8 as mine, m.joined_at is not null and (m.role <> 'owner' or w.joined_at is not null) as joined
+    from members m join workspaces w on w.id = m.workspace_id where m.email = ${email}`;
+  const email = 'stranger@signup.test';
+  expect(await memberOf(email)).toBeUndefined();
+  expect(await found(email)).toHaveLength(0);
+
+  vi.stubEnv('OPEN_SIGNUPS', '1');
+  try {
+    const member = await memberOf(email);
+    expect(member).toBeTruthy();
+    expect(await memberOf(email)).toBe(member);
+    expect(await found(email)).toEqual([expect.objectContaining({ plan: 'free', ai: 0.25, storage: 5e8, role: 'owner', mine: 5e8, joined: true })]);
+
+    const { owner } = await customer('inviting', 'beta');
+    expect(await as(owner, () => addTeammate(null, form({ email: 'mate@signup.test', role: 'editor' })))).toMatchObject({ ok: true });
+    await memberOf('mate@signup.test');
+    expect(await found('mate@signup.test')).toEqual([expect.objectContaining({ id: owner.workspace, plan: 'beta', role: 'editor', joined: true })]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 test('only the operator changes a plan, which brings its AI and storage', async () => {

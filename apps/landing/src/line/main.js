@@ -46,18 +46,15 @@ async function load() {
     const b = canvas.getBoundingClientRect();
     line.point((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
   };
-  const invite = document.querySelector('#invite');
   section.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') point(e); }, { passive: true });
   section.addEventListener('pointerleave', line.leave);
   section.addEventListener('click', e => {
-    if (e.target.closest('a, button, dialog')) return;
+    if (e.target.closest('a')) return;
     point(e);
     line.draw(seconds(), 0.001);
     if (line.poke()) document.querySelector('#ask').click();
     if (e.pointerType !== 'mouse') line.leave();
   });
-  // Once you've asked, the drawing of you becomes real.
-  invite.addEventListener('close', () => { if (invite.dataset.sent) line.join(seconds() + 0.3); });
 }
 
 // Phones and anyone who asks for less motion keep the picture, and so does a browser without 3D.

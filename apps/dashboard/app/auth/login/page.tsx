@@ -6,15 +6,15 @@ import { Button } from '../../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card';
 import { Input } from '../../../components/ui/input';
 import { Label } from '../../../components/ui/label';
-import { HOSTED, reviewerLogin, signedQuery } from '../../../lib/auth';
+import { HOSTED, openSignups, reviewerLogin, signedQuery } from '../../../lib/auth';
 import { signInReviewer } from '../actions';
 
-const EXPIRED = 'That sign-in expired. Try again.', DENIED = 'Glacier is invite-only for now, and that Google account hasn’t been invited.';
+const EXPIRED = 'That sign-in expired. Try again.', DENIED = 'That Google account hasn’t been invited to this Glacier.';
 /** By Better Auth's names for them. Any other is a failure at Google. */
 const ERRORS: Record<string, string> = {
   state_mismatch: EXPIRED, state_not_found: EXPIRED, please_restart_the_process: EXPIRED, invalid_signature: EXPIRED,
   access_denied: 'Sign-in was cancelled.',
-  unable_to_create_user: DENIED, unable_to_create_session: DENIED,
+  ...!openSignups() && { unable_to_create_user: DENIED, unable_to_create_session: DENIED },
   invalid_client: 'Glacier doesn’t know that app. Connect it again.', invalid_redirect: 'That app asked to return somewhere it isn’t from, so Glacier stopped.',
   reviewer: 'That email or password is wrong.',
 };
@@ -27,8 +27,8 @@ export default function Page({ searchParams }: PageProps<'/auth/login'>) {
         <span className="self-center"><Logo /></span>
         <Card>
           <CardHeader className="text-center">
-            <CardTitle className="text-xl font-semibold tracking-tight">Welcome back</CardTitle>
-            <CardDescription>Sign in to your workspace</CardDescription>
+            <CardTitle className="text-xl font-semibold tracking-tight">{openSignups() ? 'Welcome to Glacier' : 'Welcome back'}</CardTitle>
+            <CardDescription>{openSignups() ? 'Sign in, or start for free with your Google account' : 'Sign in to your workspace'}</CardDescription>
           </CardHeader>
           <CardContent>
             <Suspense fallback={<Google href="/auth/google" />}><Form searchParams={searchParams} /></Suspense>
