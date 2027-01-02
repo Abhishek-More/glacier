@@ -19,6 +19,8 @@ const DAY = 86_400_000;
 const CARRY = 7;
 /** A channel that hasn't reported for this many days no longer holds back the chart's lines. */
 const SILENT = 7;
+/** The lines stop when the channels that haven't reported yet have this share of the views or more. */
+const MISSED = 0.1;
 const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)'];
 /** Bars stay readable with this many colors. The rest share a gray one. */
 const COLORED = 5;
@@ -262,7 +264,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
       ...current, ...growth(totals), change: percentChange(compared.views, prior.views), pendingViews, weeks,
       momentum: weeks && !late.length ? momentum(weeks) : null, spark: Array.from({ length: 14 }, (_, i) => byDate.get(shift(lastWhole, i - 13))?.views ?? null),
     };
-    return { account, now, then, last, compared, prior, totals, totalsBefore };
+    return { account, byDate, now, then, last, compared, prior, totals, totalsBefore };
   }).sort((a, b) => byViews(a.account, b.account));
   type Built = (typeof built)[number];
 
@@ -281,11 +283,30 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
     return { ...combine(group.map(b => b.account)), ...growth(followersOf(group)), change: percentChange(combine(group.map(b => b.compared)).views, previous.views) };
   }
 
+  /** The last day a group's lines are drawn for. Without the numbers of a channel that matters, the days after it would look like a drop. */
+  function endOf(group: Built[]) {
+    const quiet = shift(lastWhole, -SILENT);
+    const reporting = group.flatMap(({ last, byDate }) => last && last > quiet ? [{ last, byDate }] : []);
+    const first = reporting.map(b => b.last).sort()[0] ?? lastWhole;
+    // How much each matters, from the last week that all of them reported.
+    const shares = reporting.map(({ last, byDate }) => ({ last, views: Array.from({ length: 7 }, (_, i) => byDate.get(shift(first, -i))?.views ?? 0).reduce((a, b) => a + b, 0) }));
+    const most = MISSED * shares.reduce((sum, s) => sum + s.views, 0);
+    let end = lastWhole;
+    while (end > first) {
+      const missed = shares.reduce((sum, s) => s.last < end ? sum + s.views : sum, 0);
+      if (!missed || missed < most) break;
+      end = shift(end, -1);
+    }
+    return end;
+  }
+
   /** A brand's last two weeks: its channels' views together, and whether they are speeding up. Channels without a trend are left out of that. */
-  function trendOf(group: Account[]): Pick<Brand, 'momentum' | 'spark'> {
-    const weeks = group.flatMap(a => a.momentum && a.weeks ? [a.weeks] : []);
+  function trendOf(group: Built[]): Pick<Brand, 'momentum' | 'spark'> {
+    const end = endOf(group);
+    const weeks = group.flatMap(({ account: a }) => a.momentum && a.weeks ? [a.weeks] : []);
     const sum = (key: 'now' | 'before') => weeks.reduce((n, w) => n + w[key], 0);
-    return { momentum: weeks.length ? momentum({ now: sum('now'), before: sum('before') }) : null, spark: Array.from({ length: 14 }, (_, i) => total(group.map(a => a.spark[i]))) };
+    return { momentum: weeks.length ? momentum({ now: sum('now'), before: sum('before') }) : null,
+      spark: Array.from({ length: 14 }, (_, i) => shift(lastWhole, i - 13) <= end ? total(group.map(b => b.account.spark[i])) : null) };
   }
 
   const accounts = built.map(b => b.account);
@@ -293,7 +314,7 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   const colorOf = (id: string) => id === UNASSIGNED ? '#64748B' : COLORS[[...names.keys()].indexOf(id) % COLORS.length];
   const grouped = [...Map.groupBy(built, b => brandOf(b.account.id))].map(([id, group]) => ({ group,
     brand: { id, name: nameOf(id), color: colorOf(id), channelIds: group.map(b => b.account.id), platforms: [...new Set(group.map(b => platform(b.account.identifier).key))].sort(),
-      ...summary(group), ...trendOf(group.map(b => b.account)) } satisfies Brand }))
+      ...summary(group), ...trendOf(group) } satisfies Brand }))
     .sort((a, b) => byViews(a.brand, b.brand));
 
   // Weeks are counted back from the last day, so only the first can be short.
@@ -303,19 +324,14 @@ export async function loadReport(range: Range, day: string, wanted: Filter = EVE
   const byPost = !accounts.some(onYouTube) && built.every(b => b.now.every(d => d.views == null)) && shown.some(p => p.views != null);
   const chunks = (group: Built[]) => parts.map(([from, to]) => combine(group.flatMap(b => b.now.slice(from, to))));
   const ends = (series: Series) => parts.map(([, to]) => series[to] ?? null);
-  /** Without the points that some channel hasn't fully reported, which would look like a drop. */
-  function reportedOf(group: Built[], series: Series): Series {
-    const quiet = shift(lastWhole, -SILENT);
-    const last = group.flatMap(b => b.last && b.last > quiet ? [b.last] : []).sort()[0] ?? lastWhole;
-    return series.map((v, i) => dates[parts[i][1] - 1] <= last ? v : null);
-  }
   function seriesOf(group: Built[]): Stack['series'] {
-    const values = chunks(group);
+    const values = chunks(group), end = endOf(group);
+    const reported = (series: Series): Series => series.map((v, i) => dates[parts[i][1] - 1] <= end ? v : null);
     const inGroup = new Set(group.map(b => b.account.id));
     const byDay = Map.groupBy(byPost ? shown.filter(p => inGroup.has(p.channelId)) : [], p => utcDay(p.at));
     return {
-      posts: values.map(v => v.posts), engagement: reportedOf(group, values.map(v => v.engagement)), followers: ends(followersOf(group)),
-      views: byPost ? parts.map(([from, to]) => total(dates.slice(from, to).flatMap(date => byDay.get(date)?.map(p => p.views) ?? []))) : reportedOf(group, values.map(v => v.views)),
+      posts: values.map(v => v.posts), engagement: reported(values.map(v => v.engagement)), followers: ends(followersOf(group)),
+      views: byPost ? parts.map(([from, to]) => total(dates.slice(from, to).flatMap(date => byDay.get(date)?.map(p => p.views) ?? []))) : reported(values.map(v => v.views)),
     };
   }
   const pieces = grouped.length > 1 ? grouped.map(({ brand: { id, name, color }, group }) => ({ id, name, color, group }))
