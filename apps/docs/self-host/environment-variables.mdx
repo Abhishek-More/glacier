@@ -16,6 +16,7 @@ The **Docker** column says where each value comes from:
 | Variable | What it does | Docker |
 | --- | --- | --- |
 | `ADMIN_EMAIL` | The Google account that owns this Glacier. Others can only sign in after you invite them. | Setup |
+| `OPEN_SIGNUPS` | Set to `1` to let anyone with a Google account start their own workspace, on the [Free plan](/self-host/invite-people#their-limits). You pay for the AI and storage they use. | You |
 | `AUTH_SECRET` | Signs the 30-day sessions and the access of connected AI apps. Changing it ends both. Make one with `openssl rand -hex 32`. | Setup |
 | `DASHBOARD_URL` | Your dashboard's address, such as `https://glacier.example.com`. People and AI apps can only sign in there. On Vercel, leave it out to use the project's production domain. | Setup |
 | `TOKEN_KEY` | Encrypts channel sign-ins. Must be 64 hex characters: `openssl rand -hex 32`. If you lose it, you have to reconnect every channel. | Setup |

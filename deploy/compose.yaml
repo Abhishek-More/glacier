@@ -23,6 +23,7 @@ services:
     environment:
       <<: *glacier
       ADMIN_EMAIL: ${ADMIN_EMAIL}
+      OPEN_SIGNUPS: ${OPEN_SIGNUPS:-}
       DASHBOARD_URL: ${DASHBOARD_URL}
       AUTH_SECRET: ${AUTH_SECRET}
       TOKEN_KEY: ${TOKEN_KEY}

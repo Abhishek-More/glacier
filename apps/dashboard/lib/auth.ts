@@ -14,6 +14,7 @@ import { nextCookies } from 'better-auth/next-js';
 import { jwt } from 'better-auth/plugins';
 import { z } from 'zod';
 import { systemDb } from './db';
+import { setPlan } from './set-plan';
 
 const {
   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, AUTH_SECRET: secret, DASHBOARD_URL,
@@ -37,10 +38,19 @@ export function studioNeedsLogin() { return !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT
 /** `kind` keeps one signed thing from passing as another. Changing AUTH_SECRET ends everything signed with it. */
 export const signature = (value: string, kind: string) => createHmac('sha256', secret!).update(`${kind}:${value}`).digest('hex');
 
+/** Whether anyone may start a workspace of their own. Otherwise only people who were invited get in. */
+export const openSignups = () => process.env.OPEN_SIGNUPS === '1';
+
 const invited = (email: string) => systemDb().select({ id: members.id }).from(members).where(eq(members.email, email)).then(rows => email === ADMIN || rows.length > 0);
 
+/** An empty workspace on Free, for someone who came without an invite. */
+const startWorkspace = (email: string) => systemDb().transaction(async tx => {
+  const [made] = await tx.insert(workspaces).values({ name: email, email }).onConflictDoNothing({ target: workspaces.email }).returning({ id: workspaces.id });
+  if (made) await setPlan(tx, made.id, 'free');
+});
+
 /** The member a verified address signs in as, noting that they came. ADMIN always owns the operator's own workspace. */
-async function memberOf(email: string) {
+export async function memberOf(email: string) {
   const db = systemDb();
   if (email === ADMIN) {
     // The database makes the owner follow this address.
@@ -52,6 +62,7 @@ async function memberOf(email: string) {
       return undefined;
     }
   }
+  if (openSignups() && !await invited(email)) await startWorkspace(email);
   const [row] = await db.update(members).set({ joined_at: sql`coalesce(${members.joined_at}, now())` }).where(eq(members.email, email))
     .returning({ id: members.id, workspace: members.workspace_id, role: members.role });
   if (row?.role === 'owner') {
@@ -138,7 +149,7 @@ export const auth = once(() => betterAuth({
   databaseHooks: {
     // Signing in only needs to know who it is, so Google's tokens aren't kept.
     account: { create: { before: async account => ({ data: { ...account, ...NO_TOKENS } }) }, update: { before: async account => ({ data: { ...account, ...NO_TOKENS } }) } },
-    user: { create: { before: async user => user.emailVerified && await invited(user.email) ? undefined : false } },
+    user: { create: { before: async user => user.emailVerified && (openSignups() || await invited(user.email)) ? undefined : false } },
     session: { create: { before: async (session, ctx) => {
       const user = await ctx?.context.internalAdapter.findUserById(session.userId);
       if (!user?.emailVerified || !await memberOf(user.email)) return false;

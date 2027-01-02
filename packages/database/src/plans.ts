@@ -1,5 +1,5 @@
 /**
- * What each plan includes. Infinity means no limit. `scheduled` is videos waiting at a time, `days` how far back analytics go,
+ * What each plan includes. glaciersocials.com/pricing shows these too. Infinity means no limit. `scheduled` is videos waiting at a time, `days` how far back analytics go,
  * `sorts` whether AI picks automatic replies, `ai` US dollars a month and `storage` bytes. Moving a workspace to a plan copies
  * the last two to its row, where the operator can still change them. `price` is US dollars a month and only shown: Stripe has
  * its own, so change both.

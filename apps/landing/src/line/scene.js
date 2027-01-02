@@ -109,7 +109,7 @@ export async function createLine(target) {
   };
 
   // --- Your spot: every block's edges in chalk, over a body that hides the far side
-  const you = makePenguin(SIZE), chalk = [], blocks = [];
+  const you = makePenguin(SIZE);
   you.root.position.set(YOU[0], 0, YOU[1]);
   you.root.rotation.y = -0.12;
   you.update(0, 0.001, 0, 0);
@@ -121,11 +121,10 @@ export async function createLine(target) {
     const meshes = [], matrix = new THREE.Matrix4(), colour = new THREE.Color(), corner = new THREE.Vector3();
     you.root.traverse(o => { if (o.isInstancedMesh && !o.parent.isInstancedMesh) meshes.push(o); }); // the blocks, not the filling inside them
     for (const mesh of meshes) {
-      const points = [], body = new THREE.InstancedMesh(mesh.geometry, plain, mesh.count), places = [];
+      const points = [], body = new THREE.InstancedMesh(mesh.geometry, plain, mesh.count);
       for (let i = 0; i < mesh.count; i++) {
         mesh.getMatrixAt(i, matrix);
         const place = new THREE.Vector3().setFromMatrixPosition(matrix);
-        places.push(place);
         body.setMatrixAt(i, matrix);
         mesh.getColorAt(i, colour);
         body.setColorAt(i, colour.set(drawn[colour.getHexString()]));
@@ -133,9 +132,7 @@ export async function createLine(target) {
       }
       const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3)), line);
       mesh.parent.add(body, lines);
-      chalk.push(body, lines);
-      mesh.visible = mesh.children[0].visible = false; // its filling only shows once every block has landed
-      blocks.push({ mesh, places, base: mesh.parent.position.y });
+      mesh.visible = mesh.children[0].visible = false;
     }
   }
   scene.add(you.root);
@@ -164,30 +161,10 @@ export async function createLine(target) {
   const tallLabel = label([590, 292, 120, 104], x => { x.fillText('you', 4, 40); x.stroke(new Path2D('M92 34C110 40 114 62 104 90M92 78l11 14 13-13')); });
 
   // --- Moving
-  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ball = new THREE.Sphere(), spot = new THREE.Vector3(), matrix = new THREE.Matrix4();
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ball = new THREE.Sphere(), spot = new THREE.Vector3();
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1);
-  let pointer = null, over = null, arrived = Infinity, joined = Infinity, real = false;
+  let pointer = null, over = null, arrived = Infinity;
   const middle = (p, size, slide) => { ball.center.copy(p.root.position); ball.center.y += slide ? 0 : 7 * size + p.upper.position.y * size; ball.radius = 7 * size; return ball; };
-
-  const fillIn = now => {
-    const t = now - joined;
-    if (t < 0) return;
-    let done = true;
-    for (const { mesh, places, base } of blocks) {
-      mesh.visible = true;
-      places.forEach(({ x, y, z }, i) => {
-        const k = out((t - (base + y) * 0.1 - (i * 7 % 10) * 0.025) / 0.45);
-        if (k < 1) done = false;
-        mesh.setMatrixAt(i, matrix.makeScale(0.95 * k, 0.95 * k, 0.95 * k).setPosition(x, y + (1 - k) * 9, z));
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-    }
-    if (!done) return;
-    real = true;
-    for (const c of chalk) c.visible = false;
-    for (const { mesh } of blocks) mesh.children[0].visible = true;
-    for (const p of [you, ...birds.map(b => b.p)]) p.hop = 0; // everybody cheers
-  };
 
   return {
     resize(width, height, sharpness) {
@@ -211,13 +188,12 @@ export async function createLine(target) {
     show: showing,
     play(video) { showing(new THREE.VideoTexture(video)); },
     arrive(now) { arrived = now; },
-    join(now) { if (joined === Infinity) joined = now; },
     // x and y run from 0 to 1 across the canvas
     point(x, y) { pointer = [x * 2 - 1, 1 - y * 2]; },
     leave() { pointer = over = null; },
     // Clicking a penguin makes it jump. Returns true if it was your spot instead.
     poke() {
-      if (over === you && !real) return true;
+      if (over === you) return true;
       for (const p of [over, birds.find(b => b.on != null && birds[b.on].p === over)?.p]) if (p && p.hop < 0) p.hop = 0;
     },
     draw(now, dt) {
@@ -261,8 +237,6 @@ export async function createLine(target) {
           for (const side of [p.left, p.right]) side.rotation.z = Math.sign(side.rotation.z) * lerp(0.9 + Math.sin(now * 2.6) * 0.15, 1.5, Math.min(1, left * 3));
         }
       }
-      if (real) you.update(now, dt, 0, towards(you, -0.12, 0));
-      else fillIn(now);
       renderer.render(scene, camera);
       return over !== null;
     },

@@ -1,0 +1,192 @@
+---
+import { PLANS } from '../../../../packages/database/src/plans.ts';
+import Layout from '../layouts/Layout.astro';
+import Icon from '../components/Icon.astro';
+import Icons from '../components/Icons.astro';
+import { COLUMNS, START } from '../links.js';
+import '../styles/base.css';
+import '../styles/pricing.css';
+
+// Turn on once the dashboard has live Stripe keys. Until then nobody can pay, so the page says so.
+const SELLING = false;
+
+const { free, creator, team } = PLANS;
+const size = (bytes: number) => bytes < 1e9 ? `${bytes / 1e6} MB` : `${bytes / 1e9} GB`;
+const brands = (n: number) => `${n} brand${n === 1 ? '' : 's'}`;
+const clips = ['day-4.avif', 'day-3.avif', 'day-7.avif', 'day-1.avif', 'day-10.avif', 'day-2.avif', 'day-6.avif', 'clip-rally.webp', 'clip-dyno.webp', 'clip-bathang.webp'];
+
+const plans = [
+  { ...free, who: 'For getting one brand on a schedule.', per: 'no card needed', action: 'Start free', lead: 'You get:', gets: [
+    `${free.scheduled} videos scheduled at a time`, 'All your comments in one inbox', 'Automatic replies to exact keywords', `${free.days} days of analytics`, 'Works with Claude and ChatGPT'] },
+  { ...creator, who: 'For posting often, on up to three brands.', per: 'a month', action: 'Get Creator', lead: 'Everything in Free, and:', gets: [
+    'No limit on scheduled videos', 'AI picks which of your replies fits', '2 years of analytics', 'AI help for every day', `${size(creator.storage)} of storage`] },
+  { ...team, who: 'For running brands with other people.', per: 'a month', action: 'Get Team', lead: 'Everything in Creator, and:', gets: [
+    `${team.people} people`, 'Roles for each person', 'Approval before posts go out', 'AI help for a whole team', `${size(team.storage)} of storage`] },
+];
+
+// true is a check mark and false a dash
+const table: Record<string, Record<string, (string | number | boolean)[]>> = {
+  Posting: {
+    Brands: [free.brands, creator.brands, team.brands],
+    'YouTube, Instagram and Facebook': [true, true, true],
+    'Scheduled videos': [`${free.scheduled} at a time`, 'No limit', 'No limit'],
+    Storage: [size(free.storage), size(creator.storage), size(team.storage)],
+  },
+  Comments: {
+    'One inbox': [true, true, true],
+    'First comment on each post': [true, true, true],
+    'Automatic replies': ['Keywords', 'AI picks', 'AI picks'],
+  },
+  'Results and AI': {
+    Analytics: [`${free.days} days`, '2 years', '2 years'],
+    'Claude and ChatGPT': [true, true, true],
+    'AI help': ['To try it', 'Every day', 'Whole team'],
+  },
+  'Working together': {
+    People: ['Just you', 'Just you', team.people],
+    'Roles and approval': [false, false, true],
+  },
+};
+---
+<Layout title="Pricing | Glacier" description="Glacier is free for one brand. Creator is $5 a month for three brands, and Team is $20 a month for ten brands and ten people.">
+  <Fragment slot="head">
+    <meta name="theme-color" content="#ffffff">
+    <link rel="preload" href="/home/radio-canada-big.woff2" as="font" type="font/woff2" crossorigin>
+  </Fragment>
+  <Icons />
+  <header class="bar">
+    <a class="logo" href="/" aria-label="Glacier home">Glacier</a>
+    <nav aria-label="Main">
+      <a class="roomy" href="/pricing" aria-current="page">Pricing</a>
+      <a class="roomy" href="https://docs.glaciersocials.com">Docs</a>
+      <a class="roomy" href="https://github.com/Abhishek-More/glacier">GitHub</a>
+      <a href={START}>Sign in</a>
+      <a class="button blue" href="https://dashboard.glaciersocials.com">Try the demo</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="title">
+      <div>
+        <h1>Pay for the <br>brands you run</h1>
+        <p>{SELLING ? 'Start free with one. Switch or cancel whenever you like.' : 'Start free with one. Creator and Team open soon.'}</p>
+      </div>
+      <img src="/home/penguin-pricing.webp" width="457" height="380" alt="">
+    </div>
+
+    <section class="plans" aria-label="Plans">
+      {plans.map(({ name, price, who, per, action, brands: count, lead, gets }) => (
+        <article class:list={{ best: name === 'Creator' }}>
+          <h2>{name} {name === 'Creator' && <small>Recommended</small>}</h2>
+          <p>{who}</p>
+          <p class="price"><b>${price}</b> {per}</p>
+          {SELLING || !price
+            ? <a class:list={['button', { blue: SELLING ? name === 'Creator' : !price }]} href={START}>{action}</a>
+            : <span class="button soon">Opening soon</span>}
+          <div class="clips" aria-hidden="true">{clips.slice(0, count).map(clip => <img src={`/home/${clip}`} width="46" height="82" alt="">)}</div>
+          <h3>{brands(count)}</h3>
+          <p class="channels">YouTube, Instagram and Facebook included</p>
+          <h4>{lead}</h4>
+          <ul>{gets.map(text => <li><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 9.5l3.6 3.6 7.4-8"/></svg>{text}</li>)}</ul>
+        </article>
+      ))}
+    </section>
+
+    <section class="meaning">
+      <div>
+        <h2>A brand is a name. <br>Channels are where it posts.</h2>
+        <p>Every brand comes with YouTube, Instagram and Facebook. Post under a second name, and that’s a second brand.</p>
+      </div>
+      <div class="drawing">
+        <p><img src="/home/penguin-pricing.webp" width="149" height="124" alt="">Your brand</p>
+        <svg viewBox="0 0 120 170" aria-hidden="true"><path d="M3 85C66 85 54 23 116 23M3 85H116M3 85C66 85 54 147 116 147"/></svg>
+        <ul>{['YouTube', 'Instagram', 'Facebook'].map(name => <li><Icon name={name.toLowerCase()} />{name}</li>)}</ul>
+      </div>
+    </section>
+
+    <section class="compare">
+      <table>
+        <thead>
+          <tr>
+            <th><h2>Compare the plans</h2></th>
+            {plans.map(({ name, price }) => <th scope="col">{name} <small>${price}</small></th>)}
+          </tr>
+        </thead>
+        {Object.entries(table).map(([group, rows]) => (
+          <tbody>
+            <tr class="group"><th scope="rowgroup">{group}</th><td></td><td></td><td></td></tr>
+            {Object.entries(rows).map(([label, values]) => (
+              <tr>
+                <th scope="row">{label}</th>
+                {values.map(value => <td>{value === true ? <svg viewBox="0 0 18 18" role="img" aria-label="Included"><path d="M3.5 9.5l3.6 3.6 7.4-8"/></svg> : value === false ? <svg viewBox="0 0 18 18" role="img" aria-label="Not included"><path d="M4 9h10"/></svg> : value}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </section>
+
+    <section class="faq">
+      <h2>FAQ</h2>
+      <div>
+        <details open>
+          <summary>What counts as a brand?</summary>
+          <p>A name you post under. If you run two pages with different names, that’s two brands.</p>
+        </details>
+        {!SELLING && <details>
+          <summary>When can I get Creator or Team?</summary>
+          <p>Soon. Start on Free now, and you can move up from Settings once they open. Everything you’ve set up stays.</p>
+        </details>}
+        <details>
+          <summary>Can I switch plans?</summary>
+          <p>Yes. Moving up starts right away. Moving down starts at the end of the month you paid for.</p>
+        </details>
+        <details>
+          <summary>What happens if I reach a limit?</summary>
+          <p>You keep everything you have, and scheduled posts still go out. You can add more once you make room or move to a bigger plan.</p>
+        </details>
+        <details>
+          <summary>Can I cancel?</summary>
+          <p>Yes, at any time. You keep your plan until the end of the month you paid for, then move to Free.</p>
+        </details>
+        <details>
+          <summary>Does using Claude or ChatGPT use up my AI?</summary>
+          <p>No. Those apps use their own AI, so they don’t touch the AI help in your plan.</p>
+        </details>
+        <details>
+          <summary>Can I host Glacier myself?</summary>
+          <p>Yes, for free. Glacier is open source, and <a href="https://docs.glaciersocials.com/self-host/install">the docs</a> show you how to run it on your own computer or server.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="ice">
+      <picture>
+        <source media="(max-width: 560px)" type="image/avif" srcset="/home/ice-tall.avif">
+        <source media="(max-width: 560px)" srcset="/home/ice-tall.webp">
+        <source type="image/avif" srcset="/home/ice-wide.avif">
+        <img src="/home/ice-wide.webp" loading="lazy" alt="Three icebergs in a blue sea. One penguin stands on the middle one, three under a $5 flag on the left and ten under a $20 flag on the right. Another penguin chases a fish under water.">
+      </picture>
+      <a class="start" href={START}>Get started for free</a>
+      <div class="links">
+        <div class="brand">
+          <a class="logo" href="/" aria-label="Glacier home">Glacier</a>
+          <p>Schedule videos, reply to comments and track your views.</p>
+        </div>
+        {Object.entries(COLUMNS).map(([label, links]) => (
+          <nav aria-label={label}>
+            <b>{label}</b>
+            {Object.entries(links).map(([name, href]) => <a href={href}>{name}</a>)}
+          </nav>
+        ))}
+        <p class="legal">
+          <span>© {new Date().getFullYear()} Glacier Socials LLC</span>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
+        </p>
+      </div>
+    </div>
+  </footer>
+</Layout>
