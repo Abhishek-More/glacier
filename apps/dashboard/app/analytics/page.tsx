@@ -7,7 +7,7 @@ import { today } from '../../lib/format';
 import { historyDays } from '../../lib/plan';
 import { can } from '../../lib/studio';
 import { Dashboard } from './dashboard';
-import { ExportMenu, FilterMenu } from './filters';
+import { ExportMenu, FilterMenu, Sides } from './filters';
 import { parseFilter, parseRange } from './range';
 import { loadReport, VIDEOS } from './report';
 import { UpdateTimes } from './update-times';
@@ -25,13 +25,18 @@ const load = cache(async (searchParams: Search['searchParams']) => {
 });
 
 export default function Page({ searchParams }: PageProps<'/analytics'>) {
-  return <><Suspense fallback={<ShellLoading section="/analytics" flush />}><Loaded searchParams={searchParams} /></Suspense><Fresh /></>;
+  return <><Suspense fallback={<ShellLoading section="/analytics" tabs={<></>} flush />}><Loaded searchParams={searchParams} /></Suspense><Fresh /></>;
 }
 
 async function Loaded({ searchParams }: Search) {
   'use cache: private';
   cacheLife('page');
-  return <Shell section="/analytics" flush count={<UpdateTimes />} header={<Actions searchParams={searchParams} />}><Analytics searchParams={searchParams} /></Shell>;
+  return <Shell section="/analytics" flush count={<UpdateTimes />} tabs={<Tabs searchParams={searchParams} />} header={<Actions searchParams={searchParams} />}><Analytics searchParams={searchParams} /></Shell>;
+}
+
+async function Tabs({ searchParams }: Search) {
+  const { report } = await load(searchParams);
+  return report && <Sides options={report.options} />;
 }
 
 async function Actions({ searchParams }: Search) {

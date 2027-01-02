@@ -40,6 +40,12 @@ test('signing in, and out again', async ({ page }) => {
 test('an editor uploads a video, schedules it and changes it', async ({ signIn, workspace }) => {
   const { page } = await signIn('editor');
   await compose(page, 'Quiet feet');
+  // YouTube's API terms want these words beside the button.
+  const notice = page.getByText(/^By clicking 'upload,' you certify that the content you are uploading complies with the YouTube Terms of Service/);
+  await expect(notice).toBeVisible();
+  await page.getByRole('button', { name: /^YouTube, / }).click();
+  await expect(notice).toHaveCount(0);
+  await page.getByRole('button', { name: /^YouTube, / }).click();
   await page.getByRole('button', { name: 'Schedule 3 posts' }).click();
   await expect(page.getByRole('heading', { name: '3 posts scheduled' })).toBeVisible();
   const posts = await postsOf(workspace);
@@ -49,6 +55,7 @@ test('an editor uploads a video, schedules it and changes it', async ({ signIn, 
   await page.getByRole('button', { name: 'View in Publishing' }).click();
   await page.getByRole('button', { name: /^Crux Lab, .* 1 video/ }).click();
   await page.getByRole('button', { name: /^Quiet feet/ }).click();
+  await expect(notice).toBeVisible();
   await page.getByLabel('Caption').fill('A better caption');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
@@ -175,6 +182,13 @@ test('a video’s numbers can be tried again, and keep up with the page', async 
   await db`update youtube_videos set views = 5432 where post_id = ${post}`;
   await page.clock.fastForward('30:00');
   await expect(page.getByRole('dialog').getByText('5,432')).toBeVisible();
+
+  // YouTube's rules don't allow adding its numbers to the other platforms'.
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Facebook and Instagram' }).click();
+  await expect(page.getByText(/^No videos published/)).toBeVisible();
+  await page.getByRole('link', { name: 'YouTube', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Quiet feet/ }).first()).toBeVisible();
 });
 
 test('a post that is tried again shows what became of it, without a reload', async ({ signIn, workspace }) => {

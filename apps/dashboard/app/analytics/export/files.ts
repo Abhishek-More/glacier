@@ -1,11 +1,13 @@
 import Papa from 'papaparse';
 import { platform } from '../../../lib/format';
-import { filterText, kept, type Account, type Report } from '../model';
+import { filterText, kept, ownNumber, type Account, type Report } from '../model';
 import type { loadReport } from '../report';
 import { span } from '../range';
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadReport>>>;
 type Cell = string | number | null | undefined;
+/** YouTube wants numbers it didn't report to be told apart from its own. */
+const OWN = 'worked out by Glacier';
 
 // Text cells are quoted; a leading formula character is neutralised so spreadsheets never evaluate channel names or captions.
 const csv = (rows: Cell[][]) => Papa.unparse(rows.map(row => row.map(v => typeof v === 'number' ? Math.round(v * 100) / 100 : v)),
@@ -13,8 +15,8 @@ const csv = (rows: Cell[][]) => Papa.unparse(rows.map(row => row.map(v => typeof
 
 function channels(report: Loaded) {
   const against = report.range.compare ? ` vs ${span(report.range.compare)}` : '';
-  const head = ['Channel', 'Platform', 'Handle', 'Brand', 'Posts', 'Views', 'Of which pending YouTube views', `Views change %${against}`, 'Engagement %', 'New followers', 'Lost followers',
-    'Net new followers', 'Followers at the end', 'Likes', 'Comments', 'Shares', 'Watch minutes', 'Average view seconds', 'Momentum'];
+  const head = ['Channel', 'Platform', 'Handle', 'Brand', 'Posts', 'Views', 'Of which pending YouTube views', `Views change %${against}`, `Engagement %, ${OWN}`, 'New followers', 'Lost followers',
+    'Net new followers', 'Followers at the end', 'Likes', 'Comments', 'Shares', 'Watch minutes', 'Average view seconds', `Momentum, ${OWN}`];
   const row = (s: Report['total'], name: string, a?: Account) => [name, a && platform(a.identifier).name, a?.profile, a?.brand, s.posts, s.views,
     a ? a.pendingViews : report.accounts.reduce((sum, channel) => sum + (channel.pendingViews ?? 0), 0),
     s.change, s.engagement, s.followers, s.lost, a && kept(a), s.total, s.likes, s.comments, s.shares, s.minutes, s.seconds, a?.momentum];
@@ -24,7 +26,7 @@ function channels(report: Loaded) {
 function posts(report: Loaded) {
   const accounts = new Map(report.accounts.map(a => [a.id, a]));
   const tags = new Map(report.options.tags.map(t => [t.id, t.name]));
-  const head = ['Post', 'Channel', 'Platform', 'Brand', 'Tags', 'Published (UTC)', 'Link', 'Posted with Glacier', ...['Views', 'Engagement %', 'Likes', 'Comments', 'Shares', 'Saves', 'Reach',
+  const head = ['Post', 'Channel', 'Platform', 'Brand', 'Tags', 'Published (UTC)', 'Link', 'Posted with Glacier', ...['Views', `Engagement %, ${OWN}`, 'Likes', 'Comments', 'Shares', 'Saves', 'Reach',
     'Follows', 'Watch seconds', 'Average watch seconds', 'Average % viewed', 'Skip rate %'].map(label => `${label}, all time`)];
   return csv([head, ...report.posts.map(p => {
     const a = accounts.get(p.channelId);
@@ -34,7 +36,7 @@ function posts(report: Loaded) {
 }
 
 function daily(report: Loaded) {
-  const head = ['Day', 'Channel', 'Platform', 'Brand', 'Views', 'Likes', 'Comments', 'Shares', 'Reach', 'New followers', 'Lost followers', 'Followers', 'Watch minutes', 'Average view seconds', 'Posts'];
+  const head = ['Day', 'Channel', 'Platform', 'Brand', 'Views', 'Likes', 'Comments', 'Shares', 'Reach', 'New followers', 'Lost followers', 'Followers, earlier YouTube totals estimated by Glacier', 'Watch minutes', 'Average view seconds', 'Posts'];
   return csv([head, ...report.accounts.flatMap(a => report.history.get(a.id)!.map(d => [d.date, a.name, platform(a.identifier).name, a.brand,
     d.views, d.likes, d.comments, d.shares, d.reach, d.followers, d.lost, d.total, d.minutes, d.seconds, d.posts]))]);
 }
@@ -57,6 +59,7 @@ function summary(report: Loaded) {
     '# Social media report', [span(range), against && `compared with ${against}`, filters && `only ${text(filters)}`].filter(Boolean).join(', '),
     table(['Total', ...columns], [['All channels', ...numbers(total)]]),
     ...gaps.length ? [`> ${text(gaps.join(' '))}`] : [],
+    ...accounts.length ? [`> ${text(ownNumber(report))}`] : [],
     '## Channels', table(['Channel', ...columns], accounts.map(a => [`${text(a.name)}, ${platform(a.identifier).name}`, ...numbers(a)])),
     ...brands.length > 1 ? ['## Brands', table(['Brand', ...columns], brands.map(b => [text(b.name), ...numbers(b)]))] : [],
     ...top.length ? [`## Posts\n\nAll-time numbers for ${top.length < report.posts.length ? `the ${top.length} most viewed of ${report.posts.length}` : 'the'} posts published ${report.period}.`,

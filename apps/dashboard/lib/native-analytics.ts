@@ -47,7 +47,7 @@ export const accountHistory = (ids: string[], spans: Days[], readings: Days[]) =
 
 /** Lifetime numbers of one post. */
 export type VideoCounter = {
-  post_id: string; integration_id: string; video_id: string; published_at: Date; checked_at: Date;
+  post_id: string; integration_id: string; platform: string | null; video_id: string; published_at: Date; checked_at: Date;
   views: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null;
   reach: number | null; follows: number | null; watch: number | null; average: number | null; percent: number | null; skip: number | null;
   /** The platform confirmed the video is deleted. */
@@ -62,7 +62,7 @@ export async function videoCounters(posts: { id: string; integration: { id: stri
   const byId = new Map(posts.map(p => [p.id, p]));
   if (!byId.size && !others.length) return new Map<string, VideoCounter>();
   const rows = await settle(read(async tx => tx.execute<VideoCounter>(sql`
-    select post_id, integration_id, video_id, published_at, checked_at, views::float8, likes::float8, comments::float8, shares::float8, saves::float8,
+    select post_id, integration_id, (select a.platform from accounts a where a.id = videos.integration_id) as platform, video_id, published_at, checked_at, views::float8, likes::float8, comments::float8, shares::float8, saves::float8,
       reach::float8, follows::float8, watch_seconds::float8 as watch, average_seconds as average, average_percent as percent, skip_percent as skip, gone
     from ${videos} videos where post_id = any(${sql.param([...byId.keys(), ...others])}::text[])`)));
   const counters = new Map<string, VideoCounter>();

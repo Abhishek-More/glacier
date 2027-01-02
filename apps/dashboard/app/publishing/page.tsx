@@ -80,13 +80,16 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
     const items = posts.map((p): PostBrief => ({ id: p.id, version: p.version, state: p.state, started: p.started, error: p.error, date: p.publishDate, ...(sentDraft(p) && { sentDraft: true }), channel: channelOf(p.integration) }))
       .sort((a, b) => a.channel.identifier.localeCompare(b.channel.identifier));
     const video = library.get(posts[0].id);
-    const views = posts.flatMap(p => counters.get(p.id)?.views ?? []);
+    const views = posts.flatMap(p => {
+      const count = counters.get(p.id)?.views;
+      return count == null ? [] : [{ platform: platform(p.integration.providerIdentifier).name, count }];
+    }).sort((a, b) => b.count - a.count);
     return {
       key, brandId: brandOf(posts[0].integration.id), day: key.slice(-10), at: Math.min(...posts.map(p => Date.parse(p.publishDate))),
       title: video?.title || posts.find(p => p.title)?.title || excerpt(posts[0].content.replace(/#[\p{L}\p{N}_]+/gu, '')).slice(0, 80) || 'Untitled video',
       // A library video's file may be deleted by now; its row says so.
       file: open ? web(video ? video.preview_url : posts[0].media) : null, still: open ? web(posts.find(p => p.cover)?.cover?.url ?? video?.thumbnail_url ?? stills.get(posts[0].media)) : null,
-      library: video?.id ?? null, state: videoState(posts), views: views.length ? views.reduce((sum, n) => sum + n, 0) : null, posts: items,
+      library: video?.id ?? null, state: videoState(posts), views, posts: items,
     };
   }).sort((a, b) => a.at - b.at || a.title.localeCompare(b.title));
 

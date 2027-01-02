@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Message, StillBox } from '../components/bits';
 import { PlatformIcon } from '../components/platform-icon';
 import { Button } from '../components/ui/button';
+import { YouTubeNotice } from '../components/youtube-notice';
 import { MAX_REPLY, type ChangeView, type Decision } from '../lib/chat';
 import { platform } from '../lib/format';
 import { cn } from '../lib/utils';
@@ -120,6 +121,7 @@ export function ChangeCard({ id, view, decision, onDecided }: { id: string; view
       </div>)}</dl>}
       {text && <p tabIndex={0} className="max-h-56 overflow-y-auto overscroll-y-contain wrap-anywhere whitespace-pre-wrap text-muted-foreground">{text}</p>}
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
+      {view.youtube && <YouTubeNotice />}
     </div>
     <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
       <Button variant={view.danger ? 'destructive' : 'default'} disabled={busy || draft?.trim() === ''} aria-busy={busy} onClick={() => choose('confirm')}>

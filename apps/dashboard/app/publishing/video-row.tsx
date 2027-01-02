@@ -32,7 +32,7 @@ export function VideoRow({ video, brand, dated, onOpen }: { video: VideoItem; br
         {dated && dayLabel(video.day, { month: 'short', day: 'numeric' })} {time(video.at)}<Platforms keys={video.posts.map(p => p.channel.identifier)} />
         <Status tone={tone}>{label}</Status>
         {out.length > 0 ? <span className="flex items-center gap-1.5">Went out on <Platforms keys={out.map(p => p.channel.identifier)} /></span>
-          : video.state === 'live' && video.views !== null && <span>{compact(video.views)} views so far</span>}
+          : video.state === 'live' && video.views.length > 0 && <span>{video.views.map(({ platform, count }, i) => `${compact(count)}${i ? '' : ' views'} on ${platform}`).join(', ')}</span>}
       </span>
     </span>
     <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />

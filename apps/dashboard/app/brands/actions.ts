@@ -1,5 +1,6 @@
 'use server';
 
+import { revokeYouTube } from '@glacier/accounts';
 import { and, eq, inArray, isNull, ne, notExists, reason, refusal, sql } from '@glacier/database';
 import { accounts, channels, meta_apps, niches, posts } from '@glacier/database/schema';
 import { revalidatePath } from 'next/cache';
@@ -7,6 +8,7 @@ import { z } from 'zod';
 import { addBrand, moveToBrand, nameTaken, taken } from '../../lib/brands';
 import { addMetaApp, choose } from '../../lib/connections';
 import { isStudio, write } from '../../lib/data';
+import { systemDb } from '../../lib/db';
 import { expireDue, syncVideo } from '../../lib/queue';
 import { session, type Role } from '../../lib/session';
 import { requireWrite } from '../../lib/studio';
@@ -31,16 +33,20 @@ export async function disconnect(_: string, form: FormData) {
   if (form.get('confirm') !== 'on') return 'Confirm that this deletes its scheduled posts.';
   try {
     const problem = await write(async tx => {
-      const [account] = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, id), isNull(accounts.disconnected_at))).for('update');
+      const [account] = await tx.select({ platform: accounts.platform }).from(accounts).where(and(eq(accounts.id, id), isNull(accounts.disconnected_at))).for('update');
       if (!account) return 'This channel is already disconnected.';
       const unpublished = and(eq(posts.account_id, id), ne(posts.state, 'published'));
       const waiting = await tx.select({ state: posts.state }).from(posts).where(unpublished).for('update');
       if (waiting.some(p => p.state === 'publishing')) return 'A post is going out on this channel right now. Try again in a few minutes.';
+      // Before the sign-in is deleted, or there would be nothing left to try again with. People can't read sign-ins, only the system can.
+      await revokeYouTube(systemDb(), id);
       const removed = await tx.delete(posts).where(unpublished).returning({ video: posts.video_id });
       for (const video of new Set(removed.map(p => p.video))) if (video) await syncVideo(tx, video, 'Channel disconnected');
       await tx.delete(channels).where(eq(channels.integration_id, id));
       await tx.update(accounts).set({
         disconnected_at: sql`now()`, access_token: null, access_expires_at: null, refresh_token: null, reconnect: true, updated_at: sql`now()`,
+        // YouTube wants everything it gave about a channel gone. The id stays, so connecting it again finds its published posts.
+        ...(account.platform === 'youtube' && { name: 'Disconnected channel', username: '', picture: '' }),
       }).where(eq(accounts.id, id));
       return '';
     });

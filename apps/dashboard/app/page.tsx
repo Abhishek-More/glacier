@@ -67,5 +67,5 @@ async function sample(): Promise<Message[]> {
   ];
   if (!ranked.length) return schedule;
   return [...schedule, { role: 'user', text: 'Which channels did best this month?' }, { role: 'assistant', steps: ['Checked the numbers'], parts: [{ type: 'text',
-    text: `**${ranked[0].name} on ${platform(ranked[0].identifier).name}** got the most views in the last 30 days.\n\n| Channel | Views | Engagement |\n| --- | --- | --- |\n${rows.join('\n')}` }] }];
+    text: `**${ranked[0].name} on ${platform(ranked[0].identifier).name}** got the most views in the last 30 days.\n\n| Channel | Views | Engagement |\n| --- | --- | --- |\n${rows.join('\n')}\n\nGlacier works out engagement itself, as likes and comments divided by views.` }] }];
 }

@@ -8,7 +8,7 @@ import { CHUNK_BYTES, MAX_COVER_BYTES, MAX_UPLOAD_BYTES } from '../app/publishin
 import {
   CHANGE_TOOLS, clocks, COMMENT_EXTRAS, EXTRAS, extraRows, mergeOptions, names, NEW_EXTRAS, OFFERED, onPlatform, PLATFORMS, resolveExtras, TIKTOK_RULE, TIME, TO_TIKTOK, uploaded, type Action,
 } from './assistant-changes';
-import { brandOf, dates, REPORT, reportFor, state, text, TOOLS, type Context, type Tool } from './assistant-tools';
+import { apart, brandOf, dates, REPORT, reportFor, state, text, TOOLS, type Context, type Tool } from './assistant-tools';
 import { MAX_REPLY } from './chat';
 import { BankContent, bankFor, commentUrl, conversation, inbox, replyVideos, savedReplies, STATES, type Reply, type State } from './comments';
 import { read } from './data';
@@ -114,11 +114,11 @@ export const READS = {
     },
   }),
   export_analytics: mcp({
-    about: 'The full numbers behind read_analytics as a file: every channel, post or day as CSV, or a written summary in Markdown. Use it when the top posts are not enough.',
+    about: 'The full numbers behind read_analytics as a file: every channel, post or day as CSV, or a written summary in Markdown. Use it when the top posts are not enough. YouTube comes in a file of its own, because its numbers may not be added to another platform’s.',
     input: z.object({ file: z.enum(['summary', 'channels', 'posts', 'daily']), ...REPORT }),
     async run({ file, ...filter }, { brands }) {
-      const { report, error } = await reportFor(filter, brands);
-      return report ? { period: report.period, content: FILES.get(file)!.make(report) } : { error };
+      const { reports, error } = await reportFor(filter, brands);
+      return reports ? apart(reports, async report => ({ period: report.period, content: FILES.get(file)!.make(report) })) : { error };
     },
   }),
   list_uploads: mcp({
@@ -257,7 +257,7 @@ export const CHANGES = {
         } },
         view: {
           items: [{ title: item.title, detail: changed.map(p => `${p.integration.name} on ${platform(p.integration.providerIdentifier).name}`).join(', ') }], rows, text: shown.join('\n\n') || undefined,
-          confirm: approve ? 'Approve and schedule' : 'Save changes', dismiss: 'Keep as is',
+          youtube: changed.some(p => platform(p.integration.providerIdentifier).key === 'youtube'), confirm: approve ? 'Approve and schedule' : 'Save changes', dismiss: 'Keep as is',
         },
       });
       return { ...OFFERED, ...(skipped.length && { left_out: skipped }) };

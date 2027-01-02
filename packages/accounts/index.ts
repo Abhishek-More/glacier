@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
-import { and, eq, inArray, isNull, notExists, sql, type Db, type Tx } from '@glacier/database';
+import { and, eq, inArray, isNotNull, isNull, ne, notExists, sql, type Db, type Tx } from '@glacier/database';
 import { accounts, meta_apps, workspaces } from '@glacier/database/schema';
 
 export type Platform = 'youtube' | 'facebook' | 'instagram' | 'tiktok';
@@ -157,6 +157,28 @@ export async function accessToken(db: Db, account: Account): Promise<string> {
     access_token: seal(result.access_token, account, 'access'), access_expires_at: new Date(Date.now() + result.expires_in * 1000), updated_at: sql`now()`,
   }).where(same);
   return result.access_token;
+}
+
+/**
+ * Ends Glacier's access to a YouTube channel at Google, which YouTube's rules want as soon as someone disconnects it. Throws when Google
+ * doesn't confirm it. Not while another workspace has the same channel connected, because Google would end that access too.
+ */
+export async function revokeYouTube(db: Db | Tx, id: string): Promise<void> {
+  const [account] = await db.select().from(accounts).where(and(eq(accounts.id, id), eq(accounts.platform, 'youtube')));
+  if (!account?.refresh_token && !account?.access_token) return;
+  const { external_id, access_token, refresh_token } = account, owner: Owner = { ...account, platform: 'youtube' };
+  const [shared] = await db.select({ id: accounts.id }).from(accounts).where(and(
+    eq(accounts.platform, 'youtube'), eq(accounts.external_id, external_id), ne(accounts.id, id), isNull(accounts.disconnected_at), isNotNull(accounts.refresh_token),
+  )).limit(1);
+  if (shared) return;
+  const token = refresh_token ? unseal(refresh_token, owner, 'refresh') : unseal(access_token!, owner, 'access');
+  const response = await fetch('https://oauth2.googleapis.com/revoke', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000), body: new URLSearchParams({ token }),
+  });
+  if (response.ok) return;
+  const result = await response.json().catch(() => null) as { error?: string } | null;
+  // It had ended already, for example on Google's own page.
+  if (result?.error !== 'invalid_token') throw new Error(`Google didn’t end the access to a YouTube channel: HTTP ${response.status}`);
 }
 
 /**

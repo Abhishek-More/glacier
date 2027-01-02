@@ -193,3 +193,51 @@ test('what a TikTok account allows is only told to those who may post on it', as
   await db`update accounts set access_expires_at = now() where id = ${id}`;
   expect((await as(ours.contributor, ask)).status).toBe(409);
 });
+
+test('disconnecting YouTube ends the access at Google, or doesn’t happen', async () => {
+  const { owner } = await team('leaving'), { owner: other } = await team('sharing');
+  let answer = () => Response.json({}), asked: string[] = [];
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    expect(String(input)).toBe('https://oauth2.googleapis.com/revoke');
+    asked.push((init!.body as URLSearchParams).get('token')!);
+    return answer();
+  });
+  /** A brand whose channel is signed in. */
+  const connected = async (who: Person, name: string, external_id = name) => {
+    const made = await brand(who, name);
+    await db`update accounts set external_id = ${external_id} where id = ${made.channel}`;
+    await saveAccount(systemDb(), { workspace_id: who.workspace, platform: 'youtube', external_id, name: 'Crux Lab', username: 'cruxlab', picture: 'https://media.test/me.jpg',
+      accessToken: 'access', expiresAt: new Date(), refreshToken: `refresh-${name}` });
+    return made.channel;
+  };
+  const leave = (who: Person, id: string) => {
+    const form = new FormData();
+    form.set('id', id);
+    form.set('confirm', 'on');
+    return as(who, () => disconnect('', form));
+  };
+  const row = async (id: string) => (await db`select name, username, picture, refresh_token, disconnected_at from accounts where id = ${id}`)[0];
+
+  const one = await connected(owner, 'one');
+  answer = () => new Response('', { status: 503 });
+  expect(await leave(owner, one)).toMatch(/Nothing was changed/);
+  expect(await row(one)).toMatchObject({ name: 'Crux Lab', refresh_token: expect.any(String), disconnected_at: null });
+  answer = () => Response.json({});
+  expect(await leave(owner, one)).toBe('');
+  expect(asked).toEqual(['refresh-one', 'refresh-one']);
+  expect(await row(one)).toMatchObject({ name: 'Disconnected channel', username: '', picture: '', refresh_token: null, disconnected_at: expect.any(Date) });
+
+  // They took it back at Google first.
+  const two = await connected(owner, 'two');
+  answer = () => Response.json({ error: 'invalid_token' }, { status: 400 });
+  expect(await leave(owner, two)).toBe('');
+
+  // Google would sign the other workspace out as well.
+  const [mine, theirs] = [await connected(owner, 'mine', 'shared'), await connected(other, 'theirs', 'shared')];
+  asked = [];
+  answer = () => Response.json({});
+  expect(await leave(owner, mine)).toBe('');
+  expect(asked).toEqual([]);
+  expect(await leave(other, theirs)).toBe('');
+  expect(asked).toEqual(['refresh-theirs']);
+});

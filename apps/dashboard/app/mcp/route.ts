@@ -12,6 +12,7 @@ import { tokenAccess } from '../../lib/mcp-access';
 import { inbox, isId, STATES } from '../../lib/comments';
 import { read, video } from '../../lib/data';
 import { zoneLabel } from '../../lib/format';
+import { youtubeNotice } from '../../lib/post-rules';
 import { CHANGES, READS } from '../../lib/mcp-tools';
 import { postsById } from '../../lib/posts';
 import { viaMcp } from '../../lib/session';
@@ -110,7 +111,7 @@ async function prepare(name: string, args: Result): Promise<Result> {
   const { items, comment, reply, rows, text, note } = view;
   return {
     ...rest, status: 'Nothing has changed yet. Call confirm_change to do it.', change_id: id, label: label(view),
-    preview: { items: items?.map(({ preview: _, ...item }) => item), comment, reply, rows, text, note },
+    preview: { items: items?.map(({ preview: _, ...item }) => item), comment, reply, rows, text, note, ...(view.youtube && { show_the_operator: youtubeNotice('https://www.youtube.com/t/terms') }) },
   };
 }
 

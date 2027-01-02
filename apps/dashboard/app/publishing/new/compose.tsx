@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Message, TimerStopped } from '../../../components/bits';
 import { PageHeader } from '../../../components/nav';
 import { Button } from '@/components/ui/button';
+import { YouTubeNotice } from '../../../components/youtube-notice';
 import { useLeaveGuard } from '../../../hooks/use-leave-guard';
 import { chartColor, count } from '../../../lib/format';
 import type { PostingTimes } from '../../../lib/posting-times';
@@ -347,6 +348,7 @@ function Page({ brands: base, destinations, products, renders, tags, times, zone
         onWrite={canRewrite ? some => void write(some) : undefined} onOpen={show} onRemove={remove} onRetry={retry} onFiles={() => files.current?.click()} onFolder={() => folder.current?.click()}
         waiting={waiting} onDismiss={() => setList(list => ({ ...list, waiting: [] }))}>
         {notices}
+        {rows.some(row => composed(row).posts.some(p => p.key === 'youtube')) && <YouTubeNotice />}
         {broken.length > 1 && <Notice><p className="flex-1">{count(broken.length, 'video')} couldn’t be uploaded.</p><Button variant="outline" onClick={() => retry(broken.map(row => row.id))}>Try all again</Button></Notice>}
         {sent.length > 0 && <Notice><p role="status" className="flex-1">{receipt(sent, canPublish)}. {rows.length === 1 ? 'This one is' : 'These are'} still here.</p></Notice>}
       </VideoList>

@@ -12,7 +12,7 @@ import {
   combine, engagement, momentum, none, percentChange, SUMS, thin, UNTITLED, videoRows,
   sortVideos, type VideoOrder, type Account, type Brand, type Chart, type PostDetail, type PostRow, type Report, type Series, type Stack, type Summary, type TagRow, type Values,
 } from './model';
-import { EVERYTHING, length, shift, span, type Filter, type Range } from './range';
+import { covered, EVERYTHING, length, shift, span, type Filter, type Range } from './range';
 
 const DAY = 86_400_000;
 /** A follower total still counts this many days after its reading. */
@@ -127,8 +127,10 @@ async function scopeOf(wanted: Filter) {
   const brandIds = [...new Set(every.map(c => brandOf(c.id)))].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const platforms = [...new Set(every.map(c => platform(c.identifier).key))].sort();
   const pickedBrands = brandIds.filter(id => wanted.brands.includes(id));
-  const chosen = platforms.filter(key => wanted.platforms.includes(key));
-  const live = every.filter(c => (!pickedBrands.length || pickedBrands.includes(brandOf(c.id))) && (!chosen.length || chosen.includes(platform(c.identifier).key)));
+  const shown = covered(platforms, wanted.platforms);
+  // Named even when nobody picked it, so exports and printed pages say what they leave out.
+  const chosen = shown.length < platforms.length ? shown : [];
+  const live = every.filter(c => (!pickedBrands.length || pickedBrands.includes(brandOf(c.id))) && shown.includes(platform(c.identifier).key));
   return { names, brandOf, nameOf, brandIds, platforms, pickedBrands, chosen, live, known, studio: !!studio,
     ids: live.map(c => c.id), tag: known?.find(t => t.id === wanted.tag) ?? null };
 }

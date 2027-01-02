@@ -18,6 +18,8 @@ export type ChangeView = {
   reply?: string;
   rows?: { label: string; from?: string; to: string }[];
   text?: string;
+  /** Its button uploads to YouTube, now or at the post's time, which needs YouTube's notice beside it. */
+  youtube?: boolean;
 };
 export type ChangeResult = { ok: boolean; text: string; detail?: string; platforms?: string[]; href?: string };
 export type Decision = {

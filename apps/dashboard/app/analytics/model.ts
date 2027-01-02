@@ -60,7 +60,7 @@ export type PostRow = Record<PostNumber, number | null> & {
 };
 /** Only read for an open video. `curve` is a whole graph for each post. */
 export type PostDetail = PostRow & { curve: number[] | null };
-/** One video, with its posts on every platform added up. */
+/** One video, with its posts on the platforms of the report added up. */
 export type VideoRow = {
   /** Of its first post. */
   id: string;
@@ -138,7 +138,13 @@ export function filterText({ filter, options }: Pick<Report, 'filter' | 'options
     words.format(filter.platforms.map(p => platform(p).name)),
   ].filter(Boolean).join(', ');
 }
-const words = new Intl.ListFormat('en-US');
+const words = new Intl.ListFormat('en-US'), either = new Intl.ListFormat('en-US', { type: 'disjunction' });
+
+/** The names of the platforms a report has numbers from. */
+export const sources = ({ accounts }: Pick<Report, 'accounts'>) => [...new Set(accounts.map(a => platform(a.identifier).name))].sort();
+/** YouTube wants numbers it didn't report to be told apart from its own. */
+export const ownNumber = (report: Pick<Report, 'accounts'>) =>
+  `Glacier works out engagement itself, as likes and comments divided by views. It isn’t a number from ${either.format(sources(report))}.`;
 
 /** The same upload can reach the platforms this far apart and still be one video. Later, it was posted again. */
 const TOGETHER = 2 * 86_400_000;

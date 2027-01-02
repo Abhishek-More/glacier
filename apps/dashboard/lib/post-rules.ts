@@ -63,6 +63,9 @@ export function tiktokProblem({ privacy, promotes }: TikTok) {
   return promotes?.includes('partner') && privacy === 'SELF_ONLY' ? 'TikTok doesn’t take paid partnerships that only you can see.' : null;
 }
 
+/** What YouTube's API terms (9.1) want said, word for word, on every screen with a button that uploads there. */
+export const youtubeNotice = (url: string) => `By clicking 'upload,' you certify that the content you are uploading complies with the YouTube Terms of Service (including the YouTube Community Guidelines) at ${url}. Please be sure not to violate others' copyright or privacy rights.`;
+
 // Compose's own limits: 5,000 for the caption, a blank line, then 1,000 for hashtags.
 export const textLimit = (identifier: string) => Math.min(captionLimit(platform(identifier).key), 6002);
 
