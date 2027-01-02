@@ -74,6 +74,74 @@ test('a contributor sends a video for approval and an editor approves it', async
   expect((await postsOf(workspace)).map(p => [p.state, p.needs_approval])).toEqual(Array(3).fill(['queued', false]));
 });
 
+/** Asks something, but the answer is cut off right away. `read` is what the server then says about the chat, given how often it was asked. */
+async function cutOff(page: Page, read: (times: number) => Promise<{ running: boolean; answer?: string }>) {
+  const asked = { role: 'user', text: 'How are we doing?' };
+  let times = 0;
+  await page.route(url => url.pathname === '/chat', async route => {
+    const method = route.request().method();
+    if (method === 'POST') return route.abort();
+    if (method === 'PATCH') return route.fulfill({ json: { stopped: true } });
+    const { running, answer } = await read(++times);
+    const messages = answer ? [asked, { role: 'assistant', steps: [], parts: [{ type: 'text', text: answer }] }] : [asked];
+    // The page may have given up on this read.
+    await route.fulfill({ json: { title: 'Numbers', messages, running, changes: {} } }).catch(() => {});
+  });
+  await page.goto('/');
+  await expect(async () => {
+    await page.getByLabel('Message').fill(asked.text);
+    await page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 1000 });
+  }).toPass();
+}
+
+test('a chat reply that was cut off still arrives', async ({ signIn }) => {
+  const { page } = await signIn('viewer');
+  await cutOff(page, async times => times < 3 ? { running: true } : { running: false, answer: 'Views are up.' });
+  await expect(page.getByText('Views are up.').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+});
+
+test('a chat reply that was stopped stays stopped when an older answer comes in late', async ({ signIn }) => {
+  const { page } = await signIn('viewer');
+  const late = Promise.withResolvers<void>();
+  let reads = 0;
+  await cutOff(page, async times => {
+    reads = times;
+    if (times > 1) await late.promise;
+    return { running: true };
+  });
+  await expect.poll(() => reads).toBe(2);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  late.resolve();
+  // Long enough for the late answer to be shown, if it were used.
+  await page.waitForTimeout(500);
+  await expect(page.getByText('You stopped this reply.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+});
+
+test('a video’s numbers can be tried again, and keep up with the page', async ({ signIn, workspace }) => {
+  const [{ id: account }] = await db`select id from accounts where workspace_id = ${workspace.id} and platform = 'youtube'`;
+  const [{ id: post }] = await db`insert into posts (workspace_id, account_id, title, media_url, state, publish_at, published_at, release_id)
+    values (${workspace.id}, ${account}, 'Quiet feet', 'https://media.test/a.mp4', 'published', now() - interval '1 day', now() - interval '1 day', 'quiet') returning id`;
+  await db`insert into youtube_videos (post_id, integration_id, video_id, published_at, views) values (${post}, ${account}, 'quiet', now() - interval '1 day', 4321)`;
+  const { page } = await signIn('viewer');
+  let asked = 0;
+  await page.route(url => url.pathname === '/analytics/posts', route => ++asked === 1 ? route.fulfill({ status: 404 }) : route.continue());
+  await page.clock.install();
+  await page.goto('/analytics?view=videos');
+  await expect(async () => {
+    await page.getByRole('button', { name: /Quiet feet/ }).first().click({ timeout: 1000 });
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('dialog').getByText('4,321')).toBeVisible();
+  expect(asked).toBe(2);
+  // The page updates itself now and then, and the open video has to follow.
+  await db`update youtube_videos set views = 5432 where post_id = ${post}`;
+  await page.clock.fastForward('30:00');
+  await expect(page.getByRole('dialog').getByText('5,432')).toBeVisible();
+});
+
 test('a visitor sees the demo and can’t change it', async ({ page }) => {
   await page.goto('/publishing');
   await expect(page.getByText('Demo.')).toBeVisible();

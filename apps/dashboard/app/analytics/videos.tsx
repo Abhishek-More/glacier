@@ -53,8 +53,8 @@ function useVideos(newest: VideoRow[], total: number, { key, dir }: VideoOrder, 
   const all = newest.length >= total;
   const start = key === 'at' && dir === 1 ? newest : [];
   const wanted = all ? 0 : Math.min(needed, total);
-  const { data, hasNextPage, isFetching, isError, fetchNextPage, refetch } = useInfiniteQuery({
-    queryKey: ['analytics-videos', query], enabled: start.length < wanted, staleTime: 60_000,
+  const { data, hasNextPage, isFetching, isError, isFetchNextPageError, fetchNextPage, refetch } = useInfiniteQuery({
+    queryKey: ['analytics', 'videos', query], enabled: start.length < wanted, staleTime: 60_000,
     initialPageParam: start.length,
     queryFn: ({ pageParam, signal }) => getJson<VideoRow[]>(`/analytics/videos?${query}&offset=${pageParam}`, signal),
     getNextPageParam: (last, _, offset) => last.length ? offset + last.length : undefined,
@@ -62,9 +62,11 @@ function useVideos(newest: VideoRow[], total: number, { key, dir }: VideoOrder, 
   // A video that went out since pushes one it already has into the next piece.
   const rows = all ? sortVideos(newest, { key, dir }) : [...new Map([...start, ...data?.pages.flat() ?? []].map(v => [v.id, v])).values()];
   const missing = rows.length < wanted && (!data || hasNextPage);
-  const next = missing && !!data && !isFetching && !isError;
+  // Failing to update the rows already here doesn't stop the next ones.
+  const broken = data ? isFetchNextPageError : isError;
+  const next = missing && !!data && !isFetching && !broken;
   useEffect(() => { if (next) void fetchNextPage(); }, [next, fetchNextPage]);
-  const failed = missing && isError && !isFetching;
+  const failed = missing && broken && !isFetching;
   return { rows, loading: missing && !failed, failed, retry: () => data ? fetchNextPage() : refetch() };
 }
 
@@ -152,8 +154,8 @@ function Details({ video, report, compose }: { video: VideoRow; report: PageRepo
   const timeZone = useZone();
   const [id, setId] = useState(video.posts[0].id);
   const ids = video.posts.map(p => p.id);
-  const { data: posts, isPending } = useQuery({
-    queryKey: ['analytics-posts', ids], staleTime: 60_000,
+  const { data: posts, isFetching, refetch } = useQuery({
+    queryKey: ['analytics', 'posts', ids], staleTime: 60_000,
     queryFn: ({ signal }) => getJson<PostDetail[]>(`/analytics/posts?${new URLSearchParams(ids.map(id => ['id', id]))}`, signal),
   });
   const post = posts?.find(p => p.id === id);
@@ -183,8 +185,9 @@ function Details({ video, report, compose }: { video: VideoRow; report: PageRepo
         <span className="truncate">{platforms.filter(name => name === platforms[i]).length > 1 ? accountOf(p.channelId)?.name : platforms[i]}</span>
       </RadioGroupPill>)}
     </RadioGroup>}
-    {isPending ? <Loading className="min-h-40 border-t" />
-      : !post ? <p role="status" className="grid min-h-40 place-items-center border-t text-muted-foreground">These numbers couldn’t be loaded.</p> : <>
+    {!post && isFetching ? <Loading className="min-h-40 border-t" />
+      : !post ? <div role="alert" className="grid min-h-40 place-content-center justify-items-center gap-3 border-t text-muted-foreground">These numbers couldn’t be loaded.
+        <Button variant="outline" onClick={() => refetch()}>Try again</Button></div> : <>
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-4 tabular-nums sm:grid-cols-4">
       {/* The first four are on every platform, so a gap there is worth showing. */}
       {NUMBERS.filter((n, i) => i < 4 || post[n.key] != null).map(n => <div key={n.key}>

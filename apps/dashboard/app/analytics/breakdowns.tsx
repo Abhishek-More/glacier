@@ -1,8 +1,9 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useContext } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { BrandMark, Empty } from '../../components/bits';
 import { PlatformIcon } from '../../components/platform-icon';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
@@ -22,6 +23,14 @@ type Key = keyof typeof SORTS;
 export function Breakdowns({ report, videoCount, compose }: { report: PageReport; videoCount: number; compose: boolean }) {
   const params = useSearchParams();
   const printing = useContext(Printing);
+  const queries = useQueryClient();
+  const seen = useRef(report);
+  // A new report makes the videos and posts loaded beside the old one out of date.
+  useEffect(() => {
+    if (seen.current === report) return;
+    seen.current = report;
+    void queries.invalidateQueries({ queryKey: ['analytics'] });
+  }, [report, queries]);
   const tabs = [
     { key: 'brands', label: 'Brands', count: report.brands.length, panel: <Brands report={report} /> },
     { key: 'videos', label: 'Videos', count: videoCount, panel: <Videos key={address(params, { view: null })} report={report} videoCount={videoCount} compose={compose} /> },

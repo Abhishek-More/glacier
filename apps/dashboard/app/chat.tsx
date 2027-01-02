@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, History, Plus, Search, Square, X } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -8,7 +8,7 @@ import { createContext, memo, Suspense, use, useCallback, useEffect, useLayoutEf
 import { CopyButton } from '../components/client';
 import { Loading } from '../components/loading';
 import { Markdown } from '../components/markdown';
-import { getJson } from '../components/query';
+import { getJson, refused } from '../components/query';
 import { PageHeader } from '../components/nav';
 import { Button } from '../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
@@ -24,6 +24,8 @@ import { Snow } from './chat-snow';
 import { Attachments, useUploads } from './chat-uploads';
 const EMPTY: Reply = { role: 'assistant', steps: [], parts: [] };
 const DROPPED = 'The connection dropped.';
+/** Milliseconds between reads of a chat the server is still working on. */
+const POLL = 1500;
 
 const Sending = createContext<(words: string) => void>(() => {});
 /** A button that says something for the person. */
@@ -163,46 +165,55 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
   const busy = status === 'working' || status === 'waiting';
   useEffect(() => { Object.assign(kept, { messages, title, decisions, busy, queued, text, mentions: named, videos: uploads.list.flatMap(a => a.upload ?? []) } satisfies Partial<Kept>); });
 
-  const load = useCallback(async () => {
-    const response = await fetch(`/chat?id=${id.current}`);
-    if (response.status === 404) return setProblem('This chat no longer exists.'), setStatus('idle');
-    if (!response.ok) throw new Error((await response.json()).error);
-    const chat = await response.json() as { title: string; messages: Message[]; running: boolean; changes: Decisions };
-    setMessages(chat.messages);
-    setDecisions(chat.changes);
-    setTitle(chat.title);
-    setStatus(chat.running ? 'waiting' : 'idle');
-    setProblem(!chat.running && chat.messages.at(-1)?.role === 'user' ? 'The reply was interrupted.' : null);
-  }, []);
-
   useEffect(() => {
-    if (status === 'loading' || status === 'waiting') load().catch(() => { setProblem("This chat couldn't be loaded."); setStatus('idle'); });
     // On a phone, focusing would open the keyboard over the page.
     if (matchMedia('(pointer: fine)').matches) box.current?.focus({ preventScroll: true });
-    // Leaving doesn't stop a reply. It keeps arriving, or is read from the server on the way back.
-    // Only on open: a chat that starts here already has its messages.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (status !== 'waiting') return;
-    let failures = 0;
-    const timer = setInterval(() => load().then(() => { failures = 0; }, () => {
-      if (++failures < 4) return;
-      setProblem(DROPPED);
-      setStatus('idle');
-    }), 1500);
-    return () => clearInterval(timer);
-  }, [status, load]);
 
   // A change confirmed before a reload may still be running.
   const unfinished = status === 'idle' && Object.values(decisions).some(d => d.state === 'working');
+  // Leaving doesn't stop a reply. It keeps arriving, or is read from the server on the way back.
+  const reading = status === 'loading' || status === 'waiting' || unfinished;
+  const { data: saved, error: unread, dataUpdatedAt, errorUpdatedAt } = useQuery({
+    queryKey: ['chat', opened], enabled: !!opened && reading, gcTime: 0,
+    async queryFn({ signal }) {
+      // Until a stop is saved, the server says the reply is still running.
+      await stopping.current;
+      return getJson<{ title: string; messages: Message[]; running: boolean; changes: Decisions }>(`/chat?id=${opened}`, signal);
+    },
+    // Also in a hidden tab, where a queued message still has to go out. Offline counts as a failure instead of waiting forever.
+    refetchInterval: POLL, refetchIntervalInBackground: true, networkMode: 'always',
+    retry: (failures, error) => failures < (status === 'loading' ? 1 : 3) && !refused(error), retryDelay: POLL,
+  });
+  const answered = Math.max(dataUpdatedAt, errorUpdatedAt);
+  /** The last answer used, so none is used twice. */
+  const used = useRef(answered);
   useEffect(() => {
-    if (!unfinished) return;
-    const timer = setInterval(() => load().catch(() => {}), 2000);
-    return () => clearInterval(timer);
-  }, [unfinished, load]);
-  const onDecided = useCallback((id: string, decision: Decision) => setDecisions(now => ({ ...now, [id]: decision })), []);
+    if (used.current === answered) return;
+    used.current = answered;
+    if (!reading) return;
+    if (unread) {
+      const gone = unread.cause === 404;
+      if (unfinished && !gone) return;
+      setProblem(gone ? 'This chat no longer exists.' : status === 'loading' ? "This chat couldn't be loaded." : DROPPED);
+      setStatus('idle');
+      return;
+    }
+    if (!saved) return;
+    setMessages(saved.messages);
+    setDecisions(saved.changes);
+    setTitle(saved.title);
+    setStatus(saved.running ? 'waiting' : 'idle');
+    setProblem(!saved.running && saved.messages.at(-1)?.role === 'user' ? 'The reply was interrupted.' : null);
+  }, [answered, reading, unread, unfinished, status, saved]);
+
+  const queries = useQueryClient();
+  /** Drops a read that is under way: what it brings is older than what just happened here. */
+  const dropRead = useCallback(() => { void queries.cancelQueries({ queryKey: ['chat'] }); }, [queries]);
+  const onDecided = useCallback((id: string, decision: Decision) => {
+    dropRead();
+    setDecisions(now => ({ ...now, [id]: decision }));
+  }, [dropRead]);
 
   // Text arrives in bursts. Show it a few words per frame, faster the further behind it is.
   useEffect(() => {
@@ -235,6 +246,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
     const first = !id.current;
     const chat = id.current ??= crypto.randomUUID();
     const controller = request.current = new AbortController();
+    dropRead();
     stick.current = true;
     reply.current = EMPTY;
     pending.current = [];
@@ -289,11 +301,14 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
       }
       if (!ended) throw new Error(DROPPED);
     } catch {
-      if (controller.signal.aborted) return;
-      // The server may still be writing. Fetch the finished reply instead of asking twice.
+      // The server may still be writing, or only now be getting the message. Give it a moment, then read the reply instead of asking twice.
+      const { promise, resolve } = Promise.withResolvers<void>();
+      setTimeout(resolve, POLL);
+      await promise;
+      if (controller.signal.aborted || request.current !== controller) return;
       setStatus('waiting');
     }
-  }, [onStart]);
+  }, [onStart, dropRead]);
 
   function putBack(draft: Draft) {
     setText(draft.text);
@@ -302,6 +317,7 @@ function Conversation({ id: opened, kept, demo = false, connect, onStart, childr
   }
   function stop() {
     request.current?.abort();
+    dropRead();
     const shown = status === 'working' ? { ...live, stopped: true } : { ...EMPTY, stopped: true };
     stopping.current = fetch('/chat', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id.current, reply: { role: 'assistant', steps: shown.steps, parts: shown.parts } }),
