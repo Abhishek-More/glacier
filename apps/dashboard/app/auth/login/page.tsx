@@ -27,8 +27,8 @@ export default function Page({ searchParams }: PageProps<'/auth/login'>) {
         <span className="self-center"><Logo /></span>
         <Card>
           <CardHeader className="text-center">
-            <CardTitle className="text-xl font-semibold tracking-tight">{openSignups() ? 'Welcome to Glacier' : 'Welcome back'}</CardTitle>
-            <CardDescription>{openSignups() ? 'Sign in, or start for free with your Google account' : 'Sign in to your workspace'}</CardDescription>
+            <CardTitle className="text-xl font-semibold tracking-tight">Welcome to Glacier</CardTitle>
+            <CardDescription>Sign in with your Google account</CardDescription>
           </CardHeader>
           <CardContent>
             <Suspense fallback={<Google href="/auth/google" />}><Form searchParams={searchParams} /></Suspense>
@@ -51,6 +51,7 @@ async function Form({ searchParams }: Pick<PageProps<'/auth/login'>, 'searchPara
   return (
     <div className="flex flex-col gap-4">
       <Message ok={!error} className="text-center">{message}</Message>
+      {openSignups() && <p className="text-center text-sm text-muted-foreground">New here? This makes your free workspace.</p>}
       {reviewer && reviewerLogin() ? <Reviewer /> : <Google href={`/auth/google?${app ?? new URLSearchParams(typeof next === 'string' ? { next } : {})}`} />}
     </div>
   );
