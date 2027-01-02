@@ -14,7 +14,7 @@ import { video as getVideo, read, studioPage, type Script, type Visual } from '.
 import { can, studioAccess } from '../../../lib/studio';
 import { publishableRenders } from '../../../lib/publish';
 import { clock, compact, platform } from '../../../lib/format';
-import { POST_STATE, postsById, released, settle } from '../../../lib/posts';
+import { POST_STATE, postsById, postState, released, settle } from '../../../lib/posts';
 import { videoCounters } from '../../../lib/native-analytics';
 
 const FRAME = { section: '/videos', flush: true } as const;
@@ -128,14 +128,14 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
               : linked.map(post => {
                 const counter = counters.get(post.id);
                 const live = released(post) || !!counter;
-                const [label, tone] = POST_STATE[live && post.state !== 'ERROR' ? 'PUBLISHED' : post.state];
+                const [label, tone] = live && post.state !== 'ERROR' ? POST_STATE.PUBLISHED : postState(post);
                 return (
                   <div key={post.id} className="py-4">
                     <div className="flex items-center justify-between gap-3">
                       <ChannelCell name={post.integration.name} picture={post.integration.picture} identifier={post.integration.providerIdentifier} />
                       <Status tone={tone}>{label}</Status>
                     </div>
-                    <Message className="mt-3">{post.error}</Message>
+                    <Message ok={post.state === 'PUBLISHED'} className="mt-3">{post.error}</Message>
                     <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-muted-foreground">
                       {live && ([
                         ['view', counter?.views],

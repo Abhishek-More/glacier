@@ -8,7 +8,7 @@ import { CopyButton } from './client';
 import { Button } from './ui/button';
 
 // Answers can quote viewers, so links only go to this site and the platforms themselves, and pictures never load.
-const HOSTS = /^https:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|facebook\.com|instagram\.com)(\/|$)/;
+const HOSTS = /^https:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|facebook\.com|instagram\.com|tiktok\.com)(\/|$)/;
 const LINK = 'font-medium text-primary underline-offset-2 hover:underline';
 
 type Node = { type: string; value?: string; tagName?: string; properties?: Record<string, unknown>; children?: Node[] };

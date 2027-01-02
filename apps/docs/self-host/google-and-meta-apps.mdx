@@ -1,6 +1,6 @@
 ---
-title: "Google and Meta apps"
-description: "Create the OAuth clients your own Glacier signs in with."
+title: "Google, Meta and TikTok apps"
+description: "Create the apps your own Glacier signs in with."
 ---
 
 In the examples, replace `https://glacier.example.com` with your dashboard's address.
@@ -93,6 +93,82 @@ Your own Pages and Instagram accounts use a Meta app from the settings file. Fol
 For Instagram, also add the [four Instagram permissions](/connect/instagram#turn-on-instagram-in-your-meta-app).
 
 People you invite don't use this app. Each of them makes their own.
+
+## TikTok
+
+You need a domain with HTTPS for this. TikTok doesn't accept plain HTTP or localhost.
+
+One TikTok app covers you and everyone you invite.
+
+### Create the app
+
+Your app starts in two versions: **Production**, which TikTok has to approve, and a **Sandbox**, which works right away for accounts you add. Start with the sandbox.
+
+<Steps>
+  <Step title="Register the app">
+    Sign up at [developers.tiktok.com](https://developers.tiktok.com), open **Manage apps** and press **Connect an app**.
+  </Step>
+  <Step title="Make a sandbox">
+    Switch the toggle next to the app's name to **Sandbox** and press **Create Sandbox**.
+  </Step>
+  <Step title="Fill in the details">
+    Choose **Web** as the platform and enter your website. Add an icon, a description, and your own terms and privacy policy.
+  </Step>
+  <Step title="Add Login Kit">
+    Under **Products**, press **Add products** and choose **Login Kit**. Add this redirect URI for the web:
+
+    ```text Redirect URI
+    https://glacier.example.com/channels/callback/tiktok
+    ```
+  </Step>
+  <Step title="Add the Content Posting API">
+    Add the product **Content Posting API**, and turn on **Direct Post** in its settings.
+  </Step>
+  <Step title="Add the scopes">
+    Under **Scopes**, make sure all three are there:
+
+    - `user.info.basic`, to show which account is connected
+    - `video.publish`, to post directly
+    - `video.upload`, to send TikTok drafts
+  </Step>
+  <Step title="Save the keys">
+    Press **Apply changes**. Copy the **Client key** and **Client secret** under **Credentials**:
+
+    ```sh deploy/.env
+    TIKTOK_CLIENT_KEY='your client key'
+    TIKTOK_CLIENT_SECRET='your client secret'
+    ```
+  </Step>
+</Steps>
+
+### Try it in a sandbox
+
+Only accounts you add can connect. In **Sandbox settings**, under **Target users**, press **Add account** and log in to the TikTok account. You can add up to 10, and it can take an hour until they show up. See [TikTok's guide to sandboxes](https://developers.tiktok.com/doc/add-a-sandbox).
+
+Then [apply the changes](#apply-the-changes) and connect TikTok from a brand's page.
+
+Until TikTok has audited your app, direct posts only work while the TikTok account is private, and only as **Only me**. At most 5 accounts can post directly in 24 hours.
+
+### Ask TikTok to approve it
+
+TikTok checks an app twice, and both come after you've tested it:
+
+1. **Review.** Import the sandbox's settings into **Production** and submit the app. Once it's approved, accounts other than your target users can connect. If the keys in **Production** are different, replace them in `deploy/.env`, apply the changes and reconnect your TikTok channels.
+2. **Audit.** Ask for an audit of Direct Post. Once it's passed, direct posts can be public.
+
+TikTok [doesn't accept apps](https://developers.tiktok.com/doc/content-sharing-guidelines) that only post to accounts you or your team manage. If your Glacier is only for yourself, expect to stay in the sandbox.
+
+### Let TikTok download videos itself
+
+This is optional, and only works with an R2 bucket. Without it, Glacier sends each video to TikTok.
+
+1. Connect a domain of your own to the bucket, such as `videos.example.com`. An `r2.dev` address doesn't work, because you can't verify it.
+2. On the app's page in TikTok, press **URL properties** and verify that domain.
+3. Save the address:
+
+   ```sh deploy/.env
+   TIKTOK_MEDIA_URL='https://videos.example.com'
+   ```
 
 ## Apply the changes
 

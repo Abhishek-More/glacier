@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Clapperboard, Ellipsis, LoaderCircle, Pencil
 import { memo, useState } from 'react';
 import { Still } from '../../../components/bits';
 import { PlatformIcon } from '../../../components/platform-icon';
+import { optionSummary } from '../../../components/post-options';
 import { TagName } from '../../../components/tag-picker';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -13,7 +14,7 @@ import { platform } from '../../../lib/format';
 import type { Tag } from '../../../lib/tags';
 import { cn } from '../../../lib/utils';
 import { BrandSelect } from './editor';
-import { account, share, toBrand, type Brand, type Composed, type Row } from './plan';
+import { account, share, toBrand, toggle, type Brand, type Composed, type Row } from './plan';
 import type { Destination } from './types';
 import type { Change } from './uploads';
 import { timeLabel, WhenMenu } from './when';
@@ -53,7 +54,7 @@ type Props = {
 
 export const VideoRow = memo(function VideoRow({ row, composed, at, free, problem, progress, brands, destinations, tags, zone, home, now, checked, writing, locked, onChange, onCheck, onOpen, onRemove, onRetry }: Props) {
   const change = (patch: Partial<Row>) => onChange(row.id, patch);
-  const { channels, shared, posts, platforms, render } = composed;
+  const { channels, shared, posts, platforms, render, extras } = composed;
   const name = shared.title || row.file?.name || 'this video';
   const bad = row.uploadError || row.failed;
   const text = bad || problem;
@@ -75,7 +76,8 @@ export const VideoRow = memo(function VideoRow({ row, composed, at, free, proble
         </div>
       </div>
       <span className="hidden min-w-0 flex-col pr-3 text-muted-foreground @5xl/main:flex">{tags.filter(t => row.tags.includes(t.id)).slice(0, 2).map(t => <TagName key={t.id} tag={t} className="max-w-full" />)}</span>
-      <span className="flex items-center gap-1.5" role="img" aria-label={platforms.map(p => platform(p.key).name).join(', ') || 'No channels'}>
+      <span className="flex items-center gap-1.5" role="img" aria-label={platforms.map(p => platform(p.key).name).join(', ') || 'No channels'}
+        title={platforms.map(p => `${platform(p.key).name}: ${optionSummary(p.key, extras)}`).join('\n')}>
         {platforms.map(p => <PlatformIcon key={p.key} identifier={p.key} size={14} />)}
         {!posts.length && row.brandKey && <span className="text-muted-foreground">–</span>}
       </span>
@@ -94,7 +96,7 @@ export const VideoRow = memo(function VideoRow({ row, composed, at, free, proble
             {channels.length > 0 && <><DropdownMenuGroup>
               <DropdownMenuLabel>Goes to</DropdownMenuLabel>
               {channels.map(d => <DropdownMenuCheckboxItem key={d.id} disabled={locked || d.disabled || d.reconnect || render?.postedTo.includes(d.id)} checked={posts.some(p => p.channel === d)}
-                onCheckedChange={() => change({ selected: row.selected.includes(d.id) ? row.selected.filter(id => id !== d.id) : [...row.selected, d.id] })}>
+                onCheckedChange={() => change(toggle(row, d))}>
                 <PlatformIcon identifier={d.identifier} size={16} /><span className="truncate">{account(d)}</span>
               </DropdownMenuCheckboxItem>)}
             </DropdownMenuGroup><DropdownMenuSeparator /></>}

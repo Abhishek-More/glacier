@@ -1,6 +1,7 @@
 import type { Extras } from '../../../components/post-options';
-import { count, platform } from '../../../lib/format';
+import { count, hasTitle, platform } from '../../../lib/format';
 import { captionLimit, postCopy, tagList } from '../../../lib/hashtags';
+import { tiktokProblem } from '../../../lib/post-rules';
 import type { PostingTimes } from '../../../lib/posting-times';
 import type { PublishRequest } from '../../../lib/publish';
 import { instant, nextTimes } from '../../../lib/slots';
@@ -26,6 +27,8 @@ export type Row = Start & {
   aiWritten: boolean;
   /** What a sheet asked for and couldn't have. */
   notes: { brand?: string; time?: string };
+  /** Why TikTok won't take a direct post of it right now, or ''. */
+  tiktokLimit: string;
   /** Why it wasn't saved. */
   failed: string;
   /** Sent without an answer. Sending repeats exactly this. */
@@ -58,9 +61,15 @@ export const channelsOf = (destinations: Destination[], key: string) => destinat
 /** Unmatched channels belong to nobody, so "No brand" starts empty. Accounts that would fail are left out too. */
 export const defaults = (destinations: Destination[], key: string) =>
   key === NONE ? [] : channelsOf(destinations, key).filter(d => !d.disabled && !d.reconnect).slice(0, MAX_CHANNELS).map(d => d.id);
+// Who can see a direct post was chosen from what one TikTok account allows, so it can't follow the video to another.
+const asDraft = ({ options }: Row): Partial<Row> => ({ options: { ...options, tiktok: undefined }, tiktokLimit: '' });
 /** What follows from a video changing brands: other channels, and products of its own. What was typed stays. */
 export const toBrand = (row: Row, key: string, destinations: Destination[]): Partial<Row> => key === row.brandKey ? {}
-  : { brandKey: key, selected: defaults(destinations, key), productIds: [], ai: null, notes: { ...row.notes, brand: undefined } };
+  : { brandKey: key, selected: defaults(destinations, key), productIds: [], ai: null, notes: { ...row.notes, brand: undefined }, ...asDraft(row) };
+/** Chooses a channel, or leaves it out again. */
+export const toggle = (row: Row, { id, identifier }: Destination): Partial<Row> => ({
+  selected: row.selected.includes(id) ? row.selected.filter(other => other !== id) : [...row.selected, id], ...(platform(identifier).key === 'tiktok' && asDraft(row)),
+});
 
 export type Post = { channel: Destination; key: string; fields: Fields; caption: string; hashtags: string; text: string };
 
@@ -89,21 +98,23 @@ export function compose(row: Row, { brands, destinations, products, renders }: K
   const shared: Fields = { title: render?.title ?? '', ...postCopy(row.written || render?.caption, brand), ...edits[SHARED] };
   const posts: Post[] = chosen.map(channel => {
     const key = platform(channel.identifier).key;
-    // Instagram has no video title. Only a custom opening line belongs in its caption.
-    const fields = { ...shared, title: key === 'instagram' ? '' : shared.title, ...edits[key] };
-    const caption = [key === 'instagram' && fields.title.trim(), fields.body.trim(), links].filter(Boolean).join('\n\n');
+    // Instagram and TikTok have no video title. Only a custom opening line belongs in their captions.
+    const fields = { ...shared, title: hasTitle(key) ? shared.title : '', ...edits[key] };
+    const caption = [!hasTitle(key) && fields.title.trim(), fields.body.trim(), links].filter(Boolean).join('\n\n');
     const hashtags = tagList(fields.hashtags, caption).join(' ');
     return { channel, key, fields, caption, hashtags, text: [caption, hashtags].filter(Boolean).join('\n\n') };
   });
-  const extras: Extras = { visibility: row.visibility, madeWithAi: row.ai ?? brand?.madeWithAi ?? false, options: row.options };
+  // Channels without a brand can include several TikTok accounts. One choice can't be for all of them, so they get drafts.
+  const direct = posts.filter(p => p.key === 'tiktok').length === 1;
+  const extras: Extras = { visibility: row.visibility, madeWithAi: row.ai ?? brand?.madeWithAi ?? false, options: direct ? row.options : { ...row.options, tiktok: undefined } };
   return { render, brand, channels, shared, posts, platforms: [...new Map(posts.map(p => [p.key, p])).values()], extras };
 }
 
 /** Something to do before a video can go out. `missing` when it only isn't filled in yet, so nothing is wrong. */
-export type Problem = { field: 'video' | 'brand' | 'channels' | 'title' | 'caption' | 'when'; text: string; platform?: string; missing?: boolean };
+export type Problem = { field: 'video' | 'brand' | 'channels' | 'title' | 'caption' | 'tiktok' | 'when'; text: string; platform?: string; missing?: boolean };
 
 /** Why this video can't be sent yet. A video still uploading isn't a problem. `at` is when it goes out, unless it does now. */
-export function problemsOf(row: Row, { render, brand, posts, platforms }: Composed, at: number | undefined, { now, home }: Clock): Problem[] {
+export function problemsOf(row: Row, { render, brand, posts, platforms, extras: { options: { tiktok } } }: Composed, at: number | undefined, { now, home }: Clock): Problem[] {
   // Whatever it says now, it is sent as it was.
   if (row.pending) return [];
   const found: Problem[] = [];
@@ -119,6 +130,11 @@ export function problemsOf(row: Row, { render, brand, posts, platforms }: Compos
     else if (over > 0) found.push({ field: 'caption', platform: key, text: `Shorten the ${name} text by ${count(over, 'character')}.` });
     if (hashtags.length > 1000) found.push({ field: 'caption', platform: key, text: `Shorten the ${name} hashtags to 1,000 characters.` });
     if (key === 'instagram' && tags > MAX_HASHTAGS) found.push({ field: 'caption', platform: key, text: `Instagram takes up to ${MAX_HASHTAGS} hashtags. Remove ${tags - MAX_HASHTAGS}.` });
+  }
+  if (tiktok) {
+    const text = tiktokProblem(tiktok);
+    if (text) found.push({ field: 'tiktok', platform: 'tiktok', text, missing: !tiktok.privacy || !tiktok.promotes?.length });
+    if (row.tiktokLimit) found.push({ field: 'tiktok', platform: 'tiktok', text: row.tiktokLimit });
   }
   if (row.now) return found;
   if (row.notes.time) found.push({ field: 'when', text: row.notes.time });
@@ -137,7 +153,7 @@ export function named(brands: Brand[], name: string) {
 }
 
 export const newRow = (start: Partial<Row>): Row =>
-  ({ ...blank, file: null, path: '', uploadError: '', aiWritten: false, notes: {}, failed: '', pending: null, ...start, id: start.requestId ?? crypto.randomUUID() });
+  ({ ...blank, file: null, path: '', uploadError: '', aiWritten: false, notes: {}, tiktokLimit: '', failed: '', pending: null, ...start, id: start.requestId ?? crypto.randomUUID() });
 
 /** A video as it arrives. The nearest folder named after a brand decides whose it is. */
 export function fileRow(file: File, path: string, { brands, destinations }: Known, fallback: string | null): Row {
@@ -242,7 +258,7 @@ export function toRequest(row: Row, { brand, posts, extras }: Composed, at: numb
     // A library video goes to each channel once.
     repeat: type === 'now' || source.kind === 'video' ? null : row.repeat,
     destinations: posts.map(({ channel, key, fields, caption, hashtags }) => ({
-      id: channel.id, title: fields.title.trim(), caption, hashtags, visibility: key === 'youtube' ? row.visibility : 'public', options: row.options,
+      id: channel.id, title: fields.title.trim(), caption, hashtags, visibility: key === 'youtube' ? row.visibility : 'public', options: extras.options,
     })),
   };
 }

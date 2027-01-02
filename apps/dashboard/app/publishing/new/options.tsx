@@ -8,7 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { count, platform } from '../../../lib/format';
+import { count, platform, postsOnly } from '../../../lib/format';
 import type { Tag } from '../../../lib/tags';
 import { cn } from '../../../lib/utils';
 import type { Composed, Row } from './plan';
@@ -34,12 +34,13 @@ export function Options({ row, composed: { platforms, extras, render, brand }, p
   const linked = own.filter(p => row.productIds.includes(p.id)).length;
   const settable = platforms.filter(p => hasOptions(p.key));
   const commented = !!row.firstComment.trim();
+  const silent = platforms.filter(p => postsOnly(p.key));
   return <div className="flex flex-wrap gap-2">
-    <Option icon={MessageCircle} label={commented ? 'First comment added' : 'First comment'} on={commented}>
+    {(!silent.length || silent.length < platforms.length) && <Option icon={MessageCircle} label={commented ? 'First comment added' : 'First comment'} on={commented}>
       <Textarea aria-label="First comment" rows={3} maxLength={MAX_FIRST_COMMENT} placeholder="Write the first comment…" value={row.firstComment} onChange={e => change({ firstComment: e.target.value })} />
-      <p className="flex justify-between gap-4 text-muted-foreground"><span>Posted from your channel once the video is out. The brand’s comments have to be set to Live.</span>
+      <p className="flex justify-between gap-4 text-muted-foreground"><span>Posted from your channel once the video is out. The brand’s comments have to be set to Live.{silent.map(p => ` ${platform(p.key).name} gets none.`)}</span>
         <span className="shrink-0 tabular-nums">{row.firstComment.length} / {MAX_FIRST_COMMENT}</span></p>
-    </Option>
+    </Option>}
     {own.length > 0 && <Option icon={Link2} label={linked ? count(linked, 'product') : 'Products'} on={linked > 0} className="gap-1">
       {own.map(p => <label key={p.id} className="flex min-h-(--row) cursor-pointer items-center gap-3 rounded-md px-2 py-1 hover:bg-accent">
         <Checkbox checked={row.productIds.includes(p.id)} onCheckedChange={on => change({ productIds: on ? [...row.productIds, p.id] : row.productIds.filter(id => id !== p.id) })} />
@@ -52,7 +53,7 @@ export function Options({ row, composed: { platforms, extras, render, brand }, p
       <TagIcon />{row.tags.length ? count(row.tags.length, 'tag') : 'Tags'}
     </TagPicker>
     {platforms.length > 1 && <Button variant={split ? 'secondary' : 'outline'} className={split ? undefined : 'font-normal text-muted-foreground'} aria-pressed={split} onClick={onSplit}><Pencil />Text per platform</Button>}
-    {settable.length > 0 && <Settings platforms={settable.map(p => p.key)} extras={extras} on={row.visibility !== 'public' || (row.ai !== null && row.ai !== (brand?.madeWithAi ?? false)) || Object.values(row.options).some(value => value !== undefined)}
+    {settable.length > 0 && <Settings platforms={settable.map(p => p.key)} extras={extras} on={row.visibility !== 'public' || (row.ai !== null && row.ai !== (brand?.madeWithAi ?? false)) || Object.entries(row.options).some(([key, value]) => key !== 'tiktok' && value !== undefined)}
       onChange={next => change({ visibility: next.visibility, options: next.options, ...(next.madeWithAi !== extras.madeWithAi && { ai: next.madeWithAi }) })} />}
   </div>;
 }

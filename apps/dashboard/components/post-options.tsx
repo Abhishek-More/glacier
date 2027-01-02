@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { count, platform } from '../lib/format';
 import type { PostOptions } from '../lib/post-options';
+import type { TikTok } from '../lib/post-rules';
 import { cn } from '../lib/utils';
 import { Message } from './bits';
 import { ChipField } from './chip-field';
@@ -16,12 +17,16 @@ import { Switch } from './ui/switch';
 export type Extras = { visibility: 'public' | 'unlisted' | 'private'; madeWithAi: boolean; options: PostOptions };
 
 export const VISIBILITY: Record<Extras['visibility'], string> = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
+/** TikTok's choices of who can see a post, in the order they're shown. TikTok wants none chosen at first. */
+export const TIKTOK_PRIVACY: Record<TikTok['privacy'], string> = {
+  '': 'Choose who can see it', PUBLIC_TO_EVERYONE: 'Everyone', FOLLOWER_OF_CREATOR: 'Followers', MUTUAL_FOLLOW_FRIENDS: 'Friends', SELF_ONLY: 'Only me',
+};
 /** The box option rows stack in. */
 export const OPTION_BOX = 'divide-y overflow-hidden rounded-lg border bg-card';
 const ROW = 'flex min-h-11 w-full items-center gap-3 px-3.5 py-2.5 text-left';
 
 /** What a platform's row says while closed. */
-export function optionSummary(key: string, { visibility, madeWithAi, options: { collaborators = [], keywords = [], feed, notify, kids } }: Extras) {
+export function optionSummary(key: string, { visibility, madeWithAi, options: { collaborators = [], keywords = [], feed, notify, kids, tiktok } }: Extras) {
   if (key === 'instagram') return [
     feed === false ? 'Not in feed' : 'Shown in feed', collaborators.length > 0 && `with ${collaborators.map(name => `@${name}`).join(' and ')}`,
     madeWithAi && 'made with AI',
@@ -30,6 +35,10 @@ export function optionSummary(key: string, { visibility, madeWithAi, options: { 
     VISIBILITY[visibility], keywords.length > 0 && count(keywords.length, 'tag'),
     notify === false && 'subscribers not notified', kids && 'made for kids', madeWithAi && 'made with AI',
   ].filter(Boolean).join(', ');
+  if (key === 'tiktok') return tiktok ? [
+    TIKTOK_PRIVACY[tiktok.privacy], tiktok.comments && 'comments on', tiktok.duet && 'Duet on', tiktok.stitch && 'Stitch on',
+    tiktok.promotes?.includes('partner') ? 'paid partnership' : tiktok.promotes?.includes('self') && 'promotional content', madeWithAi && 'made with AI',
+  ].filter(Boolean).join(', ') : 'Sent as a TikTok draft';
   return 'Public';
 }
 
@@ -110,7 +119,7 @@ export function PlatformFields({ identifier, value, onChange, disabled }: {
   </div>;
 }
 
-function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+export function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return <Label className="items-start justify-between gap-4">
     <span>{label}{hint && <span className="mt-1 block text-sm font-normal text-muted-foreground">{hint}</span>}</span>
     <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />

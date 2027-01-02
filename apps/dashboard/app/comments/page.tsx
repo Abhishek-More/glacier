@@ -17,16 +17,18 @@ import {
   brands, commentControl, commentUrl, conversation, inbox, isId, PAGE_SIZE, QUEUES, savedReplies, STATES,
   type Comment, type State,
 } from '../../lib/comments';
-import { ago, platform } from '../../lib/format';
+import { ago, platform, postsOnly } from '../../lib/format';
 import { can, studioAccess } from '../../lib/studio';
 import { cn } from '../../lib/utils';
 import { zone } from '../../lib/zone';
-import { PLATFORMS } from '../brands/connection';
+import { PLATFORMS as CHANNELS } from '../brands/connection';
 import { AnsweredProvider, CommentActions, CommentRow, LoadMore, PauseComments, SearchComments } from './controls';
 
 export default function Page({ searchParams }: PageProps<'/comments'>) {
   return <><Suspense fallback={<Frame><Loading /></Frame>}><Comments searchParams={searchParams} /></Suspense><Fresh /></>;
 }
+
+const PLATFORMS = CHANNELS.filter(key => !postsOnly(key));
 
 /** From apps/timer/index.mjs and apps/distributor/comments/worker.mjs. Also in apps/docs/use/comments.mdx. */
 const CHECKS = [

@@ -15,6 +15,7 @@ import { postVideos, read, uploadStills } from '../../lib/data';
 import { chartColor, platform } from '../../lib/format';
 import { videoCounters } from '../../lib/native-analytics';
 import { channels, excerpt, postsBetween, postsById, released, settle, timer, type Post } from '../../lib/posts';
+import { sentDraft } from '../../lib/post-rules';
 import { postsIn, waiting } from '../../lib/publishing';
 import { instant, wall } from '../../lib/slots';
 import { can, studioAccess } from '../../lib/studio';
@@ -76,7 +77,7 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   const shown = loaded?.filter(p => !tag || tagged?.get(p.id)?.some(t => t.id === tag)) ?? [];
   // One card per video, brand and day: the same file can go out again another day.
   const videos: VideoItem[] = [...Map.groupBy(shown, p => `${library.get(p.id)?.id ?? p.media}|${brandOf(p.integration.id)}|${wall(Date.parse(p.publishDate), local).slice(0, 10)}`)].map(([key, posts]) => {
-    const items = posts.map((p): PostBrief => ({ id: p.id, version: p.version, state: p.state, started: p.started, error: p.error, date: p.publishDate, channel: channelOf(p.integration) }))
+    const items = posts.map((p): PostBrief => ({ id: p.id, version: p.version, state: p.state, started: p.started, error: p.error, date: p.publishDate, ...(sentDraft(p) && { sentDraft: true }), channel: channelOf(p.integration) }))
       .sort((a, b) => a.channel.identifier.localeCompare(b.channel.identifier));
     const video = library.get(posts[0].id);
     const views = posts.flatMap(p => counters.get(p.id)?.views ?? []);

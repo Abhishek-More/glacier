@@ -6,12 +6,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, type RefObject } from 'react';
 import { BrandMark, Message, Status } from '../../components/bits';
+import { CopyButton } from '../../components/client';
 import { CoverPicker, type Cover } from '../../components/cover-picker';
 import { Loading } from '../../components/loading';
 import { PlatformIcon } from '../../components/platform-icon';
 import { OptionRow, PlatformOptions, type Extras } from '../../components/post-options';
 import { getJson } from '../../components/query';
 import { TagPicker } from '../../components/tag-picker';
+import { TikTokFields } from '../../components/tiktok-fields';
 import { useZone } from '../../components/zone';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -22,9 +24,9 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { count, platform, zoneLabel } from '../../lib/format';
+import { count, hasTitle, platform, postsOnly, zoneLabel } from '../../lib/format';
 import { splitTags, tagList } from '../../lib/hashtags';
-import { editProblem, mayChange, textLimit, textProblem, type Operation } from '../../lib/post-rules';
+import { editProblem, mayChange, textLimit, textProblem, tiktokProblem, type Operation } from '../../lib/post-rules';
 import { instant, wall } from '../../lib/slots';
 import { cn } from '../../lib/utils';
 import { changePosts, saveVideo, type SaveInput } from './actions';
@@ -204,11 +206,15 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
     };
   });
   const [draft, setDraft] = useState(start);
-  const [split, setSplit] = useState(() => new Set(open.map(p => p.caption)).size > 1 || new Set(open.filter(p => !isInstagram(p)).map(p => p.title)).size > 1);
+  const [split, setSplit] = useState(() => new Set(open.map(p => p.caption)).size > 1 || new Set(open.filter(p => hasTitle(p.channel.identifier)).map(p => p.title)).size > 1);
   const [tab, setTab] = useState(open[0]?.id);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
+  /** The video's length, once the browser read it. */
+  const [seconds, setSeconds] = useState<number | null>(null);
+  /** Why TikTok won't take a post directly right now, by post. */
+  const [limits, setLimits] = useState<Record<string, string>>({});
   const [saving, startSaving] = useTransition();
   const picker = useRef<HTMLInputElement>(null);
   const changed = JSON.stringify(draft) !== JSON.stringify(start);
@@ -226,12 +232,16 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
     words: Object.fromEntries(Object.entries(draft.words).map(([id, words]) => [id, only ? id === only ? { ...words, ...change } : words : { ...words, ...change }])),
   });
   const targets = split ? open.filter(p => p.id === tab) : open;
-  const titled = targets.filter(p => !isInstagram(p));
+  const titled = targets.filter(p => hasTitle(p.channel.identifier));
   const shown = draft.words[(titled[0] ?? targets[0])?.id];
   const limit = Math.min(...targets.map(p => textLimit(p.channel.identifier)));
   const length = shown ? captionOf(shown).length : 0;
   const problem = open.map(p => textProblem(p.channel.identifier, p.channel.name, draft.words[p.id].title.trim(), captionOf(draft.words[p.id]))).find(Boolean)
-    ?? (open.some(p => isInstagram(p) && tagList(draft.words[p.id].hashtags, draft.words[p.id].body).length + (draft.words[p.id].body.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0) > 5) ? 'Instagram takes up to 5 hashtags.' : '');
+    ?? (open.some(p => isInstagram(p) && tagList(draft.words[p.id].hashtags, draft.words[p.id].body).length + (draft.words[p.id].body.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0) > 5) ? 'Instagram takes up to 5 hashtags.' : null)
+    ?? open.map(p => {
+      const { tiktok } = draft.words[p.id].extras.options;
+      return tiktok && (limits[p.id] || tiktokProblem(tiktok));
+    }).find(Boolean) ?? '';
   const drafts = open.filter(p => p.state === 'DRAFT'), queued = open.filter(p => p.state === 'QUEUE'), failed = posts.filter(p => p.state === 'ERROR');
   const approving = drafts.some(p => p.needsApproval);
   const removable = mine.filter(p => p.state !== 'PUBLISHED' && p.state !== 'PUBLISHING' && (editor || p.state === 'DRAFT'));
@@ -244,6 +254,7 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
       const { id } = await uploadVideo(file, setProgress);
       // The cover was a frame of the old one.
       put({ file: { uploadId: id, url: URL.createObjectURL(file) }, cover: null });
+      setSeconds(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Upload failed. Try again.');
     } finally {
@@ -285,7 +296,7 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
   return <>
     <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain">
       <div className={cn(SECTION, 'flex gap-4')}>
-        {file ? <video src={file} controls playsInline preload="metadata" aria-label={video.title} className="h-44 w-26 shrink-0 rounded-lg bg-black object-contain" />
+        {file ? <video src={file} controls playsInline preload="metadata" aria-label={video.title} onLoadedMetadata={e => setSeconds(e.currentTarget.duration)} className="h-44 w-26 shrink-0 rounded-lg bg-black object-contain" />
           : <span className="grid h-44 w-26 shrink-0 place-items-center rounded-lg bg-muted p-3 text-center text-xs text-muted-foreground">{video.still ? <img src={video.still} alt="" className="size-full rounded-md object-cover" /> : 'The file was deleted'}</span>}
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
           {open.length ? <>
@@ -339,15 +350,27 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
 
       {/* The rows bring the rest of the padding, so their text lines up with the sections. */}
       <div className="divide-y px-0.5 md:px-1.5">
-        {posts.map(p => draft.words[p.id] ? <PlatformOptions key={p.id} identifier={p.channel.identifier} value={draft.words[p.id].extras} onChange={extras => write({ extras }, p.id)} disabled={saving} />
-          : <div key={p.id} className="flex min-h-11 items-center gap-3 px-3.5 py-2.5">
+        {posts.map(p => {
+          const extras = draft.words[p.id]?.extras;
+          // Always open, unlike the other platforms' rows: what TikTok wants people to see has to be there before they save.
+          if (extras && platform(p.channel.identifier).key === 'tiktok') return <div key={p.id} className="flex flex-col gap-3 px-3.5 py-3">
+            <span className="flex items-center gap-3 font-medium"><span className="grid size-5 shrink-0 place-items-center"><PlatformIcon identifier={p.channel.identifier} size={16} /></span>TikTok</span>
+            <TikTokFields channel={p.channel.id} value={extras.options.tiktok} onChange={tiktok => write({ extras: { ...extras, options: { ...extras.options, tiktok } } }, p.id)}
+              madeWithAi={extras.madeWithAi} onMadeWithAi={madeWithAi => write({ extras: { ...extras, madeWithAi } }, p.id)}
+              seconds={seconds} onLimit={why => setLimits(all => ({ ...all, [p.id]: why }))} disabled={saving} />
+          </div>;
+          if (extras) return <PlatformOptions key={p.id} identifier={p.channel.identifier} value={extras} onChange={next => write({ extras: next }, p.id)} disabled={saving} />;
+          return <div key={p.id} className="flex min-h-11 items-center gap-3 px-3.5 py-2.5">
             <PlatformIcon identifier={p.channel.identifier} size={16} />
             <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.channel.handle}</span>
               {p.state === 'PUBLISHED' && p.error && <span className="block text-muted-foreground wrap-anywhere">{p.error}</span>}</span>
+            {/* TikTok takes only the video of a draft, so the caption has to be pasted there. */}
+            {p.sentDraft && p.caption && <CopyButton text={p.caption} label="Copy caption" />}
             {p.views !== null && <span className="text-muted-foreground tabular-nums">{count(p.views, 'view')}</span>}
             {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 font-medium text-primary hover:underline">View post<ArrowUpRight className="size-4" /></a> : <Status tone={p.status[1]}>{p.status[0]}</Status>}
-          </div>)}
-        {open.length > 0 && <OptionRow icon={<MessageCircle size={16} />} name="First comment" summary={draft.firstComment || 'None'} muted={!draft.firstComment}>
+          </div>;
+        })}
+        {open.some(p => !postsOnly(p.channel.identifier)) && <OptionRow icon={<MessageCircle size={16} />} name="First comment" summary={draft.firstComment || 'None'} muted={!draft.firstComment}>
           <Textarea aria-label="First comment" maxLength={500} className="min-h-20 bg-background" value={draft.firstComment} onChange={e => put({ firstComment: e.target.value })} />
           <p className="mt-1.5 text-muted-foreground">Posted under the video if the brand’s comments are set to Live.</p>
         </OptionRow>}

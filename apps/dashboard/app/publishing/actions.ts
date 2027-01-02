@@ -4,7 +4,7 @@ import { eq, inArray, refusal, sql, type Tx } from '@glacier/database';
 import { posts } from '@glacier/database/schema';
 import { z } from 'zod';
 import { write } from '../../lib/data';
-import { platform } from '../../lib/format';
+import { hasTitle, platform } from '../../lib/format';
 import { asset } from '../../lib/media-assets';
 import { platformOptions, PostOptions } from '../../lib/post-options';
 import { scheduleLimit } from '../../lib/plan';
@@ -190,7 +190,7 @@ export async function saveVideo(input: SaveInput): Promise<Result> {
         continue;
       }
       const { key } = platform(identifier);
-      const title = key === 'instagram' ? post.title : words.title;
+      const title = hasTitle(key) ? words.title : post.title;
       const wrong = textProblem(identifier, name, title, words.caption);
       if (wrong) throw new Refuse(wrong);
       if (media && post.videoId) throw new Refuse('A library video can’t be swapped for another one. Delete this post and make a new one.');

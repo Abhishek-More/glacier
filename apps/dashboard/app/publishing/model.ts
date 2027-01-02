@@ -1,5 +1,6 @@
 import type { Tone } from '../../components/bits';
 import type { Extras } from '../../components/post-options';
+import { sentDraft } from '../../lib/post-rules';
 import type { Post } from '../../lib/posts';
 import type { Tag } from '../../lib/tags';
 
@@ -8,6 +9,8 @@ export type View = 'week' | 'day' | 'drafts' | 'failed';
 /** One post of a video, on one channel, as the calendar needs it. */
 export type PostBrief = Pick<Post, 'id' | 'version' | 'state' | 'started' | 'error'> & {
   date: string;
+  /** It went to the TikTok app as a draft, so it isn't out. */
+  sentDraft?: true;
   channel: { id: string; name: string; handle: string; identifier: string };
 };
 /** The rest of it, loaded when its video is opened: a busy week has megabytes of captions. */
@@ -21,10 +24,10 @@ export type PostDetails = Omit<PostBrief, 'channel'> & Pick<Post, 'title' | 'cov
 export type PostItem = PostBrief & PostDetails;
 
 /** What a card says about all of a video's posts at once: whatever most needs a person, then whatever is still to come. */
-export type VideoState = 'failed' | 'approval' | 'publishing' | 'scheduled' | 'draft' | 'live';
+export type VideoState = 'failed' | 'approval' | 'publishing' | 'scheduled' | 'draft' | 'sent' | 'live';
 export const VIDEO_STATE: Record<VideoState, readonly [string, Tone]> = {
   failed: ['Failed', 'danger'], approval: ['Needs approval', 'warning'], publishing: ['Publishing', 'neutral'],
-  scheduled: ['Scheduled', 'neutral'], draft: ['Draft', 'neutral'], live: ['Published', 'neutral'],
+  scheduled: ['Scheduled', 'neutral'], draft: ['Draft', 'neutral'], sent: ['Sent to TikTok', 'neutral'], live: ['Published', 'neutral'],
 };
 
 /** A video on one day, with its post on each channel. */
@@ -51,13 +54,14 @@ export type VideoItem = {
 export const NO_BRAND = 'none';
 export type BrandItem = { id: string; name: string; color: string; disclosure: string; channels: { identifier: string; handle: string }[] };
 
-export function videoState(posts: Pick<Post, 'state' | 'needsApproval'>[]): VideoState {
+export function videoState(posts: Pick<Post, 'state' | 'needsApproval' | 'options' | 'integration'>[]): VideoState {
   const some = (state: Post['state']) => posts.some(p => p.state === state);
   if (some('ERROR')) return 'failed';
   if (posts.some(p => p.needsApproval)) return 'approval';
   if (some('PUBLISHING')) return 'publishing';
   if (some('QUEUE')) return 'scheduled';
-  return some('DRAFT') ? 'draft' : 'live';
+  if (some('DRAFT')) return 'draft';
+  return posts.every(sentDraft) ? 'sent' : 'live';
 }
 
 /** 'YYYY-MM-DD' some days later. Counts calendar dates, because a week can cross a daylight saving change. */

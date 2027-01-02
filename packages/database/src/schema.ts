@@ -308,7 +308,7 @@ export const accounts = pgTable.withRLS("accounts", {
 	}).onDelete("cascade"),
 	unique("accounts_workspace_id_platform_external_id_key").on(table.workspace_id, table.platform, table.external_id),
 	pgPolicy("workspace", { to: ["glacier_app"], using: sql`(workspace_id = current_workspace())` }),
-check("accounts_external_id_check", sql`(external_id <> ''::text)`),check("accounts_platform_check", sql`(platform = ANY (ARRAY['youtube'::text, 'facebook'::text, 'instagram'::text]))`),]);
+check("accounts_external_id_check", sql`(external_id <> ''::text)`),check("accounts_platform_check", sql`(platform = ANY (ARRAY['youtube'::text, 'facebook'::text, 'instagram'::text, 'tiktok'::text]))`),]);
 
 export const alert_sends = pgTable.withRLS("alert_sends", {
 	key: text().notNull(),

@@ -2,16 +2,22 @@
 export type Job = {
   /** The account's id on the platform. */
   account: string;
+  /** Its handle there, or ''. */
+  username: string;
   token: string;
-  /** Meta's appsecret_proof for the token. Empty on YouTube. */
+  /** Meta's appsecret_proof for the token. Empty on YouTube and TikTok. */
   proof: string;
   title: string;
   caption: string;
   visibility: 'public' | 'unlisted' | 'private';
-  /** Told to Instagram and YouTube, which may label the post. */
+  /** Told to Instagram, YouTube and TikTok, which may label the post. */
   madeWithAi: boolean;
   /** What only one platform takes, as the dashboard's lib/post-options.ts checked it. A missing one isn't sent, so the platform decides. */
-  options: { collaborators?: string[]; feed?: false; keywords?: string[]; notify?: false; kids?: true };
+  options: {
+    collaborators?: string[]; feed?: false; keywords?: string[]; notify?: false; kids?: true;
+    /** Posts to TikTok directly. Without it, the video goes to the TikTok app as a draft. */
+    tiktok?: { privacy: string; comments?: true; duet?: true; stitch?: true; promotes?: ('self' | 'partner')[] };
+  };
   mediaUrl: string;
   /** The JPEG's public address, and its moment in the video when it is a frame of it. */
   cover: { url: string; ms: number | null } | null;
@@ -25,6 +31,8 @@ export type Job = {
 };
 export type Upload = {
   id: string; size?: number; uploaded?: true;
+  /** Where TikTok takes the video's bytes, for an hour. */
+  url?: string;
   /** Instagram didn't say clearly whether it has the video, so it only gets a few minutes to finish it. */
   unsure?: true;
   /** Saved just before asking the platform to go live. From then on the post may be live. */
@@ -32,8 +40,8 @@ export type Upload = {
   /** The platform said yes to going live. */
   sent?: true;
 };
-/** Published, or null while the platform is still working on it. */
-export type Release = { id: string | null; url: string | null } | null;
+/** Published, or null while the platform is still working on it. `note` is what a person still has to know or do. */
+export type Release = { id: string | null; url: string | null; note?: string } | null;
 
 /**
  * The platform refused, and trying the same thing again won't help. Once a post has been asked to go live, a refused request

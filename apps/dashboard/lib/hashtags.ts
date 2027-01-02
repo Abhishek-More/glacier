@@ -28,4 +28,4 @@ export function postCopy(caption = '', brand?: { defaultCaption: string; hashtag
 }
 
 /** The longest caption, hashtags included, a platform takes. */
-export const captionLimit = (platform: string) => platform === 'instagram' ? 2200 : platform === 'facebook' ? 63_206 : 5000;
+export const captionLimit = (platform: string) => platform === 'instagram' || platform === 'tiktok' ? 2200 : platform === 'facebook' ? 63_206 : 5000;

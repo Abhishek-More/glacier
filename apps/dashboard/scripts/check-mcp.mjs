@@ -57,6 +57,7 @@ const COVERED = {
   'app/media/[...path]/route.ts': { GET: PLATFORM, HEAD: PLATFORM },
   'app/publishing/new/upload/route.ts': { POST: ['upload_file'], PUT: ['upload_file'], DELETE: ['upload_file'] },
   'app/publishing/posts/route.ts': { GET: ['read_post'] },
+  'app/publishing/tiktok/route.ts': { GET: 'TikTok wants a person to choose how a post goes out directly, so AI apps send TikTok drafts.' },
   'app/search/route.ts': { GET: ['list_videos', 'list_comments'] },
 };
 

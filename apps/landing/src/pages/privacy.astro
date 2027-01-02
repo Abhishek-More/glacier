@@ -2,15 +2,15 @@
 import Policy from '../layouts/Policy.astro';
 ---
 <Policy title="Privacy Policy">
-  <p>Updated <time datetime="2026-12-25">December 25, 2026</time></p>
-  <p>Glacier Socials LLC operates Glacier, a tool for scheduling posts, answering comments and measuring performance on Facebook, Instagram and YouTube. We use it for our own brands, including Crux Lab, and offer it to people we invite. You don’t need an account to watch our videos or read these pages.</p>
+  <p>Updated <time datetime="2027-01-02">January 2, 2027</time></p>
+  <p>Glacier Socials LLC operates Glacier, a tool for scheduling posts on Facebook, Instagram, YouTube and TikTok, and for answering comments and measuring performance on all of them except TikTok. We use it for our own brands, including Crux Lab, and offer it to people we invite. You don’t need an account to watch our videos or read these pages.</p>
 
   <h2>What we collect and why</h2>
   <ul>
     <li><strong>Signing in.</strong> You sign in with Google, which gives us your name and email address. We use the email address to recognize your account and send the alerts you choose.</li>
     <li><strong>Account connections.</strong> When you connect a channel, the platform provides access tokens, permissions, account and Page IDs, names, handles and profile images. We use them to identify the right channel and act on its behalf. If you connect Facebook or Instagram with your own Meta app, we also store its ID, name and secret. The secret is encrypted.</li>
     <li><strong>Publishing records.</strong> We process videos, captions, scheduled times, post IDs, links and delivery errors to publish content and resolve problems.</li>
-    <li><strong>Engagement.</strong> We collect channel and post insights, such as views, likes, comments, shares and follower counts, to show how content performs. If you comment on a post from a connected channel, its owner can see your comment in Glacier and reply to it.</li>
+    <li><strong>Engagement.</strong> On Facebook, Instagram and YouTube, we collect channel and post insights, such as views, likes, comments, shares and follower counts, to show how content performs. If you comment on a post from a channel connected there, its owner can see your comment in Glacier and reply to it. We do not collect comments or insights from TikTok.</li>
     <li><strong>AI features.</strong> Glacier uses OpenAI to sort comments, suggest replies and answer questions in its chat. We send it the text needed for that, such as the comment, the video’s script, or your message and the related posts and insights.</li>
     <li><strong>Site visits and email.</strong> Our hosting provider processes technical details such as IP addresses, browser information and requested URLs to serve and secure this site. We use your email address and message to respond to requests. These pages do not use advertising trackers.</li>
   </ul>
@@ -29,7 +29,19 @@ import Policy from '../layouts/Policy.astro';
   </ul>
   <p>We share this data only with the providers listed above, and only to run these features. For example, OpenAI receives a comment’s text to suggest a reply. Data is encrypted in transit, and the tokens that give us access to your channel are also encrypted before we store them.</p>
   <p>Glacier’s use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. We do not use this information to train AI models.</p>
-  <p>Platform activity is also subject to the <a href="https://www.facebook.com/privacy/policy/">Meta Privacy Policy</a> and, for YouTube API Services, the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+
+  <h2>TikTok data</h2>
+  <p>When you connect a TikTok account, we read:</p>
+  <ul>
+    <li>its ID (TikTok calls it the open ID), name, handle and picture, to show which account you are posting to</li>
+    <li>which posting settings the account allows, such as who can see a post, whether people can comment, and how long a video can be, to show you the right choices</li>
+    <li>whether the videos you sent arrived, to show you the result.</li>
+  </ul>
+  <p>We upload the videos you choose, either as posts with the caption and settings you chose or as drafts that you finish in the TikTok app. We do not read your TikTok comments or statistics.</p>
+  <p>We share this data only with the providers listed above, and only to run these features. Data is encrypted in transit, and the tokens that give us access to your account are also encrypted before we store them. You can end this access by disconnecting the channel in Glacier, or in the TikTok app under Settings and privacy, Security &amp; permissions, Apps and services permissions.</p>
+
+  <h2>The platforms’ own policies</h2>
+  <p>Platform activity is also subject to the <a href="https://www.facebook.com/privacy/policy/">Meta Privacy Policy</a>, the <a href="https://www.tiktok.com/legal/page/row/privacy-policy/en">TikTok Privacy Policy</a> and, for YouTube API Services, the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
 
   <h2>Retention and your choices</h2>
   <p>Disconnecting a channel deletes our access to it. Comments are deleted from Glacier after 30 days. Customers’ uploaded videos are deleted about 30 days after they are posted, or after a week if they are not used in a post. We keep publishing records and analytics while your account is open, and delete them when it is closed. We also delete personal data on a verified request, unless the law requires us to keep it.</p>

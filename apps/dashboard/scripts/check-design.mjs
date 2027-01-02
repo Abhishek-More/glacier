@@ -17,7 +17,7 @@ const RULES = [
       'app/costs/page.tsx': 10, // One color for each provider.
       'components/app-marks.tsx': 3, // Claude's logo.
       'components/cover-picker.tsx': 1, // The background of a saved picture.
-      'components/platform-icon.tsx': 3, // The platforms' logos.
+      'components/platform-icon.tsx': 4, // The platforms' logos.
       'lib/format.ts': 5, // One color for each platform.
     },
   },

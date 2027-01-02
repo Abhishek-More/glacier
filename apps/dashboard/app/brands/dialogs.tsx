@@ -14,7 +14,7 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select';
 import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group';
-import { count, platform } from '../../lib/format';
+import { count, platform, postsOnly } from '../../lib/format';
 import type { Choice } from '../../lib/connections';
 import { cn } from '../../lib/utils';
 import { chooseAccount, createBrand, deleteBrand, disconnect, forget, moveChannel, renameBrand } from './actions';
@@ -130,7 +130,7 @@ function MoveDialog({ channel, places, close }: { channel: Channel; places: Plac
       </NativeSelect>
     </Label>
     {choice === 'new' && <NameField />}
-    <p className="text-muted-foreground">Its scheduled posts go with it. From then on it uses that brand’s comment settings.</p>
+    <p className="text-muted-foreground">Its scheduled posts go with it.{!postsOnly(channel.platform) && ' From then on it uses that brand’s comment settings.'}</p>
   </FormDialog>;
 }
 

@@ -7,11 +7,22 @@ import { parseRange } from '../../app/analytics/range';
 import { GET as comeBack } from '../../app/billing/return/route';
 import { POST as webhook } from '../../app/billing/webhook/route';
 import { createBrand, moveChannel } from '../../app/brands/actions';
+import { decide } from '../../app/chat-actions';
 import { changePost, changePosts, saveVideo } from '../../app/publishing/actions';
+import { videoState } from '../../app/publishing/model';
 import { publish } from '../../app/publishing/new/actions';
 import { addTeammate, changePlan, manageBilling, removePerson, subscribe } from '../../app/settings/actions';
+import { ALL, runTool, save } from '../../lib/assistant';
+import type { Offer } from '../../lib/assistant-changes';
+import { directory, postItems, Refs } from '../../lib/assistant-tools';
 import { forSale } from '../../lib/billing';
+import { postedVideos } from '../../lib/brands';
+import type { Upload } from '../../lib/chat';
+import { library } from '../../lib/data';
+import { CHANGES } from '../../lib/mcp-tools';
 import { historyDays, planUsage } from '../../lib/plan';
+import type { TikTok } from '../../lib/post-rules';
+import { postsById, postStatus, publishedById, publishedPosts } from '../../lib/posts';
 import type { PublishRequest } from '../../lib/publish';
 import type { Role } from '../../lib/session';
 import { as, brand, db, team, type Person } from './people';
@@ -109,6 +120,125 @@ test('a post that is going out can’t be changed', async () => {
   const current = await again(row);
   for (const operation of ['publish', 'draft', 'cancel'] as const) expect(await change(ours.owner, current, operation)).toMatchObject({ ok: false });
   expect(await again(row)).toMatchObject({ state: 'publishing' });
+});
+
+describe('TikTok', () => {
+  const DIRECT: TikTok = { privacy: 'PUBLIC_TO_EVERYONE', comments: true, promotes: ['self'] };
+  const UNFINISHED: [TikTok, string][] = [
+    [{ privacy: '' }, 'Choose who can see this'], [{ ...DIRECT, promotes: [] }, 'Say whether this promotes'], [{ privacy: 'SELF_ONLY', promotes: ['partner'] }, 'paid partnerships'],
+  ];
+  type Stored = Row & { options: { tiktok?: TikTok } };
+
+  /** A brand on YouTube and TikTok, with a video to post. */
+  async function onTikTok(name: string) {
+    const own = await brand(ours.owner, name);
+    const [{ id: tiktok }] = await db`insert into accounts (workspace_id, platform, external_id, name) values (${ours.owner.workspace}, 'tiktok', ${name}, ${name}) returning id`;
+    await db`insert into channels (niche_id, platform, integration_id) values (${own.id}, 'tiktok', ${tiktok})`;
+    const rows = () => db<Stored[]>`select id, account_id, state, needs_approval, caption, options, publish_at, xmin::text as version from posts where account_id = ${tiktok} order by created_at, id`;
+    const send = (who: Person, choice?: TikTok, more: Partial<PublishRequest> = {}) => as(who, () => publish(request({
+      source: { uploadId: own.upload }, brandId: own.id, destinations: [{ ...request().destinations[0], id: tiktok, title: '', ...(choice && { options: { tiktok: choice } }) }], ...more,
+    })));
+    return { ...own, tiktok: tiktok as string, rows, send };
+  }
+  const words = { title: '', caption: 'Changed', visibility: 'public' as const, madeWithAi: false };
+
+  test('a video is sent as a draft, unless a person chose how to post it', async () => {
+    const { send, rows, tiktok, channel } = await onTikTok('choosing');
+    expect(await send(ours.editor)).toMatchObject({ ok: true });
+    // The choice is only kept with the TikTok post.
+    const both = [tiktok, channel].map(id => ({ ...request().destinations[0], id, options: { tiktok: DIRECT } }));
+    expect(await send(ours.editor, undefined, { destinations: both })).toMatchObject({ ok: true });
+    expect((await rows()).map(r => r.options)).toEqual([{}, { tiktok: DIRECT }]);
+    expect((await db`select options from posts where account_id = ${channel}`).map(r => r.options)).toEqual([{}]);
+  });
+
+  test('an unfinished choice is refused, for a new post and a saved one', async () => {
+    const { send, rows } = await onTikTok('unfinished');
+    for (const [choice, why] of UNFINISHED) expect(await send(ours.editor, choice)).toMatchObject({ ok: false, message: expect.stringContaining(why) });
+    expect(await rows()).toHaveLength(0);
+    await send(ours.editor);
+    const [{ id, version }] = await rows();
+    for (const [choice, why] of UNFINISHED) {
+      expect(await as(ours.editor, () => saveVideo({ posts: [{ id, version, words: { ...words, options: { tiktok: choice } } }] }))).toMatchObject({ ok: false, message: expect.stringContaining(why) });
+    }
+    expect(await rows()).toMatchObject([{ version, caption: 'A caption', options: {} }]);
+  });
+
+  test('a contributor’s direct post waits for approval', async () => {
+    const { send, rows } = await onTikTok('approving');
+    expect(await send(ours.contributor, DIRECT)).toMatchObject({ ok: true });
+    const [row] = await rows();
+    expect(row).toMatchObject({ state: 'draft', needs_approval: true, options: { tiktok: DIRECT } });
+    expect(await change(ours.contributor, row, 'publish')).toMatchObject({ ok: false });
+    expect(await change(ours.editor, row, 'publish')).toMatchObject({ ok: true });
+    expect(await rows()).toMatchObject([{ state: 'queued', needs_approval: false, options: { tiktok: DIRECT } }]);
+  });
+
+  test('a saved post can change from a draft to a direct post and back', async () => {
+    const { send, rows } = await onTikTok('switching');
+    await send(ours.editor);
+    for (const options of [{ tiktok: DIRECT }, {}]) {
+      const [{ id, version }] = await rows();
+      expect(await as(ours.editor, () => saveVideo({ posts: [{ id, version, words: { ...words, options } }] }))).toMatchObject({ ok: true });
+      expect((await rows())[0].options).toEqual(options);
+    }
+  });
+
+  test('a draft that was sent isn’t published, and a direct post is', async () => {
+    const { id: brandId, tiktok, send, rows } = await onTikTok('counting');
+    await send(ours.editor);
+    await send(ours.editor, DIRECT);
+    await db`update posts set state = 'published' where account_id = ${tiktok}`;
+    const stored = await rows(), draft = stored.find(r => !r.options.tiktok)!, direct = stored.find(r => r.options.tiktok)!;
+    const [from, to] = [-1, 1].map(days => new Date(Date.now() + days * 86_400_000));
+    await as(ours.viewer, async () => {
+      const [sent] = await postsById([draft.id]), [out] = await postsById([direct.id]);
+      expect([sent, out].map(p => postStatus(p)[0])).toEqual(['Sent as a TikTok draft', 'Published']);
+      expect([videoState([sent]), videoState([sent, out])]).toEqual(['sent', 'live']);
+      expect((await publishedById([draft.id, direct.id])).map(p => p.id)).toEqual([direct.id]);
+      expect((await publishedPosts([tiktok], from, to)).map(p => p.id)).toEqual([direct.id]);
+      expect((await postedVideos()).get(brandId)).toBe(1);
+    });
+    await db`delete from posts where id = ${direct.id}`;
+    expect((await as(ours.viewer, postedVideos)).has(brandId)).toBe(false);
+  });
+
+  test('a visitor’s demo still knows which videos are published', async () => {
+    expect((await library({}, 1)).counts.get('published')).toBeGreaterThan(0);
+  });
+
+  /** Asks for a change the way the chat's model or an AI app does, and confirms it. */
+  const ask = (name: 'post_video' | 'edit_post', args: object, tools: typeof ALL | typeof CHANGES, refs: Refs, uploads = new Map<string, Upload>()) => as(ours.editor, async () => {
+    const offers: Offer[] = [];
+    const all = { ...Object.fromEntries(Object.keys(CHANGES[name].input.shape).map(key => [key, null])), ...args };
+    const answer = await runTool(name, JSON.stringify(all), { refs, uploads, slots: new Set(), brands: await directory(), offer: offer => { offers.push(offer); } }, tools);
+    expect(offers, JSON.stringify(answer)).toHaveLength(1);
+    const { cards: [{ id, view }] } = await save(null, offers);
+    expect(await decide({ id, choice: 'confirm' })).toMatchObject({ state: 'done' });
+    return view;
+  });
+
+  test('the chat and AI apps only send drafts, whatever they ask for', async () => {
+    for (const [name, tools] of [['chatting', ALL], ['connected', CHANGES]] as const) {
+      const { upload, rows } = await onTikTok(name), ref = tools === ALL ? 'u1' : `upload:${upload}`;
+      const view = await ask('post_video', { ref, brand: name, when: 'now', title: 'A title', caption: 'A caption', tiktok: DIRECT, options: { tiktok: DIRECT } }, tools, new Refs([]),
+        new Map([[ref, { id: upload, url: `https://media.test/${name}.mp4`, name: 'video.mp4' }]]));
+      expect(view.rows).toContainEqual({ label: 'TikTok', to: expect.stringContaining('as a draft') });
+      expect((await rows()).map(r => [r.state, r.options])).toEqual([['queued', {}]]);
+    }
+  });
+
+  test('an AI app’s edit keeps how a person chose to post', async () => {
+    const { send, rows } = await onTikTok('editing');
+    for (const choice of [undefined, DIRECT]) await send(ours.editor, choice);
+    for (const { id, options } of await rows()) {
+      const refs = new Refs([]), [{ ref }] = await as(ours.editor, async () => postItems(refs, await postsById([id])));
+      await ask('edit_post', { ref, caption: 'Changed', tiktok: { privacy: 'SELF_ONLY' } }, CHANGES, refs);
+      const after = (await rows()).find(r => r.id === id)!;
+      expect(after.caption).toBe('Changed');
+      expect(after.options).toEqual(options);
+    }
+  });
 });
 
 const HOUR = 3_600_000;

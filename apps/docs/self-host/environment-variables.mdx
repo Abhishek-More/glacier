@@ -23,7 +23,7 @@ The **Docker** column says where each value comes from:
 
 Without `ADMIN_EMAIL`, `AUTH_SECRET` and the Google variables, the dashboard only shows the demo.
 
-## Google and Meta
+## Google, Meta and TikTok
 
 | Variable | What it does | Docker |
 | --- | --- | --- |
@@ -33,6 +33,9 @@ Without `ADMIN_EMAIL`, `AUTH_SECRET` and the Google variables, the dashboard onl
 | `YOUTUBE_CLIENT_SECRET` | The secret of the YouTube client. | You |
 | `FACEBOOK_APP_ID` | Meta app for your own Pages and Instagram accounts. People you invite add their own. | Setup |
 | `FACEBOOK_APP_SECRET` | The secret of that app. | Setup |
+| `TIKTOK_CLIENT_KEY` | [TikTok app](/self-host/google-and-meta-apps#tiktok), for you and the people you invite. TikTok calls its ID a client key. | You |
+| `TIKTOK_CLIENT_SECRET` | The secret of that app. | You |
+| `TIKTOK_MEDIA_URL` | Optional, with R2 only. An address that serves the same bucket as `CLOUDFLARE_BUCKET_URL`, on a domain you [verified with TikTok](/self-host/google-and-meta-apps#let-tiktok-download-videos-itself). With it, TikTok downloads videos itself. Without it, Glacier sends them. | You |
 | `PRIVACY_URL` | Your own privacy policy. People you invite copy it into their Meta app. | You |
 | `DATA_DELETION_URL` | Your own page about deleting data, for the same reason. | You |
 | `REVIEWER_EMAIL` | Only while Meta reviews your app. Lets its reviewers sign in at `/auth/login?reviewer=1` without Google. [Invite this address](/self-host/invite-people) first. | You |

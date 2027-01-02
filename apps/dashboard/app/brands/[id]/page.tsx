@@ -11,7 +11,7 @@ import { brandSettings, upcoming, type Brand } from '../../../lib/brands';
 import { accounts, bankFor, seenSettings, sharedSettings, type Account } from '../../../lib/comments';
 import { choices } from '../../../lib/connections';
 import { isStudio, UUID } from '../../../lib/data';
-import { compact, count, platform, zoneLabel } from '../../../lib/format';
+import { compact, count, platform, postsOnly, zoneLabel } from '../../../lib/format';
 import { plan } from '../../../lib/plan';
 import { channels, settle, type Channel } from '../../../lib/posts';
 import { can } from '../../../lib/studio';
@@ -73,6 +73,8 @@ async function Detail({ brand, brands }: { brand: Brand; brands: Brand[] }) {
   const live = new Map(connected?.map(c => [c.id, c]));
   const crowded = PLATFORMS.filter(key => brand.channels.filter(c => c.platform === key).length > 1);
   const missing = PLATFORMS.filter(key => !brand.channels.some(c => c.platform === key));
+  // Channels Glacier only posts to have no comment settings.
+  const talking = brand.channels.filter(c => !postsOnly(c.platform)).length;
   const shared = sharedSettings(settings), seen = seenSettings(settings);
   const names = (rows: { platform: string }[]) => list.format(rows.map(r => platform(r.platform).name));
   return <>
@@ -95,17 +97,18 @@ async function Detail({ brand, brands }: { brand: Brand; brands: Brand[] }) {
           queued={scheduled?.get(id)?.queued ?? 0} error={settings.find(s => s.integration === id && s.mode !== 'off')?.error} owner={owner} editor={editor} />);
       })}
       {!brand.channels.length && <p className="px-3.5 py-3 text-muted-foreground">No channels yet.</p>}
-      {!studio && owner && missing.some(key => key !== 'youtube') && <p className="px-3.5 py-3 text-muted-foreground">Facebook and Instagram need a one-time setup with Meta. <Link href={`/brands/meta?brand=${brand.id}`} className="text-primary underline underline-offset-2">Open the guide</Link></p>}
+      {!studio && owner && missing.some(key => key === 'facebook' || key === 'instagram') && <p className="px-3.5 py-3 text-muted-foreground">Facebook and Instagram need a one-time setup with Meta. <Link href={`/brands/meta?brand=${brand.id}`} className="text-primary underline underline-offset-2">Open the guide</Link></p>}
     </Group>
 
     <Group title="New posts" detail="Filled in for you. You can change them on each post.">
       <NewPosts key={brand.version} brand={brand} zone={zoneLabel(timeZone)} editor={editor} />
     </Group>
 
-    <Group id="comments" title="Comments" detail={`The same for all of ${brand.name}’s channels.`}>
+    <Group id="comments" title="Comments" detail={`The same for all of ${brand.name}’s channels${talking < brand.channels.length ? ', except TikTok' : ''}.`}>
       {shared ? <Comments key={seen} brand={brand} settings={shared} seen={seen} where={names(settings)} sorts={sorts} editor={editor}
         differ={differences(settings)} />
-        : <p className="px-3.5 py-3 text-muted-foreground">{brand.channels.length ? 'Comments turn on within 15 minutes, once Glacier has checked the new channel.' : 'Connect a channel first.'}</p>}
+        : <p className="px-3.5 py-3 text-muted-foreground">{talking ? 'Comments turn on within 15 minutes, once Glacier has checked the new channel.'
+          : brand.channels.length ? 'Glacier doesn’t read or write comments on TikTok. Connect another channel to use this.' : 'Connect a channel first.'}</p>}
       <Row title="First comment and replies" detail={bank?.bank ? bank.bank.approved_at ? 'Approved' : 'Draft. Nothing is sent until it’s approved.' : 'Nothing written yet.'}>
         <Button variant="outline" nativeButton={false} render={<Link href={`/brands/${brand.id}/replies`} aria-label="First comment and replies" />}>{editor ? 'Edit' : 'See'}</Button>
       </Row>

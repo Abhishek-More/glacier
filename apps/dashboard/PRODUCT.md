@@ -30,6 +30,9 @@ The operator checks the daily agenda, uploads videos and manages publishing. The
 - Distinguish a draft awaiting approval, a queued post, a failed post and an unconfirmed submission. An unconfirmed write may already have succeeded. Check before retrying.
 - Publishing, including Compose, shows and takes times in the viewer's own time zone. Every other time uses the workspace's, including the clock brands' usual posting times and repeats follow. It starts as New York, and the owner can change it in Settings. Make the time zone clear when scheduling.
 - A workspace is on a plan: Beta, Free, Creator or Team (`packages/database/src/plans.ts`). Everyone starts on Beta, and only the operator moves them to another. From Free, an owner can buy Creator or Team on Stripe's pages, where they also change or cancel it. Their plan follows what Stripe says they pay for, and Free comes after a subscription ends. Over a limit, people keep what they have, and scheduled posts still go out. They only can't add more.
+- On TikTok, Glacier sends a TikTok draft unless a person chooses to post directly. Sending one is not publishing: the person still edits and posts it in the TikTok app, so never call it Published or count it as a publication. Call it a TikTok draft, because a draft in Glacier is an unscheduled post.
+- To post directly to TikTok, a person chooses its settings for that one post, such as who can see it. Nothing is filled in for them. A video in a bulk upload goes as a TikTok draft unless someone opens it and chooses otherwise. The chat and AI apps only send TikTok drafts.
+- Glacier has no comments, first comments or analytics from TikTok.
 - Platform analytics arrive at different times. Missing counts are not zero. Distinguish lifetime post totals from activity during a reporting period.
 
 ## Brand Commitments
@@ -37,8 +40,8 @@ The operator checks the daily agenda, uploads videos and manages publishing. The
 Glacier is the dashboard. The brands it manages are separate identities.
 
 - A brand is one identity, such as Crux Lab. People make it first, with New brand. Glacier never makes or deletes one by itself.
-- A channel is that brand's place on YouTube, Instagram or Facebook, with at most one on each. Comment settings, posting times, caption and hashtags belong to the brand and count for all of its channels.
-- Never call a channel an account. Keep "account" for a Google, Facebook or Meta login, or a professional Instagram account.
+- A channel is that brand's place on YouTube, Instagram, Facebook or TikTok, with at most one on each. Comment settings, posting times, caption and hashtags belong to the brand and count for all of its channels, except that TikTok has no comment settings.
+- Never call a channel an account. Keep "account" for a Google, Facebook, Meta or TikTok login, or a professional Instagram account.
 
 ## Evidence on Hand
 

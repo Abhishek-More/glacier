@@ -5,10 +5,14 @@ import { and, eq, lt, reason, sql, type Db, type Tx } from '@glacier/database';
 import { accounts, posts } from '@glacier/database/schema';
 import { facebook, facebookCover, instagram } from './meta.ts';
 import { call, Refused, SignedOut, type Job, type Release, type Upload } from './platform.ts';
+import { tiktok, Unsure } from './tiktok.ts';
 import { youtube, youtubeCover } from './youtube.ts';
 
-const PLATFORMS: Record<Platform, (job: Job) => Promise<Release>> = { youtube, facebook, instagram };
-// Set once the post is live. Instagram takes its cover along with the video.
+export { Refused, SignedOut } from './platform.ts';
+export { tiktokCreator, type TikTokCreator } from './tiktok.ts';
+
+const PLATFORMS: Record<Platform, (job: Job) => Promise<Release>> = { youtube, facebook, instagram, tiktok };
+// Set once the post is live. Instagram and TikTok take the cover along with the video.
 const COVERS: Partial<Record<Platform, (job: Job, id: string, image: Blob) => Promise<void>>> = { youtube: youtubeCover, facebook: facebookCover };
 // Retries after 2, 4, 8, 16 and 32 minutes, then a person decides.
 const ATTEMPTS = 6;
@@ -123,9 +127,9 @@ async function publish(db: Db, post: Post, claim: string, signal: AbortSignal): 
     if (account.disabled && !asked) return await fail('This channel is disabled. Turn it back on, then retry.', false);
     if (account.reconnect) return await fail(`This channel is signed out. Reconnect it, then retry.${asked ? ' The post may already be live; retrying checks first.' : ''}`, false);
     const token = await accessToken(db, account);
-    const proof = account.platform === 'youtube' ? '' : await metaProof(db, account, token);
+    const proof = account.platform === 'facebook' || account.platform === 'instagram' ? await metaProof(db, account, token) : '';
     const job: Job = {
-      account: account.external_id, token, proof, title: post.title, caption: post.caption,
+      account: account.external_id, username: account.username, token, proof, title: post.title, caption: post.caption,
       visibility: post.visibility, madeWithAi: post.made_with_ai, options: post.options, mediaUrl: readable(post.media_url),
       // As stored: Instagram downloads it itself.
       cover: post.cover_url === null ? null : { url: post.cover_url, ms: post.cover_ms },
@@ -147,7 +151,7 @@ async function publish(db: Db, post: Post, claim: string, signal: AbortSignal): 
       return 'waiting';
     }
     // Before saving that it is out: after a crash here, the next run finds the live post and sets the cover again.
-    const note = await setCover(account.platform, job, done.id);
+    const note = await setCover(account.platform, job, done.id) ?? done.note ?? null;
     await db.update(posts).set({
       state: 'published', release_id: done.id, release_url: done.url, published_at: sql`now()`, error: note, next_at: null, ...release,
     }).where(mine);
@@ -155,6 +159,8 @@ async function publish(db: Db, post: Post, claim: string, signal: AbortSignal): 
   } catch (error) {
     if (error instanceof RateLimit) await throttle(db, post.account_id, error.seconds);
     if (error instanceof Refused && (error.failed || !asked)) return fail(error.message, true);
+    // The upload stays, so retrying ends here again and only starting over sends it.
+    if (error instanceof Unsure) return fail(error.message, false);
     if (error instanceof SignedOut || error instanceof SignInEnded) {
       // Only the sign-in this run used: someone may have reconnected meanwhile.
       await db.update(accounts).set({ reconnect: true, updated_at: sql`now()` }).where(and(
@@ -180,18 +186,20 @@ export async function readQueueHealth(tx: Tx) {
     due: number; retrying: number; failed: number; live: number; oldest_seconds: number | null;
     limited: number; sync_errors: number;
   }>(sql`with waiting as (
-    select state, attempts, published_at, updated_at,
+    select state, attempts, published_at, p.updated_at,
+      -- Sent to the TikTok app, where a person still has to post it.
+      a.platform = 'tiktok' and p.options->'tiktok' is null as tiktok_draft,
       case when state in ('queued', 'publishing') then
         greatest(case when state='queued' then publish_at else coalesce(next_at,publish_at) end,
                  claimed_until, l.limited_until) end as due_at
-    from posts p left join channel_limits l on l.account_id=p.account_id
+    from posts p join accounts a on a.id=p.account_id left join channel_limits l on l.account_id=p.account_id
     where state in ('queued','publishing') or
-      (state='failed' and updated_at >= now()-interval '24 hours') or
+      (state='failed' and p.updated_at >= now()-interval '24 hours') or
       (state='published' and published_at >= now()-interval '24 hours'))
     select count(*) filter (where due_at <= now())::int as due,
       count(*) filter (where state='publishing' and attempts>0)::int as retrying,
       count(*) filter (where state='failed')::int as failed,
-      count(*) filter (where state='published')::int as live,
+      count(*) filter (where state='published' and not tiktok_draft)::int as live,
       extract(epoch from now()-min(due_at) filter (where due_at <= now()))::int as oldest_seconds,
       (select count(*)::int from channel_limits where limited_until > now()) as limited,
       (select count(distinct account_id)::int from channel_jobs where failures>0) as sync_errors

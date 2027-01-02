@@ -34,7 +34,7 @@ export async function Attention() {
   const items: Item[] = [];
   if (owner && connected && !connected.length) items.push({
     icon: Layers, title: 'Connect your first channel',
-    detail: 'YouTube, Instagram or Facebook, inside a brand', action: 'Open brands', href: '/brands',
+    detail: 'YouTube, Instagram, Facebook or TikTok, inside a brand', action: 'Open brands', href: '/brands',
   });
   if (failures.length) {
     const [latest] = failures;

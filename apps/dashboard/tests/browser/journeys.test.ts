@@ -1,4 +1,5 @@
 // The things people come to Glacier to do, done the way they do them.
+import { randomUUID } from 'node:crypto';
 import { type Page } from '@playwright/test';
 import { REVIEWER } from './env';
 import { db, expect, makeWorkspace, postsOf, test, VIDEO } from './glacier';
@@ -52,6 +53,40 @@ test('an editor uploads a video, schedules it and changes it', async ({ signIn, 
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
   for (const post of await postsOf(workspace)) expect(post).toMatchObject({ state: 'queued', caption: expect.stringContaining('A better caption') });
+});
+
+test('a video goes to TikTok as a draft, or directly once someone chose who sees it', async ({ signIn, workspace }) => {
+  const [{ id: account }] = await db`insert into accounts (workspace_id, platform, external_id, name, username) values (${workspace.id}, 'tiktok', ${randomUUID()}, 'Crux Lab', 'cruxlab') returning id`;
+  await db`insert into channels (niche_id, platform, integration_id) values (${workspace.brand}, 'tiktok', ${account})`;
+  const sent = async (title: string) => (await db`select options from posts where account_id = ${account} and caption like ${`${title}%`}`).map(p => p.options);
+  const { page } = await signIn('editor');
+  await page.route(url => url.pathname === '/publishing/tiktok', route => route.fulfill({ json: {
+    nickname: 'Crux Lab on TikTok', username: 'cruxlab', picture: '', privacy: ['PUBLIC_TO_EVERYONE', 'SELF_ONLY'], comments: true, duet: true, stitch: false, seconds: 600,
+  } }));
+  const schedule = page.getByRole('button', { name: 'Schedule 4 posts' }), tiktok = page.getByRole('region', { name: 'TikTok' });
+
+  await compose(page, 'Quiet feet');
+  await expect(tiktok).toBeVisible();
+  await schedule.click();
+  await expect(page.getByRole('heading', { name: '4 posts scheduled' })).toBeVisible();
+  expect(await sent('Quiet feet')).toEqual([{}]);
+
+  await compose(page, 'Straight arms');
+  await tiktok.getByText('Post directly', { exact: true }).click();
+  await expect(tiktok.getByText('Crux Lab on TikTok')).toBeVisible();
+  await expect(tiktok.getByText('Music Usage Confirmation')).toBeVisible();
+  // It only says this once the video is uploaded, so nothing else holds the button back.
+  await expect(page.getByRole('status').filter({ hasText: 'Choose who can see this on TikTok.' })).toBeVisible();
+  await expect(schedule).toBeDisabled();
+  const level = tiktok.getByRole('combobox');
+  await expect(level).toHaveValue('');
+  await expect(level.getByRole('option')).toHaveText(['Choose who can see it', 'Everyone', 'Only me']);
+  await expect(tiktok.getByRole('switch', { name: /comment/i })).not.toBeChecked();
+  await expect(tiktok.getByRole('switch', { name: /stitch/i })).toBeDisabled();
+  await level.selectOption('Everyone');
+  await schedule.click();
+  await expect(page.getByRole('heading', { name: '4 posts scheduled' })).toBeVisible();
+  expect(await sent('Straight arms')).toEqual([{ tiktok: { privacy: 'PUBLIC_TO_EVERYONE' } }]);
 });
 
 test('a contributor sends a video for approval and an editor approves it', async ({ signIn, workspace }) => {

@@ -5,7 +5,7 @@ export const OUTCOMES = new Map<unknown, string>([
   ['expired', 'That sign-in expired. Try again.'],
   ['owner', 'Only the owner of this workspace can connect channels.'],
   ['permissions', 'Glacier needs every permission it asks for. Try again and leave them all on.'],
-  ['none', 'That sign-in has no YouTube channel, Facebook Page or linked Instagram account to connect. Create one there first, or sign in with another account.'],
+  ['none', 'That sign-in has no YouTube channel, Facebook Page, linked Instagram account or TikTok account to connect. Create one there first, or sign in with another account.'],
   ['used', 'Everything in that sign-in already belongs to a brand. Move the channel from there, or sign in with another account.'],
   ['other', 'That sign-in doesn’t include this channel. Try again with the account that manages it.'],
   ['full', 'This brand already has a channel on that platform.'],
@@ -14,5 +14,5 @@ export const OUTCOMES = new Map<unknown, string>([
 ]);
 
 /** Where a brand can have a channel, in the order they're shown. */
-export const PLATFORMS = ['youtube', 'instagram', 'facebook'] as const;
+export const PLATFORMS = ['youtube', 'instagram', 'facebook', 'tiktok'] as const;
 export const connectHref = (platform: string, target: { brand: string } | { channel: string }) => `/channels/connect/${platform}?${new URLSearchParams(target)}`;

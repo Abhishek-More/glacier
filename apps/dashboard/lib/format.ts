@@ -36,6 +36,11 @@ export function platform(identifier: string) {
   return { key, ...(PLATFORMS[key] ?? { name: key, color: '#606772' }) };
 }
 
+/** Whether videos have a title there. Where they don't, it is an optional opening line of the caption. */
+export const hasTitle = (identifier: string) => !['instagram', 'tiktok'].includes(platform(identifier).key);
+/** Glacier only posts to TikTok: reading numbers or comments takes permissions it doesn't ask for. */
+export const postsOnly = (identifier: string) => platform(identifier).key === 'tiktok';
+
 /** For workspaces that haven't chosen, and the demo. The workspace's own is zone() in zone.ts. */
 export const DEFAULT_ZONE = 'America/New_York';
 /** Holds the time zone of this browser. */

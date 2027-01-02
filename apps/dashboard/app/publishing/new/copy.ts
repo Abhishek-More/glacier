@@ -44,8 +44,10 @@ export function copyOf(post: Original, renders: Render[], destinations: Destinat
     ...blank, source, note, brandKey: render?.brandId ?? brandId ?? NONE,
     // The original's own channel already has a library video, so that one goes to the brand's others.
     selected: open.filter(d => render ? d.brandId === render.brandId && !taken.includes(d) : d.id === post.account).slice(0, MAX_CHANNELS).map(d => d.id),
-    tags: post.tags, ai: post.ai, visibility: post.visibility, options: post.options, firstComment: post.firstComment,
-    // Instagram posts have no title: a library video's own one fills in.
+    tags: post.tags, ai: post.ai, visibility: post.visibility, firstComment: post.firstComment,
+    // TikTok wants a person to choose how each post goes out.
+    options: { ...post.options, tiktok: undefined },
+    // Instagram and TikTok posts have no title: a library video's own one fills in.
     edits: { [SHARED]: { body, hashtags: tags, ...(post.title && { title: post.title }) } },
     cover: source && post.cover ? { uploadId: post.cover, url: post.coverUrl!, ms: post.coverMs } : null,
   };

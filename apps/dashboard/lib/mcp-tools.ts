@@ -6,15 +6,15 @@ import { FILES } from '../app/analytics/export/files';
 import { loadPosts } from '../app/analytics/report';
 import { CHUNK_BYTES, MAX_COVER_BYTES, MAX_UPLOAD_BYTES } from '../app/publishing/new/upload';
 import {
-  CHANGE_TOOLS, clocks, COMMENT_EXTRAS, EXTRAS, extraRows, mergeOptions, names, NEW_EXTRAS, OFFERED, onPlatform, PLATFORMS, resolveExtras, TIME, uploaded, type Action,
+  CHANGE_TOOLS, clocks, COMMENT_EXTRAS, EXTRAS, extraRows, mergeOptions, names, NEW_EXTRAS, OFFERED, onPlatform, PLATFORMS, resolveExtras, TIKTOK_RULE, TIME, TO_TIKTOK, uploaded, type Action,
 } from './assistant-changes';
 import { brandOf, dates, REPORT, reportFor, state, text, TOOLS, type Context, type Tool } from './assistant-tools';
 import { MAX_REPLY } from './chat';
 import { BankContent, bankFor, commentUrl, conversation, inbox, replyVideos, savedReplies, STATES, type Reply, type State } from './comments';
 import { read } from './data';
-import { platform } from './format';
+import { hasTitle, platform, postsOnly } from './format';
 import { uploadKey } from './mcp-access';
-import { editProblem, LEAD_MS, mayChange, textProblem } from './post-rules';
+import { editProblem, LEAD_MS, mayChange, textProblem, tiktokDraft } from './post-rules';
 import { channels, postsById, released } from './posts';
 import { viaMcp } from './session';
 import { can } from './studio';
@@ -50,7 +50,7 @@ async function setOf({ refs, brands }: Context, { brand, video }: { brand: strin
 export const READS = {
   ...TOOLS,
   read_post: mcp({
-    about: 'One post in full on each of its platforms: words, settings, tags, cover, who wrote it, its video file, and once it is out its link and all-time numbers. Null means the platform has not reported it, not zero. percent_still_watching has 41 equal steps from the start of the video to its end. Read a draft that needs approval here before approving it.',
+    about: 'One post in full on each of its platforms: words, settings, tags, cover, who wrote it, its video file, and once it is out its link and all-time numbers. Null means the platform has not reported it, not zero. percent_still_watching has 41 equal steps from the start of the video to its end. On TikTok, goes_out says whether it is posted directly, as a person chose in options, or sent to the app as a draft. Read a draft that needs approval here before approving it.',
     input: z.object({ ref: POST_REF }),
     async run({ ref }, context) {
       const item = await postOf(context, ref);
@@ -62,8 +62,8 @@ export const READS = {
         return {
           platform: platform(p.integration.providerIdentifier).name, account: p.integration.name, state: state(p), time: when(p.publishDate), needs_approval: p.needsApproval, written_by: p.author,
           can_edit: mayChange(editor, p) && !editProblem(p, true), title: p.title, caption: p.content, visibility: p.visibility, made_with_ai: p.madeWithAi, options: p.options,
-          first_comment: p.firstComment || 'the brand’s own', cover: p.cover?.url ?? null, tags: tags.get(p.id)?.map(t => t.name) ?? [], video_file: p.media, error: p.error, url: p.releaseURL,
-          ...(released(p) && n && {
+          ...(postsOnly(p.integration.providerIdentifier) ? { goes_out: tiktokDraft(p) ? 'as a draft in the TikTok app' : 'directly' } : { first_comment: p.firstComment || 'the brand’s own' }), cover: p.cover?.url ?? null, tags: tags.get(p.id)?.map(t => t.name) ?? [], video_file: p.media, error: p.error, url: p.releaseURL,
+          ...(released(p) && n && !postsOnly(p.integration.providerIdentifier) && {
             views: n.views, likes: n.likes, comments: n.comments, shares: n.shares, saves: n.saves, reach: n.reach, follows: n.follows, engagement_percent: n.engagement, watch_seconds: n.watch,
             average_watch_seconds: n.average, average_percent_viewed: n.percent, skip_rate_percent: n.skip, percent_still_watching: n.curve,
           }),
@@ -184,7 +184,7 @@ export const CHANGES = {
   change_posts: { ...CHANGE_TOOLS.change_posts, needs: 'contributor' as const },
   post_video: {
     ...CHANGE_TOOLS.post_video,
-    about: "Prepares posting a finished video: one from list_videos that isn't scheduled yet, or one from list_uploads. If the video isn't in Glacier yet, start with upload_file, which works in every app. Never post a different video than the one they named. For a contributor it is always a draft for approval. Null time picks the brand's next free time. Null title, caption and hashtags use a library video's own with the brand's defaults. Call once per video.",
+    about: `Prepares posting a finished video: one from list_videos that isn't scheduled yet, or one from list_uploads. If the video isn't in Glacier yet, start with upload_file, which works in every app. Never post a different video than the one they named. For a contributor it is always a draft for approval. ${TIKTOK_RULE} Null time picks the brand's next free time. Null title, caption and hashtags use a library video's own with the brand's defaults. Call once per video.`,
     input: CHANGE_TOOLS.post_video.input.extend({
       ref: z.string().describe('A video ref from list_videos, or upload:<id> from list_uploads or upload_file.'), brand: text('Brand or channel name. An uploaded video needs one. Null for the others.'),
       title: text('Up to 100 characters. An uploaded video needs one.'), ...NEW_EXTRAS,
@@ -199,8 +199,8 @@ export const CHANGES = {
     needs: 'contributor',
     about: "Prepares changes to a saved post's words, settings, tags, cover, time or video file, on all of its platforms or some. approve also schedules it, which is how an editor accepts a contributor's draft: read it with read_post first. Once a post is out only its tags can change. Contributors can only edit their own drafts. Null leaves things as they are.",
     input: z.object({
-      ref: POST_REF, platforms: PLATFORMS, title: text('Up to 100 characters. Instagram has none.'), caption: text('The whole caption, hashtags included.'), time: TIME,
-      approve: z.boolean().nullable().describe('Schedules a draft for its time, or for the new one.'), made_with_ai: z.boolean().nullable().describe('Whether AI made the video, which Instagram and YouTube may label. Only set it when the operator says so.'),
+      ref: POST_REF, platforms: PLATFORMS, title: text('Up to 100 characters. Instagram and TikTok have none.'), caption: text('The whole caption, hashtags included.'), time: TIME,
+      approve: z.boolean().nullable().describe('Schedules a draft for its time, or for the new one.'), made_with_ai: z.boolean().nullable().describe('Whether AI made the video, which Instagram, YouTube and TikTok may label. Only set it when the operator says so.'),
       video: text('upload:<id> from upload_file, to post that file instead. Not for library videos.'), remove_cover: z.boolean().nullable(), ...EXTRAS,
     }),
     async run({ ref, platforms, title, caption, time, approve, made_with_ai, video, remove_cover, ...extras }, context) {
@@ -230,10 +230,10 @@ export const CHANGES = {
         const when = at ?? new Date(post.publishDate), scheduling = approve && post.state === 'DRAFT';
         if ((at || scheduling) && (when.getTime() < Date.now() + LEAD_MS || when.getTime() > Date.now() + YEAR)) return { error: 'The time must be at least 2 minutes ahead and within a year. Give a new one.' };
         const words = { title: (title ?? post.title).trim(), caption: (caption ?? post.content).trim() };
-        const wrong = textProblem(identifier, name, network === 'Instagram' ? '' : words.title, words.caption), set = mergeOptions(post.options, settings);
+        const wrong = textProblem(identifier, name, words.title, words.caption), set = mergeOptions(post.options, settings);
         if (wrong || set.error) return { error: wrong ?? set.error };
         posts.push({ id: post.id, version: post.version, words: { ...words, visibility: settings.visibility ?? post.visibility, madeWithAi: made_with_ai ?? post.madeWithAi, options: set.options! } });
-        shown.push(`${network}: ${[network !== 'Instagram' && words.title, words.caption].filter(Boolean).join('\n')}`);
+        shown.push(`${network}: ${[hasTitle(identifier) && words.title, words.caption].filter(Boolean).join('\n')}`);
       }
       // Otherwise the preview would promise words that only the tags of these posts can go with.
       if (!posts.length || (edits && !shown.length)) return { error: 'This post can’t be changed that way.', reasons: skipped };
@@ -245,8 +245,9 @@ export const CHANGES = {
         ...(at || approve ? [{ label: approve ? 'Goes out' : 'Time', from: at ? moment(new Date(changed[0].publishDate)) : undefined, to: moment(at ?? new Date(changed[0].publishDate)) }] : []),
         ...(made_with_ai !== null ? [{ label: 'Made with AI', to: made_with_ai ? 'Yes' : 'No' }] : []), ...(file ? [{ label: 'Video', to: file.name }] : []),
         ...(remove_cover ? [{ label: 'Cover', to: 'None' }] : []), ...extraRows(extras),
-        // Whoever approves a draft approves the comment already written for it too.
-        ...(approve && settings.first_comment === null ? [...new Set(changed.map(p => p.firstComment).filter(Boolean))].map(to => ({ label: 'First comment', to })) : []),
+        // Whoever approves a draft approves the comment already written for it too, and how it goes out on TikTok.
+        ...(approve && settings.first_comment === null ? [...new Set(changed.filter(p => !postsOnly(p.integration.providerIdentifier)).map(p => p.firstComment).filter(Boolean))].map(to => ({ label: 'First comment', to })) : []),
+        ...(approve ? changed.filter(p => postsOnly(p.integration.providerIdentifier)).map(p => tiktokDraft(p) ? TO_TIKTOK : { ...TO_TIKTOK, to: 'Posts directly, as chosen in Glacier' }) : []),
       ];
       if (!rows.length) return { error: 'Say what to change.' };
       context.offer({
@@ -367,7 +368,7 @@ export const CHANGES = {
   move_channel: mcp({
     needs: 'editor',
     about: 'Prepares moving a connected channel to another brand. Its posts and comments go with it, and it takes that brand’s comment settings. A brand has at most one channel on each platform.',
-    input: z.object({ channel: z.string().describe('Its name or handle, from read_health or read_brands.'), platform: z.enum(['YouTube', 'Facebook', 'Instagram']), to_brand: z.string().describe('The exact name of the brand.'), make_brand: z.boolean().nullable().describe('Makes a new brand with that name.') }),
+    input: z.object({ channel: z.string().describe('Its name or handle, from read_health or read_brands.'), platform: z.enum(['YouTube', 'Facebook', 'Instagram', 'TikTok']), to_brand: z.string().describe('The exact name of the brand.'), make_brand: z.boolean().nullable().describe('Makes a new brand with that name.') }),
     async run({ channel: wanted, platform: network, to_brand, make_brand }, { brands, offer }) {
       const plain = (name: string) => name.trim().replace(/^@/, '').toLowerCase();
       const live = (await channels()).filter(c => platform(c.identifier).name === network), found = live.filter(c => [c.name, c.profile].some(name => plain(name) === plain(wanted)));

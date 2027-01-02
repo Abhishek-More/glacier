@@ -3,6 +3,9 @@ import test from 'node:test';
 import postgres from 'postgres';
 import { claimChannel, finishChannel, RateLimit, retrySeconds, throttle } from '@glacier/accounts/jobs';
 import { open, within, sql } from '@glacier/database';
+import { syncAnalytics } from '../analytics.mjs';
+import { alerts } from '../comments/alerts.mjs';
+import { syncComments } from '../comments/worker.mjs';
 import { graph } from '../facebook.mjs';
 import { nextDue, publishDue } from '@glacier/publisher';
 
@@ -60,6 +63,78 @@ await test('channel isolation, crash recovery, backoff and publishing', { skip: 
     assert.ok((await nextDue(db)).getTime() <= Date.now());
     await publishDue(db, 3000);
     assert.match((await state('test')).error, /disabled/);
+  } finally {
+    await client`delete from workspaces where id = ${workspace}`;
+  }
+});
+
+await test('analytics and comments never touch a TikTok channel', { skip: !process.env.GLACIER_TEST_DATABASE }, async t => {
+  const client = postgres(process.env.GLACIER_TEST_DATABASE, { onnotice: () => {} });
+  const db = open(client);
+  t.after(() => client.end());
+  // Neither channel has a token, so whatever is tried fails before it reaches a platform, and names the channel in the log.
+  const request = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No requests in tests'); });
+  const log = t.mock.method(console, 'error', () => {});
+  const named = id => log.mock.calls.some(call => call.arguments.some(part => String(part).includes(id)));
+  const [{ id: workspace }] = await client`insert into workspaces (name) values ('tiktok test') returning id`;
+  try {
+    const [facebook, tiktok] = await client`insert into accounts (workspace_id, platform, external_id, name)
+      values (${workspace}, 'facebook', '901', 'Page'), (${workspace}, 'tiktok', 'open-id', 'TikTok') returning id`;
+    const [{ id: brand }] = await client`insert into niches (workspace_id, slug, name, voice) values (${workspace}, 'both', 'Both', '') returning id`;
+    const [page, other] = await client`insert into channels (niche_id, platform, integration_id)
+      values (${brand}, 'facebook', ${facebook.id}), (${brand}, 'tiktok', ${tiktok.id}) returning id`;
+    const sync = () => syncComments(db, Date.now() + 60_000);
+
+    // Without settings, a channel that just joined is checked so that its comments can be turned on.
+    await sync();
+    assert.ok(named(facebook.id));
+    assert.ok(!named(tiktok.id));
+
+    // Even with settings, which nothing makes, it would be left alone.
+    await client`insert into comment_settings (channel_id, account_id, mode, enabled_at)
+      values (${page.id}, '901', 'live', now()), (${other.id}, 'open-id', 'live', now())`;
+    await sync();
+    assert.equal(await syncAnalytics(db), 1);
+    assert.deepEqual((await client`select account_id, kind from channel_jobs order by kind`).map(job => ({ ...job })),
+      [{ account_id: facebook.id, kind: 'analytics' }, { account_id: facebook.id, kind: 'comments' }]);
+    const [untouched] = await client`select last_sync_at, error from comment_settings where channel_id = ${other.id}`;
+    assert.deepEqual({ ...untouched }, { last_sync_at: null, error: null });
+    assert.ok(!named(tiktok.id));
+    assert.equal(request.mock.callCount(), 0);
+  } finally {
+    await client`delete from workspaces where id = ${workspace}`;
+  }
+});
+
+await test('the email about live posts says which TikTok drafts still need someone', { skip: !process.env.GLACIER_TEST_DATABASE }, async t => {
+  const client = postgres(process.env.GLACIER_TEST_DATABASE, { onnotice: () => {} });
+  const db = open(client);
+  t.after(() => client.end());
+  const [{ id: workspace }] = await client`insert into workspaces (name) values ('tiktok emails') returning id`;
+  try {
+    await client`insert into alert_settings (workspace_id, email, url, post_failed, channel_disconnected, queue_low, comments_waiting, post_live, created_at)
+      values (${workspace}, 'owner@example.test', 'https://glacier.test', false, false, false, false, true, now() - interval '1 day')`;
+    const [{ id: account }] = await client`insert into accounts (workspace_id, platform, external_id, name) values (${workspace}, 'tiktok', 'open-id', 'Maya') returning id`;
+    const add = (caption, options, error = null) => client`insert into posts (workspace_id, account_id, state, publish_at, media_url, caption, options, error)
+      values (${workspace}, ${account}, 'published', now() - interval '5 minutes', 'test', ${caption}, ${JSON.stringify(options)}::text::jsonb, ${error})`;
+    const emails = async () => {
+      const sent = [];
+      await alerts(db, { deliver: async (_, message) => { sent.push(message); } });
+      return sent;
+    };
+
+    await add('Draft', {}, 'The caption is not in the app.');
+    const [alone, ...none] = await emails();
+    assert.equal(none.length, 0);
+    assert.equal(alone.subject, '1 TikTok draft is waiting for you');
+    assert.match(alone.items[0].detail, /^Maya on TikTok, .+\. Waiting in the TikTok app to be finished\. The caption is not in the app\.$/);
+
+    await add('Direct', { tiktok: { privacy: 'SELF_ONLY' } });
+    await add('Another draft', {});
+    const [both] = await emails();
+    assert.equal(both.subject, '1 post went live and 1 TikTok draft is waiting for you');
+    assert.doesNotMatch(both.items.find(item => item.title === 'Direct').detail, /Waiting/);
+    assert.match(both.items.find(item => item.title === 'Another draft').detail, /to be finished\.$/);
   } finally {
     await client`delete from workspaces where id = ${workspace}`;
   }

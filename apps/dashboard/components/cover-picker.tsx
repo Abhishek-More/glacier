@@ -232,6 +232,8 @@ export function CoverFilm({ video, value, note, onChange, onBusy, onSeek }: Prop
 }
 
 export const COVER_NOTE = 'YouTube only takes covers from accounts with a verified phone number.';
+/** Only for a cover that is an image of its own. */
+export const TIKTOK_COVER_NOTE = 'TikTok only takes a moment of the video as its cover, so your image isn’t used there.';
 
 export function CoverPicker({ video, value, onChange, onBusy }: Props) {
   const [open, setOpen] = useState(false);

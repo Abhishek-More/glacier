@@ -19,7 +19,7 @@ import { knownZone, zone } from './zone';
 export type Result = { message: string; ok: boolean; /** Refused because an earlier copy of this request already did it. */ already?: true };
 type VideoRow = { status: string; pipeline_niche_id: string | null; preview_url: string | null; niche_id: string };
 
-const PLATFORMS = ['youtube', 'facebook', 'instagram'];
+const PLATFORMS = ['youtube', 'facebook', 'instagram', 'tiktok'];
 
 // Strict objects: clients never send media URLs; they are looked up here.
 const Input = z.strictObject({
@@ -123,7 +123,7 @@ async function publishPosts(input: PublishRequest, approval: boolean, shown?: st
     ok: true,
     message: approval ? `Sent ${count(total, 'post')} for approval.`
       : type === 'draft' ? `Saved ${count(total, 'draft')}.`
-      : type === 'now' ? `Publishing to ${channels} within a minute or two.`
+      : type === 'now' ? `Sending to ${channels} within a minute or two.`
       : `Scheduled on ${channels} ${repeat ? `${REPEATS[repeat.every].toLowerCase()}, ${repeat.times} times, starting` : 'for'} ${at.toLocaleString('en-US', { timeZone: local, dateStyle: 'medium', timeStyle: 'short' })}, ${zoneLabel(local)}.`,
   };
 }

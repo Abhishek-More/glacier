@@ -5,18 +5,19 @@ import { loadInsights } from '../app/analytics/insights';
 import { MAX_DAYS, parseRange, shift, span } from '../app/analytics/range';
 import type { Offer } from './assistant-changes';
 import { forSale } from './billing';
-import { brandSettings, postedVideos } from './brands';
+import { brandSettings, postedVideos, type Brand } from './brands';
 import { channelLinks } from './channel-mapping';
 import { ALERTS } from './alerts';
 import type { Block, CommentItem, PostItem, Upload, VideoItem } from './chat';
 import { accounts, commentControl, inbox, PAGE_SIZE, QUEUES, sharedSettings, type Comment } from './comments';
 import { costs } from './costs';
 import { alertSettings, library, postVideos, video, type Video } from './data';
-import { platform, today } from './format';
+import { platform, postsOnly, today } from './format';
 import { nativeSyncs, videoCounters } from './native-analytics';
-import { channels, excerpt, POST_STATE, postsBetween, postsById, queueHealth, released, settle, timer, type Post } from './posts';
+import { channels, excerpt, postsBetween, postsById, postState, queueHealth, released, settle, timer, type Post } from './posts';
 import { maintenanceHealth, storageSummary } from './people';
 import { historyDays, planUsage } from './plan';
+import { SENT_DRAFT } from './post-rules';
 import { postsIn } from './publishing';
 import type { Role } from './session';
 import { tags } from './tags';
@@ -82,7 +83,10 @@ export const brandOf = (brands: Directory, name: string | null) => !name ? undef
   : brands.find(b => [b.name, b.niche, ...b.accounts.map(a => a.name)].some(n => n.toLowerCase() === name.toLowerCase()))
     ?? brands.find(b => [b.name, b.niche, ...b.accounts.map(a => a.name)].some(n => has(n, name)));
 
-export const state = (p: Post) => POST_STATE[p.state][0];
+export const state = (p: Post) => postState(p)[0];
+/** Whether a brand's only channels are ones without comments and numbers. */
+export const onlyPosts = ({ channels }: Brand) => channels.length > 0 && channels.every(c => postsOnly(c.platform));
+export const NO_COMMENTS = 'This brand is only on TikTok, which has no comments in Glacier.';
 
 /** One item per video and time, like the calendar. */
 export async function postItems(refs: Refs, list: Post[]) {
@@ -155,10 +159,10 @@ export const tool = <T extends z.ZodObject>(definition: Tool<T>) => definition;
 export const TOOLS = {
   list_posts: tool({
     doing: 'Reading the schedule', did: 'Read the schedule',
-    about: 'Scheduled, draft, published and failed social posts. Without days it covers 30 days either side of today, or every Draft or Failed post when that state is asked for. Days are in the workspace’s time zone, inclusive, and span up to a year.',
+    about: 'Scheduled, draft, published and failed social posts. One sent as a TikTok draft isn’t published: the operator finishes it in the TikTok app. Without days it covers 30 days either side of today, or every Draft or Failed post when that state is asked for. Days are in the workspace’s time zone, inclusive, and span up to a year.',
     input: z.object({
       from: text('First day, YYYY-MM-DD.'), to: text('Last day, YYYY-MM-DD.'),
-      state: z.enum(['Scheduled', 'Draft', 'Publishing', 'Published', 'Failed']).nullable(), brand: BRAND, search: text('Words in the title. Null for any.'),
+      state: z.enum(['Scheduled', 'Draft', 'Publishing', 'Published', SENT_DRAFT, 'Failed']).nullable(), brand: BRAND, search: text('Words in the title. Null for any.'),
     }),
     async run({ from, to, state: wanted, brand, search }, { refs, brands }) {
       const [data, { day, when }] = await Promise.all([postsFor(from, to, wanted), dates()]);
@@ -293,18 +297,18 @@ export const TOOLS = {
     },
   }),
   read_brands: tool({
-    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual posting times in the workspace’s time zone and comment settings, which all of its channels share, plus whether comments are paused everywhere, which stops both loading and sending them, and which email alerts are on. videos_posted is how many videos have been posted through Glacier, over all time, on the channels the brand has now. A video counts once, however many channels it went out on or times it repeated. Null means it couldn’t be read.",
+    doing: 'Reading brand settings', did: 'Read brand settings', about: "Each brand's accounts, default caption, hashtags, usual posting times in the workspace’s time zone and comment settings, which all of its channels share, plus whether comments are paused everywhere, which stops both loading and sending them, and which email alerts are on. videos_posted is how many videos have been posted through Glacier, over all time, on the channels the brand has now. A video counts once, however many channels it went out on or times it repeated, and not for a TikTok draft. Null means it couldn’t be read.",
     input: z.object({}),
     async run(_, { brands }) {
       const [setup, control, alerts, comments, posted] = await Promise.all([brandSettings(), commentControl(), alertSettings(), accounts(), settle(postedVideos())]);
-      const settingsOf = (id: string) => {
-        const shared = sharedSettings(comments.filter(a => a.brand_id === id));
-        if (!shared) return 'not set up yet';
+      const settingsOf = (brand: Brand) => {
+        const shared = sharedSettings(comments.filter(a => a.brand_id === brand.id));
+        if (!shared) return onlyPosts(brand) ? NO_COMMENTS : 'not set up yet';
         return shared.same ? { sending: shared.mode === 'shadow' ? 'preview' : shared.mode, first_comment: shared.first, automatic_replies: shared.replies, daily_limit: shared.limit } : 'its channels still differ';
       };
       return { comment_sending_paused: control.paused,
         email_alerts: Object.fromEntries(ALERTS.map(a => [a.key, !!alerts?.[a.key]])), brands: setup.map(b => ({
-        brand: b.name, videos_posted: posted && (posted.get(b.id) ?? 0), comments: settingsOf(b.id), link: `/brands/${b.id}`, times: b.times, default_caption: b.default_caption, hashtags: b.hashtags,
+        brand: b.name, videos_posted: posted && (posted.get(b.id) ?? 0), comments: settingsOf(b), link: `/brands/${b.id}`, times: b.times, default_caption: b.default_caption, hashtags: b.hashtags,
         accounts: brands.find(d => d.id === b.id)?.accounts.map(a => ({ account: a.name, platform: a.platform })),
       })) };
     },

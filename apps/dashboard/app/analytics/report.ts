@@ -2,7 +2,7 @@ import { sql } from '@glacier/database';
 import { median } from '../../lib/best-times';
 import { channelLinks, savedChannels } from '../../lib/channel-mapping';
 import { isStudio, postVideos, read, type PostVideo } from '../../lib/data';
-import { ago, platform } from '../../lib/format';
+import { ago, platform, postsOnly } from '../../lib/format';
 import {
   accountHistory, outsideById, outsidePosts, pacific, postTimes, retentionCurves, unreportedPosts, videoCounters, type AccountDay, type OutsidePost, type VideoCounter,
 } from '../../lib/native-analytics';
@@ -117,7 +117,7 @@ async function scopeOf(wanted: Filter) {
     settle(tags()), settle(isStudio()),
   ]);
   if (!connected) return null;
-  const every = connected.filter(c => !c.disabled);
+  const every = connected.filter(c => !c.disabled && !postsOnly(c.identifier));
   const links = channelLinks(every, saved ?? []);
   const names = new Map(saved?.map(b => [b.id, b.name]));
   const brandOf = (id: string) => links.get(id)?.brandId ?? UNASSIGNED;

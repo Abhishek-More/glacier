@@ -187,7 +187,9 @@ async function registered(db) {
   const all = await db.select({
     id: channels.id, niche_id: channels.niche_id, platform: channels.platform, integration_id: channels.integration_id,
     account_id: comment_settings.account_id, error: comment_settings.error,
-  }).from(channels).leftJoin(comment_settings, eq(comment_settings.channel_id, channels.id));
+  }).from(channels).leftJoin(comment_settings, eq(comment_settings.channel_id, channels.id))
+    // Glacier only posts to TikTok. Without a row in comment_settings, a channel has no part in comments anywhere.
+    .where(ne(channels.platform, 'tiktok'));
   const connected = [];
   for (const c of all) {
     const account = await linked(db, c);

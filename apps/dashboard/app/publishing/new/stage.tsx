@@ -1,7 +1,7 @@
-import { Clapperboard, Heart, MessageCircle, Play, Replace, Send, Share2, ThumbsUp } from 'lucide-react';
+import { Bookmark, Clapperboard, Heart, MessageCircle, Play, Replace, Send, Share2, ThumbsUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Message } from '../../../components/bits';
-import { COVER_NOTE, CoverFilm, type Cover } from '../../../components/cover-picker';
+import { COVER_NOTE, CoverFilm, TIKTOK_COVER_NOTE, type Cover } from '../../../components/cover-picker';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { Button } from '@/components/ui/button';
 import { RadioGroup, RadioGroupPill } from '@/components/ui/radio-group';
@@ -11,6 +11,7 @@ import { account, type Post } from './plan';
 
 const ACTIONS: Record<string, (typeof Heart)[]> = {
   youtube: [ThumbsUp, MessageCircle, Share2], facebook: [ThumbsUp, MessageCircle, Share2], instagram: [Heart, MessageCircle, Send],
+  tiktok: [Heart, MessageCircle, Bookmark, Share2],
 };
 
 /** A rough copy of each app's overlay, enough to see what the caption covers and where it is cut off. */
@@ -27,8 +28,8 @@ function Overlay({ post: { key, channel, fields, text } }: { post: Post }) {
 }
 
 /** The video as it will look on one platform, and its cover. */
-export function Stage({ src, name, posts, shown, onShow, cover, onCover, onCoverBusy, onReplace, locked }: {
-  src: string; name: string;
+export function Stage({ src, onSeconds, name, posts, shown, onShow, cover, onCover, onCoverBusy, onReplace, locked }: {
+  src: string; /** Told how long the video is, once it can be read. */ onSeconds: (seconds: number) => void; name: string;
   /** One for each platform it goes to, to switch between. */
   posts: Post[]; shown?: Post; onShow: (key: string) => void;
   cover: Cover | null; onCover: (cover: Cover | null) => void; onCoverBusy: (busy: boolean) => void;
@@ -40,7 +41,13 @@ export function Stage({ src, name, posts, shown, onShow, cover, onCover, onCover
   const player = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => setError(''), [src]);
+  useEffect(() => {
+    setError('');
+    // On a page that opens with a video, it can be read before React listens.
+    if (player.current?.readyState) onSeconds(player.current.duration);
+    // Only for another video: the parent makes a new function every time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src]);
   return <div className="flex flex-1 flex-col items-center justify-between gap-4">
     {/* The empty side keeps the video in the middle. */}
     <div className="grid w-full grid-cols-[1fr_auto_1fr] gap-3">
@@ -54,7 +61,10 @@ export function Stage({ src, name, posts, shown, onShow, cover, onCover, onCover
         {src ? <>
           <video ref={player} src={src} playsInline preload="metadata" aria-label={name} className="size-full bg-black object-contain"
             onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-            onLoadedMetadata={({ currentTarget: v }) => { if (cover?.ms != null) v.currentTime = cover.ms / 1000; }}
+            onLoadedMetadata={({ currentTarget: v }) => {
+              onSeconds(v.duration);
+              if (cover?.ms != null) v.currentTime = cover.ms / 1000;
+            }}
             onError={() => setError('This video can’t be played here. Check it before you publish.')} />
           {cover && cover.ms === null && !playing && <img src={cover.url} alt="Your cover" className="absolute inset-0 size-full bg-black object-contain" />}
           {shown && <Overlay post={shown} />}
@@ -68,7 +78,8 @@ export function Stage({ src, name, posts, shown, onShow, cover, onCover, onCover
     </div>
     <Message className="text-center">{error}</Message>
     {src && <div inert={locked} className={cn('w-full max-w-xl shrink-0', locked && 'opacity-60')}>
-      <CoverFilm key={src} video={src} value={cover} onChange={onCover} onBusy={onCoverBusy} note={posts.some(p => p.key === 'youtube') ? COVER_NOTE : undefined}
+      <CoverFilm key={src} video={src} value={cover} onChange={onCover} onBusy={onCoverBusy}
+        note={[posts.some(p => p.key === 'youtube') && COVER_NOTE, cover?.ms === null && posts.some(p => p.key === 'tiktok') && TIKTOK_COVER_NOTE].filter(Boolean).join(' ')}
         onSeek={seconds => {
           player.current?.pause();
           if (player.current) player.current.currentTime = seconds;

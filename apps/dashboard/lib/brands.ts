@@ -3,7 +3,7 @@ import { and, count, eq, gt, isNull, ne, sql, type Tx } from '@glacier/database'
 import { accounts, channels, niches, posts, workspaces } from '@glacier/database/schema';
 import { savedChannels } from './channel-mapping';
 import { adoptSettings } from './comments';
-import { brandName, read } from './data';
+import { brandName, isRelease, read } from './data';
 import { chartColor, platform } from './format';
 import { brandLimit } from './plan';
 import { isDemo } from './session';
@@ -61,13 +61,13 @@ export const upcoming = () => read(async tx => new Map((await tx
 
 /**
  * How many videos have gone out on each brand's current channels, by brand id. A video counts once, however many channels
- * or repeats it went out on. Brands with none are left out.
+ * or repeats it went out on. A draft sent to the TikTok app doesn't count. Brands with none are left out.
  */
 export async function postedVideos() {
   // Uploads have no video id, and are told apart by their file. The demo doesn't show files, and has no uploads.
   const video = await isDemo() ? posts.video_id : sql`coalesce(${posts.video_id}::text, ${posts.media_url})`;
   return read(async tx => new Map((await tx.select({ id: channels.niche_id, videos: sql<number>`count(distinct ${video})::int` })
-    .from(posts).innerJoin(channels, eq(channels.integration_id, posts.account_id)).where(eq(posts.state, 'published')).groupBy(channels.niche_id))
+    .from(posts).innerJoin(channels, eq(channels.integration_id, posts.account_id)).where(isRelease).groupBy(channels.niche_id))
     .map(row => [row.id, row.videos])));
 }
 

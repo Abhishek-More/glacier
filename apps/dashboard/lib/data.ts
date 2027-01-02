@@ -67,9 +67,17 @@ export const owner = () => read(async tx => {
   return row ? row.email ?? ADMIN : '';
 });
 
-/** A video counts as published once any of its posts is out. */
+/**
+ * Whether a row of `posts`, under that name, is out. A draft sent to the TikTok app isn't, though its state is the same; see sentDraft() in
+ * post-rules.ts. Read from the row as JSON, because the demo's posts have no options.
+ */
+export const isRelease = sql`(posts.state = 'published' and (not exists (select from accounts where accounts.id = posts.account_id and accounts.platform = 'tiktok')
+  or to_jsonb(posts)->'options'->'tiktok' is not null))`;
+/** A video counts as published once any of its posts is out. One that only went to the TikTok app as a draft has nothing scheduled any more. */
 export const videoDisplayStatus = sql<Video['status']>`case
-  when exists (select 1 from posts where id = any(${videos.post_ids}) and state = 'published') then 'published' else ${videos.status} end`;
+  when exists (select 1 from posts where id = any(${videos.post_ids}) and ${isRelease}) then 'published'
+  when ${videos.status} = 'scheduled' and (select bool_or(state = 'published') and not bool_or(state in ('queued', 'publishing')) from posts where id = any(${videos.post_ids})) then 'drafted'
+  else ${videos.status} end`;
 /** From its script, or from its narration before there is one. */
 export const videoTitle = sql<string | null>`coalesce(${videos.script}->>'title', ${videos.narration}->>'title')`;
 

@@ -9,7 +9,7 @@ import { Shell, ShellLoading } from '../../../components/shell';
 import { ViewerZone } from '../../../components/zone';
 import { lastMadeWithAi } from '../../../lib/brands';
 import { channelLinks, savedChannels } from '../../../lib/channel-mapping';
-import { read } from '../../../lib/data';
+import { isRelease, read } from '../../../lib/data';
 import { platform } from '../../../lib/format';
 import { postingTimes } from '../../../lib/posting-times';
 import { channels, settle, timer } from '../../../lib/posts';
@@ -34,7 +34,7 @@ export default function Page({ searchParams }: PageProps<'/publishing/new'>) {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // publishPosts() refuses the rest.
-const SUPPORTED = ['youtube', 'instagram', 'facebook'];
+const SUPPORTED = ['youtube', 'instagram', 'facebook', 'tiktok'];
 
 const Closed = ({ children }: { children?: React.ReactNode }) => <Shell {...FRAME}><Access />{children}</Shell>;
 
@@ -50,7 +50,7 @@ const composerData = (wanted: string | null) => read(async tx => {
     // Keep the linked video in the recent library even when it's older than the latest 50.
     tx.execute<Render>(sql`select v.id, coalesce(v.script->>'title', v.narration->>'title', t.mistake) as title,
         coalesce(v.script->>'caption', v.narration->>'caption', '') as caption, t.mistake as tip, t.id as "tipId",
-        t.niche_id as "brandId", case when exists (select 1 from posts where id = any(v.post_ids) and state = 'published') then 'published' else v.status end as status,
+        t.niche_id as "brandId", case when exists (select 1 from posts where id = any(v.post_ids) and ${isRelease}) then 'published' else v.status end as status,
         v.duration_seconds as duration, v.preview_url as preview,
         coalesce(d."postedTo", '{}') as "postedTo"
       from ${publishableRenders}

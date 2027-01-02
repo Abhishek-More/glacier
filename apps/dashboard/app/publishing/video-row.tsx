@@ -22,7 +22,7 @@ export function VideoRow({ video, brand, dated, onOpen }: { video: VideoItem; br
   const time = useTime();
   const [label, tone] = VIDEO_STATE[video.state];
   const failed = video.posts.filter(p => p.state === 'ERROR');
-  const out = failed.length > 0 ? video.posts.filter(p => p.state === 'PUBLISHED') : [];
+  const out = failed.length > 0 ? video.posts.filter(p => p.state === 'PUBLISHED' && !p.sentDraft) : [];
   return <button type="button" data-nav-row onClick={onOpen} className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-2.5 text-left ring-inset hover:bg-muted/60 focus-ring md:px-5">
     <Thumbnail still={video.still} file={video.file} className="h-13.5 w-10" />
     <span className="flex min-w-0 flex-1 flex-col items-start gap-1">

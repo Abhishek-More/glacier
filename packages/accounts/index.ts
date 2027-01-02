@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import { and, eq, inArray, isNull, notExists, sql, type Db, type Tx } from '@glacier/database';
 import { accounts, meta_apps, workspaces } from '@glacier/database/schema';
 
-export type Platform = 'youtube' | 'facebook' | 'instagram';
+export type Platform = 'youtube' | 'facebook' | 'instagram' | 'tiktok';
 export type Owner = { workspace_id: string; platform: Platform; external_id: string };
 export type Account = Owner & {
   id: string; name: string; username: string; picture: string;
@@ -65,6 +65,12 @@ export function googleClient(): { id: string; secret: string } | null {
   return null;
 }
 
+/** Glacier's TikTok app, or null without one. TikTok calls its id a client key. */
+export function tiktokClient(): { id: string; secret: string } | null {
+  const { TIKTOK_CLIENT_KEY: id, TIKTOK_CLIENT_SECRET: secret } = process.env;
+  return id && secret ? { id, secret } : null;
+}
+
 // The secret is tied to its workspace and app, like a token to its account.
 const appOwner = (workspace_id: string, app_id: string): Owner => ({ workspace_id, platform: 'facebook', external_id: app_id });
 
@@ -118,11 +124,14 @@ export async function saveAccount(db: Db, input: Owner & {
   return row.id;
 }
 
-/** A plain token that works now. Renews and stores YouTube access when needed; throws when the account must be reconnected. */
+// Longer than any run, because the cover is set after an upload that can take minutes.
+const lasts = (expires: Date | null) => !expires || expires.getTime() - Date.now() > 330_000;
+
+/** A plain token that works now. Renews and stores YouTube and TikTok access when needed; throws when the account must be reconnected. */
 export async function accessToken(db: Db, account: Account): Promise<string> {
   const { id, access_token, access_expires_at, refresh_token } = account;
-  // Longer than any run, because the cover is set after an upload that can take minutes.
-  if (access_token && (!access_expires_at || access_expires_at.getTime() - Date.now() > 330_000)) return unseal(access_token, account, 'access');
+  if (access_token && lasts(access_expires_at)) return unseal(access_token, account, 'access');
+  if (account.platform === 'tiktok') return renewTikTok(db, account);
   if (account.platform !== 'youtube' || !refresh_token) throw new SignInEnded('This sign-in expired.');
 
   const client = googleClient();
@@ -146,4 +155,46 @@ export async function accessToken(db: Db, account: Account): Promise<string> {
     access_token: seal(result.access_token, account, 'access'), access_expires_at: new Date(Date.now() + result.expires_in * 1000), updated_at: sql`now()`,
   }).where(same);
   return result.access_token;
+}
+
+/**
+ * TikTok replaces the refresh token every time, and using a replaced one ends the sign-in. So only one caller renews while
+ * the others wait for what it stored. Also updates `account`, whose refresh token is compared after a run.
+ */
+async function renewTikTok(db: Db, account: Account): Promise<string> {
+  const client = tiktokClient();
+  if (!client) throw new Error('Set TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET');
+  const mine = eq(accounts.id, account.id);
+  const fields = {
+    access_token: accounts.access_token, access_expires_at: accounts.access_expires_at, refresh_token: accounts.refresh_token, reconnect: accounts.reconnect,
+  };
+  const renewed = await db.transaction(async tx => {
+    // Not `for update`, which would hold up everyone scheduling a post on this account.
+    const [now] = await tx.select(fields).from(accounts).where(mine).for('no key update');
+    if (!now?.refresh_token || now.reconnect) throw new SignInEnded('This sign-in expired.');
+    if (now.access_token && lasts(now.access_expires_at)) return now;
+
+    const response = await fetch('https://open.tiktokapis.com/v2/oauth/token/', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
+      body: new URLSearchParams({
+        client_key: client.id, client_secret: client.secret, grant_type: 'refresh_token', refresh_token: unseal(now.refresh_token, account, 'refresh'),
+      }),
+    });
+    const result = await response.json().catch(() => null) as { access_token?: string; expires_in?: number; refresh_token?: string; error?: string } | null;
+    // Errors can come with HTTP 200.
+    if (result?.error === 'invalid_grant') {
+      await tx.update(accounts).set({ reconnect: true, updated_at: sql`now()` }).where(mine);
+      // Thrown below instead, because throwing here would undo the update.
+      return null;
+    }
+    if (!response.ok || !result?.access_token || !result.expires_in || !result.refresh_token) throw new Error(`TikTok sign-in renewal failed: HTTP ${response.status}`);
+    const [saved] = await tx.update(accounts).set({
+      access_token: seal(result.access_token, account, 'access'), access_expires_at: new Date(Date.now() + result.expires_in * 1000),
+      refresh_token: seal(result.refresh_token, account, 'refresh'), updated_at: sql`now()`,
+    }).where(mine).returning(fields);
+    return saved;
+  });
+  if (!renewed?.access_token) throw new SignInEnded('TikTok ended this sign-in.');
+  Object.assign(account, renewed);
+  return unseal(renewed.access_token, account, 'access');
 }

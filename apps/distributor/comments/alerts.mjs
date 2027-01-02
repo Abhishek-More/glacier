@@ -5,7 +5,7 @@ import { accounts, alert_sends, alert_settings, channels, comments, niches, post
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const BRAND = sql`coalesce(nullif(${niches.brand_name}, ''), ${niches.name})`;
-const NAMES = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
+const NAMES = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
 const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const escape = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
@@ -85,7 +85,7 @@ async function check(run, workspace, { now = new Date(), deliver = send }) {
       const [nearby, signedOut] = await Promise.all([
         run(tx => tx.select({
           id: posts.id, account_id: posts.account_id, state: posts.state, publish_at: posts.publish_at, caption: posts.caption, release_id: posts.release_id,
-          release_url: posts.release_url, error: posts.error, updated_at: posts.updated_at, name: accounts.name, platform: accounts.platform,
+          release_url: posts.release_url, error: posts.error, options: posts.options, updated_at: posts.updated_at, name: accounts.name, platform: accounts.platform,
           title: sql`coalesce(${videos.script}->>'title', ${videos.narration}->>'title')`,
         }).from(posts).innerJoin(accounts, eq(accounts.id, posts.account_id)).leftJoin(videos, eq(videos.id, posts.video_id))
           .where(between(posts.publish_at, new Date(+now - 14 * DAY), new Date(+now + 2 * DAY))).orderBy(posts.publish_at, posts.id)),
@@ -98,6 +98,8 @@ async function check(run, workspace, { now = new Date(), deliver = send }) {
       const row = (p, detail) => ({ title: p.title || plain(p.caption) || 'Untitled post', detail, post: p });
       const where = p => `${p.name} on ${NAMES[p.platform]}, ${when.format(p.publish_at)}`;
       const released = p => p.state === 'published' || p.release_url || p.release_id;
+      // Only sent to the TikTok app, where a person still has to post it.
+      const unfinished = p => p.platform === 'tiktok' && !p.options.tiktok;
 
       if (settings.post_failed) {
         // By when it failed, not when it was due: a platform can take a day to give up on a video.
@@ -112,8 +114,13 @@ async function check(run, workspace, { now = new Date(), deliver = send }) {
         });
       }
       if (settings.post_live) {
-        await alert(recent.filter(released).map(p => ({ key: `live:${p.id}`, ...row(p, where(p)) })), {
-          subject: items => `${plural(items.length, 'post')} went live`, action: 'Open Publishing', path: () => '/publishing',
+        await alert(recent.filter(released).map(p => ({ key: `live:${p.id}`,
+          ...row(p, unfinished(p) ? `${where(p)}. Waiting in the TikTok app to be finished. ${p.error ?? ''}`.trim() : where(p)) })), {
+          subject: items => {
+            const drafts = items.filter(i => unfinished(i.post)).length, live = items.length - drafts;
+            return [live && `${plural(live, 'post')} went live`, drafts && `${plural(drafts, 'TikTok draft')} ${drafts === 1 ? 'is' : 'are'} waiting for you`].filter(Boolean).join(' and ');
+          },
+          action: 'Open Publishing', path: () => '/publishing',
         });
       }
       if (settings.channel_disconnected) {

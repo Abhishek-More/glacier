@@ -4,18 +4,19 @@ import { useEffect, useState } from 'react';
 import { BrandMark, Message } from '../../../components/bits';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { optionSummary } from '../../../components/post-options';
+import { TikTokFields } from '../../../components/tiktok-fields';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@/components/ui/input-group';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { platform, zoneLabel } from '../../../lib/format';
+import { hasTitle, platform, zoneLabel } from '../../../lib/format';
 import { captionLimit } from '../../../lib/hashtags';
 import type { Tag } from '../../../lib/tags';
 import { cn } from '../../../lib/utils';
 import { Hashtags } from './hashtags';
 import { Options } from './options';
-import { account, hashtagCount, MAX_HASHTAGS, toBrand, type Brand, type Composed, type Known, type Post, type Problem, type Row } from './plan';
+import { account, hashtagCount, MAX_HASHTAGS, toBrand, toggle, type Brand, type Composed, type Known, type Post, type Problem, type Row } from './plan';
 import { RewriteMenu } from './rewrite';
 import { Stage } from './stage';
 import { MAX_CHANNELS, NONE, SHARED, type Destination, type Fields } from './types';
@@ -75,13 +76,16 @@ export function Editor({ row, composed, problems, known, tags, at, free, zone, h
   const [shown, setShown] = useState('');
   // What AI last wrote in each tab, and the caption typed there before, if it had its own.
   const [rewrites, setRewrites] = useState<Record<string, { before?: string; after: string }>>({});
+  const [length, setLength] = useState<{ src: string; seconds: number } | null>(null);
   const local = useAddress(row.file);
   const { source, edits } = row;
+  const src = local || (source?.kind === 'upload' ? source.path : render?.preview ?? '');
   const active = split ? platforms.find(p => p.key === tab) : undefined;
   const current = active?.key ?? SHARED;
   const fields = active?.fields ?? shared;
   const preview = active ?? platforms.find(p => p.key === shown) ?? platforms[0];
   const posted = render?.postedTo ?? [];
+  const tiktoks = posts.filter(p => p.key === 'tiktok');
   const of = (field: Problem['field']) => problems.filter(p => p.field === field && !p.missing);
 
   const edit = (patch: Partial<Fields>) => change({ edits: { ...edits, [current]: { ...edits[current], ...patch } } });
@@ -95,16 +99,13 @@ export function Editor({ row, composed, problems, known, tags, at, free, zone, h
     const { body: _, ...own } = edits[current] ?? {};
     change({ edits: Object.keys(own).length ? { ...edits, [current]: own } : without(current) });
   }
-  function toggle(id: string) {
-    change({ selected: row.selected.includes(id) ? row.selected.filter(other => other !== id) : [...row.selected, id] });
-  }
 
   const loose = known.destinations.some(d => d.brandId === null) || row.brandKey === NONE;
   // A brand has one channel on each platform. Only channels without a brand can be many, and need their names.
   const named = new Set(channels.map(c => platform(c.identifier).key)).size < channels.length;
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain @4xl/main:flex-row @4xl/main:overflow-hidden">
     <div className="flex shrink-0 flex-col border-b bg-card p-4 @4xl/main:w-[51%] @4xl/main:overflow-y-auto @4xl/main:border-r @4xl/main:border-b-0 @4xl/main:px-8 @4xl/main:py-5">
-      <Stage src={local || (source?.kind === 'upload' ? source.path : render?.preview ?? '')} name={shared.title || 'Your video'} posts={platforms} shown={preview}
+      <Stage src={src} onSeconds={seconds => setLength({ src, seconds })} name={shared.title || 'Your video'} posts={platforms} shown={preview}
         onShow={key => { setShown(key); if (active) setTab(key); }} cover={row.cover} onCover={cover => change({ cover })} onCoverBusy={onCoverBusy} onReplace={onReplace} locked={locked} />
     </div>
 
@@ -125,7 +126,7 @@ export function Editor({ row, composed, problems, known, tags, at, free, zone, h
               const why = barred(channel, posted), on = posts.some(p => p.channel === channel), { name } = platform(channel.identifier);
               return <Button key={channel.id} variant={on ? 'secondary' : 'ghost'} aria-pressed={on} disabled={!!why || (!on && posts.length >= MAX_CHANNELS)}
                 aria-label={`${name}, ${account(channel)}${why ? `. ${why}` : ''}`} title={`${name}, ${account(channel)}${why ? `. ${why}` : ''}`}
-                className={cn('min-w-9', !on && 'opacity-50')} onClick={() => toggle(channel.id)}>
+                className={cn('min-w-9', !on && 'opacity-50')} onClick={() => change(toggle(row, channel))}>
                 <PlatformIcon identifier={channel.identifier} size={16} />{named && <span className="max-w-36 truncate">{account(channel)}</span>}
               </Button>;
             })}
@@ -170,6 +171,15 @@ export function Editor({ row, composed, problems, known, tags, at, free, zone, h
           <Message>{of('when').map(p => p.text).join(' ')}</Message>
         </Field>
 
+        {tiktoks.length > 0 && <section aria-label="TikTok">
+          <h2 className="mb-1.5 font-medium">TikTok</h2>
+          {tiktoks.length > 1 ? <p className="text-muted-foreground">Each of these channels gets a TikTok draft. To post directly, choose only one TikTok channel.</p>
+            : <TikTokFields key={tiktoks[0].channel.id} channel={tiktoks[0].channel.id} value={row.options.tiktok} onChange={tiktok => change({ options: { ...row.options, tiktok } })}
+              madeWithAi={extras.madeWithAi} onMadeWithAi={ai => change({ ai })} seconds={length?.src === src ? length.seconds : null}
+              // Any change also clears why sending failed, so only tell what is new.
+              onLimit={why => { if (why !== row.tiktokLimit) change({ tiktokLimit: why }); }} disabled={locked} />}
+        </section>}
+
         <div><Options row={row} composed={composed} products={known.products} tags={tags} change={change} split={split} onSplit={() => {
           // Closing the tabs keeps what each platform says of its own.
           setSplit(!split);
@@ -187,7 +197,9 @@ export function Editor({ row, composed, problems, known, tags, at, free, zone, h
               {row.pending ? <><span className="flex-1" /><span className="text-muted-foreground">Not confirmed</span><CircleDashed size={14} className="text-muted-foreground" aria-hidden /></>
                 : !post ? <><span className="flex-1" />{channel.reconnect && !channel.disabled ? <Link href={brand ? `/brands/${brand.id}` : '/brands'} className="font-medium text-primary hover:underline">Reconnect</Link> : <span className="text-muted-foreground">{why ?? 'Left out'}</span>}</>
                 : wrong ? <><span className="min-w-0 flex-1 truncate text-destructive" title={wrong.text}>{wrong.text}</span><CircleAlert size={14} className="shrink-0 text-destructive" aria-hidden /></>
-                : <><span className="min-w-0 flex-1 truncate text-muted-foreground">{contents(post, !!edits[key])}</span>
+                : <><span className="min-w-0 flex-1 truncate text-muted-foreground">
+                  {/* TikTok takes no text with a draft. */}
+                  {key === 'tiktok' && !extras.options.tiktok ? 'Only the video' : contents(post, !!edits[key])}</span>
                   <span className="truncate text-muted-foreground max-md:hidden">{optionSummary(key, extras)}</span><Check size={14} className="shrink-0 text-muted-foreground" aria-hidden /></>}
             </li>;
           })}</ul>
@@ -200,7 +212,7 @@ export function Editor({ row, composed, problems, known, tags, at, free, zone, h
 /** 'Title, caption, 3 hashtags' */
 function contents({ key, fields, caption, text }: Post, own: boolean) {
   const tags = hashtagCount(text);
-  const words = [key !== 'instagram' && fields.title.trim() && 'title', caption && (key === 'youtube' ? 'description' : 'caption'), tags > 0 && `${tags} ${tags === 1 ? 'hashtag' : 'hashtags'}`, own && 'its own text'].filter(Boolean).join(', ');
+  const words = [hasTitle(key) && fields.title.trim() && 'title', caption && (key === 'youtube' ? 'description' : 'caption'), tags > 0 && `${tags} ${tags === 1 ? 'hashtag' : 'hashtags'}`, own && 'its own text'].filter(Boolean).join(', ');
   return words ? words[0].toUpperCase() + words.slice(1) : 'Only the video';
 }
 
@@ -216,8 +228,9 @@ function Words({ fields, active, platforms, title, caption, onChange, rewriting 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const targets = active ? [active] : platforms;
-  const titled = targets.filter(p => p.key !== 'instagram');
+  const titled = targets.filter(p => hasTitle(p.key));
   const key = active?.key;
+  const opening = !!active && !hasTitle(active.key);
   const tightest = targets.reduce<Post | undefined>((worst, p) =>
     !worst || p.text.length / captionLimit(p.key) > worst.text.length / captionLimit(worst.key) ? p : worst, undefined);
   const instagram = targets.find(p => p.key === 'instagram');
@@ -226,9 +239,9 @@ function Words({ fields, active, platforms, title, caption, onChange, rewriting 
   const wrong = caption.filter(p => !active || p.platform === key);
   return <>
     {(active || titled.length > 0 || !targets.length) && <Field>
-      <Label text={key === 'instagram' ? 'Opening line' : 'Title'} htmlFor="title" over={fields.title.trim().length > 100}
+      <Label text={opening ? 'Opening line' : 'Title'} htmlFor="title" over={fields.title.trim().length > 100}
         detail={`${!active && titled.length < targets.length && titled.length ? `${titled.map(p => platform(p.key).name).join(' and ')}, ` : ''}${fields.title.trim().length} of 100`} />
-      <Input id="title" className="h-(--control-lg) md:text-base" placeholder={key === 'instagram' ? 'Optional' : undefined} aria-invalid={title.length > 0 || undefined} value={fields.title} onChange={e => onChange({ title: e.target.value })} />
+      <Input id="title" className="h-(--control-lg) md:text-base" placeholder={opening ? 'Optional' : undefined} aria-invalid={title.length > 0 || undefined} value={fields.title} onChange={e => onChange({ title: e.target.value })} />
       <Message>{title.filter(p => !active || p.platform === key).map(p => p.text).join(' ')}</Message>
     </Field>}
     <Field>

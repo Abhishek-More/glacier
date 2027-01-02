@@ -1,12 +1,13 @@
 import 'server-only';
-import { and, eq, gte, inArray, isNull, lt, sql, type Db, type Tx } from '@glacier/database';
+import { and, gte, inArray, isNull, lt, sql, type Db, type Tx } from '@glacier/database';
 import { accounts, posts as postTable, publisher_health } from '@glacier/database/schema';
 import { readQueueHealth } from '@glacier/publisher';
 import { cache } from 'react';
-import { read } from './data';
+import { isRelease, read } from './data';
 import { demoChannels, demoPosts } from './demo';
 import { today } from './format';
 import type { PostOptions } from './post-options';
+import { SENT_DRAFT, sentDraft } from './post-rules';
 import type { Tone } from '../components/bits';
 import { isDemo } from './session';
 
@@ -35,7 +36,7 @@ export type Post = {
   started: boolean;
   /** Changes with every save, so nobody saves over a change they haven't seen. */
   version: string;
-  /** Instagram has none. */
+  /** Instagram and TikTok have none. */
   title: string;
   visibility: 'public' | 'unlisted' | 'private';
   madeWithAi: boolean;
@@ -122,7 +123,7 @@ export async function publishedPosts(channelIds: string[], from: Date, to: Date)
   const rows = await read(async tx => tx.select({
     id: p.id, account: p.account_id, at: p.publish_at, title: p.title, caption: sql<string>`case when ${p.title} = '' then left(${p.caption}, 600) else '' end`,
     url: p.release_url, releaseId: p.release_id, videoId: p.video_id, media: p.media_url,
-  }).from(p).where(and(inArray(p.account_id, channelIds), eq(p.state, 'published'), gte(p.publish_at, from), lt(p.publish_at, to))));
+  }).from(p).where(and(inArray(p.account_id, channelIds), isRelease, gte(p.publish_at, from), lt(p.publish_at, to))));
   return rows.map(({ account, at, caption, ...row }) => ({ ...row, integration: { id: account }, at: at.getTime(), title: row.title || excerpt(caption).slice(0, 160) }));
 }
 export const publishedById = async (ids: string[]) => (await postsById(ids)).filter(released).map(published);
@@ -133,7 +134,8 @@ export async function postsById(ids: string[]) {
   return read(async tx => (await tx.execute<Row>(sql`${postRows} where p.id = any(${sql.param(ids)}::text[]) order by p.publish_at, p.id`)).map(toPost));
 }
 
-export const released = (post: Post) => post.state === 'PUBLISHED';
+/** Whether it is out. A draft sent to the TikTok app isn't. */
+export const released = (post: Post) => post.state === 'PUBLISHED' && !sentDraft(post);
 export const recentReleases = async () => (await settle(posts(today())))?.filter(released) ?? [];
 
 /** A failing source degrades a panel instead of failing the page. */
@@ -156,4 +158,5 @@ export const POST_STATE = {
   PUBLISHED: ['Published', 'neutral'],
   ERROR: ['Failed', 'danger'],
 } as const;
-export const postStatus = (post: Post): readonly [string, Tone] => post.needsApproval ? ['Needs approval', 'warning'] : POST_STATE[post.state];
+export const postState = (post: Post): readonly [string, Tone] => sentDraft(post) ? [SENT_DRAFT, 'neutral'] : POST_STATE[post.state];
+export const postStatus = (post: Post): readonly [string, Tone] => post.needsApproval ? ['Needs approval', 'warning'] : postState(post);

@@ -1,8 +1,9 @@
 import 'server-only';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { googleClient, metaApp, saveAccount, saveMetaApp, seal, unseal, type Platform } from '@glacier/accounts';
+import { googleClient, metaApp, saveAccount, saveMetaApp, seal, tiktokClient, unseal, type Platform } from '@glacier/accounts';
 import { and, eq, isNull, refusal, sql } from '@glacier/database';
 import { accounts, channels, niches } from '@glacier/database/schema';
+import { tiktokCreator } from '@glacier/publisher';
 import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { moveToBrand, noRoom } from './brands';
@@ -11,7 +12,7 @@ import { systemDb } from './db';
 import { session } from './session';
 import { cookie, publicOrigin } from './studio';
 
-type Provider = 'google' | 'meta';
+type Provider = 'google' | 'meta' | 'tiktok';
 type Keys = { id: string; secret: string };
 type Found = Omit<Parameters<typeof saveAccount>[1], 'workspace_id' | 'platform'>;
 type Result = 'saved' | 'cancelled' | 'expired' | 'owner' | 'permissions' | 'none' | 'setup' | 'used' | 'other' | 'full' | 'failed';
@@ -21,10 +22,16 @@ type Target = { kind: 'brand' | 'channel'; id: string };
 type Outcome = { result: Result; brand?: string; pick?: string };
 
 const CONNECT = 'glacier-connect';
-/** The addresses saved in Google's and Meta's settings, so they stay. */
+/** The addresses saved in Google's, Meta's and TikTok's settings, so they stay. */
 const CALLBACK = '/channels/callback';
 const PICK = 'glacier-pick';
 const GRAPH = 'https://graph.facebook.com/v27.0';
+/** Where people sign in, and what the app's id is called there. */
+const DIALOG: Record<Provider, { url: string; id: string }> = {
+  google: { url: 'https://accounts.google.com/o/oauth2/v2/auth', id: 'client_id' },
+  meta: { url: 'https://www.facebook.com/v27.0/dialog/oauth', id: 'client_id' },
+  tiktok: { url: 'https://www.tiktok.com/v2/auth/authorize/', id: 'client_key' },
+};
 const SIGN_IN: Record<Platform, { provider: Provider; scopes: string[] }> = {
   youtube: { provider: 'google', scopes: [
     'https://www.googleapis.com/auth/youtube.force-ssl', 'https://www.googleapis.com/auth/yt-analytics.readonly',
@@ -37,6 +44,7 @@ const SIGN_IN: Record<Platform, { provider: Provider; scopes: string[] }> = {
     'instagram_basic', 'instagram_content_publish', 'instagram_manage_comments', 'instagram_manage_insights',
     'pages_show_list', 'pages_read_engagement', 'business_management',
   ] },
+  tiktok: { provider: 'tiktok', scopes: ['user.info.basic', 'video.publish', 'video.upload'] },
 };
 
 const isPlatform = (value: string): value is Platform => Object.hasOwn(SIGN_IN, value);
@@ -45,6 +53,7 @@ const isPlatform = (value: string): value is Platform => Object.hasOwn(SIGN_IN, 
 async function appKeys(provider: Provider, workspace: string): Promise<Keys | null> {
   if (!/^[0-9a-f]{64}$/i.test(process.env.TOKEN_KEY ?? '')) return null;
   if (provider === 'google') return googleClient();
+  if (provider === 'tiktok') return tiktokClient();
   const app = await metaApp(systemDb(), workspace);
   return app?.id ? app : null;
 }
@@ -67,7 +76,7 @@ export async function addMetaApp(workspace_id: string, { id, secret }: Keys): Pr
   return '';
 }
 
-/** GET /channels/connect/[platform]?brand= or ?channel=: sends the owner to Google or Meta with a one-time state cookie. */
+/** GET /channels/connect/[platform]?brand= or ?channel=: sends the owner to Google, Meta or TikTok with a one-time state cookie. */
 export async function startConnection(request: NextRequest, platform: string) {
   if (!isPlatform(platform)) return new Response('Not found', { status: 404 });
   const origin = publicOrigin(request.headers);
@@ -88,11 +97,13 @@ export async function startConnection(request: NextRequest, platform: string) {
   const state = randomBytes(16).toString('hex');
   const options: Record<string, string> = provider === 'google'
     ? { scope: scopes.join(' '), access_type: 'offline', prompt: 'consent select_account' }
+    // Without disable_auto_auth, TikTok skips its page and returns with the account of last time.
+    : provider === 'tiktok' ? { scope: scopes.join(','), disable_auto_auth: '1' }
     // Without rerequest, Meta never asks again for a permission that was turned off once.
     : { scope: scopes.join(','), auth_type: 'rerequest' };
-  const dialog = new URL(provider === 'google' ? 'https://accounts.google.com/o/oauth2/v2/auth' : 'https://www.facebook.com/v27.0/dialog/oauth');
+  const dialog = new URL(DIALOG[provider].url);
   dialog.search = new URLSearchParams({
-    client_id: keys.id, redirect_uri: `${origin}${CALLBACK}/${provider}`, response_type: 'code', state, ...options,
+    [DIALOG[provider].id]: keys.id, redirect_uri: `${origin}${CALLBACK}/${provider}`, response_type: 'code', state, ...options,
   }).toString();
   const response = NextResponse.redirect(dialog);
   response.cookies.set(CONNECT, `${state}:${platform}:${workspace}:${target}`, { ...cookie(origin), path: CALLBACK, maxAge: 600 });
@@ -101,7 +112,7 @@ export async function startConnection(request: NextRequest, platform: string) {
 
 /** GET /channels/callback/[provider]: stores the channel that came back, then returns to its brand with the outcome. */
 export async function finishConnection(request: NextRequest, provider: string) {
-  if (provider !== 'google' && provider !== 'meta') return new Response('Not found', { status: 404 });
+  if (!Object.hasOwn(DIALOG, provider)) return new Response('Not found', { status: 404 });
   const origin = publicOrigin(request.headers);
   // The state cookie is the CSRF check: the provider's redirect carries no Origin header.
   const [state = '', platform = '', workspace = '', target = ''] = (request.cookies.get(CONNECT)?.value ?? '').split(':');
@@ -134,9 +145,10 @@ async function connect(request: NextRequest, origin: string, started: { state: s
   if (!keys) return { result: 'setup' };
 
   try {
-    const grant = { code, client_id: keys.id, client_secret: keys.secret, redirect_uri: `${origin}${CALLBACK}/${provider}` };
+    const grant = { code, [DIALOG[provider].id]: keys.id, client_secret: keys.secret, redirect_uri: `${origin}${CALLBACK}/${provider}` };
     const token = provider === 'meta' ? await metaSignIn(grant, platform, keys) : '';
-    const found = token === null ? null : provider === 'meta' ? await metaAccounts(token, platform, keys) : await youtubeChannels(grant);
+    const found = token === null ? null : provider === 'meta' ? await metaAccounts(token, platform, keys)
+      : provider === 'tiktok' ? await tiktokAccount(grant) : await youtubeChannels(grant);
     if (!found) return { result: 'permissions' };
     if (!found.length) return { result: 'none' };
 
@@ -150,7 +162,7 @@ async function connect(request: NextRequest, origin: string, started: { state: s
     }
     const free = found.filter(a => !known.get(a.external_id)?.brand);
     if (!free.length) return { result: 'used' };
-    // Google's own dialog already asked which channel.
+    // Google's own dialog already asked which channel, and a TikTok sign-in is one account.
     if (found.length === 1 || !token) return { result: await place(workspace, platform, target.id, free[0]) };
     return { result: 'saved', pick: seal(token, pickOwner(workspace, platform, target.id), 'access') };
   } catch (error) {
@@ -235,6 +247,26 @@ async function youtubeChannels(grant: Record<string, string>): Promise<Found[] |
     external_id: id, name: snippet.title, username: snippet.customUrl?.replace(/^@/, '') ?? '', picture: snippet.thumbnails?.default?.url ?? '',
     accessToken: token.access_token, expiresAt, refreshToken,
   }));
+}
+
+/** The account that signed in to TikTok, or null if a permission was left off. */
+async function tiktokAccount(grant: Record<string, string>): Promise<Found[] | null> {
+  const token = await json<{ access_token?: string; expires_in?: number; refresh_token?: string; scope?: string }>('https://open.tiktokapis.com/v2/oauth/token/', {
+    method: 'POST', body: new URLSearchParams({ ...grant, grant_type: 'authorization_code' }),
+  });
+  // Errors can come with HTTP 200.
+  if (!token.access_token || !token.expires_in) throw new Error('TikTok refused the sign-in.');
+  const { access_token: accessToken, refresh_token: refreshToken } = token;
+  const expiresAt = new Date(Date.now() + token.expires_in * 1000);
+  const granted = token.scope?.split(',') ?? [];
+  if (!refreshToken || !SIGN_IN.tiktok.scopes.every(scope => granted.includes(scope))) return null;
+  const { data } = await json<{ data?: { user?: { open_id?: string; display_name?: string; avatar_url?: string } } }>(
+    'https://open.tiktokapis.com/v2/user/info/?fields=open_id,avatar_url,display_name', { headers: { Authorization: `Bearer ${accessToken}` } });
+  const user = data?.user;
+  if (!user?.open_id) throw new Error('TikTok didn’t say whose sign-in this is.');
+  // Only this call has the handle, and it also fails for an account that can't post right now.
+  const username = await tiktokCreator(accessToken, AbortSignal.timeout(20_000)).then(creator => creator.username, () => '');
+  return [{ external_id: user.open_id, name: user.display_name || username || 'TikTok', username, picture: user.avatar_url ?? '', accessToken, expiresAt, refreshToken }];
 }
 
 type Page = {

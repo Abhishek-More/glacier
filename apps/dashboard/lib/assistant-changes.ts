@@ -7,15 +7,15 @@ import type { CommentFields } from '../app/comments/actions';
 import type { SaveInput } from '../app/publishing/actions';
 import { MAX_CHANNELS, MAX_FIRST_COMMENT, REPEATS, type PublishInput } from '../app/publishing/new/types';
 import { ALERTS, type AlertSettings } from './alerts';
-import { brandOf, state, text, tool, type Directory } from './assistant-tools';
+import { brandOf, NO_COMMENTS, onlyPosts, state, text, tool, type Directory } from './assistant-tools';
 import { brandSettings, type Brand } from './brands';
 import { MAX_REPLY, type ChangeView, type Upload } from './chat';
 import { accounts, commentControl, seenSettings, sharedSettings, type Mode } from './comments';
 import { alertSettings, read } from './data';
-import { platform, zoneLabel } from './format';
+import { hasTitle, platform, postsOnly, zoneLabel } from './format';
 import { captionLimit, postCopy, tagList } from './hashtags';
 import { PostOptions } from './post-options';
-import { LEAD_MS, mayChange, postProblem, type Operation } from './post-rules';
+import { LEAD_MS, mayChange, postProblem, tiktokDraft, type Operation } from './post-rules';
 import { postingTimes } from './posting-times';
 import { publishableRenders, type PublishRequest } from './publish';
 import { channels, postsById, type Post } from './posts';
@@ -47,7 +47,11 @@ const MAX_POSTS = 20;
 export const OFFERED = { card: 'Shown below your reply. Nothing has changed yet.' };
 const LOCAL = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
 export const TIME = text('In the workspace’s time zone, YYYY-MM-DDTHH:MM.');
-export const PLATFORMS = z.array(z.enum(['YouTube', 'Facebook', 'Instagram'])).nullable().describe('Only these platforms. Null for all.');
+export const PLATFORMS = z.array(z.enum(['YouTube', 'Facebook', 'Instagram', 'TikTok'])).nullable().describe('Only these platforms. Null for all.');
+/** What a card says about a post that TikTok gets as a draft. */
+export const TO_TIKTOK = { label: 'TikTok', to: 'Goes to the TikTok app as a draft, to finish there' };
+/** For both descriptions of post_video. */
+export const TIKTOK_RULE = 'TikTok only gets the video as a draft in its app, where the operator finishes and posts it.';
 
 /** Reads and writes times on the workspace's clock, which `label` names. */
 export async function clocks() {
@@ -133,7 +137,7 @@ export const names = (brands: Directory) => brands.map(b => b.name).join(', ');
 /** What Compose offers beyond the chat's own fields. Only /mcp has these; the chat leaves them out. Null keeps the default, or what a saved post has. */
 export const EXTRAS = {
   tags: z.array(z.string()).nullable().describe('Names of existing tags, only used inside Glacier. Replaces the ones a saved post has. Null leaves them.'),
-  first_comment: text(`Posted under the video once it is out, up to ${MAX_FIRST_COMMENT} characters. Empty uses the brand's approved one.`),
+  first_comment: text(`Posted under the video once it is out, up to ${MAX_FIRST_COMMENT} characters. Empty uses the brand's approved one. Not on TikTok.`),
   cover: z.object({
     ref: z.string().describe('upload:... from upload_file.'), at_ms: z.number().int().min(0).nullable().describe('The moment in the video this picture shows. Instagram uses it. Null for a picture that is not in the video.'),
   }).nullable().describe('Null leaves the cover as it is.'),
@@ -149,14 +153,14 @@ export type Extras = z.infer<z.ZodObject<typeof EXTRAS>>;
 /** Only for new posts. */
 export const NEW_EXTRAS = {
   ...EXTRAS,
-  per_platform: z.array(z.object({ platform: z.enum(['YouTube', 'Facebook', 'Instagram']), title: text('Null for the shared one.'), caption: text('Null for the shared one.'), hashtags: text('Null for the shared ones.') }))
+  per_platform: z.array(z.object({ platform: z.enum(['YouTube', 'Facebook', 'Instagram', 'TikTok']), title: text('Null for the shared one.'), caption: text('Null for the shared one.'), hashtags: text('Null for the shared ones.') }))
     .nullable().describe('Different words on some platforms.'),
   repeat: z.object({ every_days: z.literal([1, 7, 14, 28]), times: z.number().int().min(2).max(12).describe('How many posts in all, with the first.') }).nullable()
     .describe('Posts an uploaded video again at the same time of day. Not for library videos.'),
 };
 type NewExtras = z.infer<z.ZodObject<typeof NEW_EXTRAS>>;
 
-/** A post's platform settings with these changes. A setting at the platform's default is left out. */
+/** A post's platform settings with these changes. A setting at the platform's default is left out. What a person chose for TikTok stays, and nothing here can choose it. */
 export function mergeOptions(now: PostOptions, { youtube_tags, notify_subscribers, made_for_kids, collaborators, share_to_feed }: Partial<Extras>) {
   const some = (list: string[]) => list.length ? list : undefined;
   const next: Complete<PostOptions> = {
@@ -165,6 +169,7 @@ export function mergeOptions(now: PostOptions, { youtube_tags, notify_subscriber
     kids: made_for_kids == null ? now.kids : made_for_kids || undefined,
     collaborators: collaborators ? some(collaborators.map(name => name.trim().replace(/^@/, ''))) : now.collaborators,
     feed: share_to_feed == null ? now.feed : share_to_feed ? undefined : false,
+    tiktok: now.tiktok,
   };
   const { data, error } = PostOptions.safeParse(next);
   return data ? { options: data } : { error: error!.issues[0].message };
@@ -233,6 +238,7 @@ export const CHANGE_TOOLS = {
       const items: NonNullable<ChangeView['items']> = [];
       const changes: (Action & { type: 'posts' })['posts'] = [];
       const skipped: string[] = [];
+      let drafts = false;
       for (const [i, { ref, time }] of wanted.entries()) {
         const found = all[i];
         if (found?.kind !== 'posts' || !('channels' in found.item)) return { error: `Unknown post ${ref}. Use list_posts first.` };
@@ -251,6 +257,7 @@ export const CHANGE_TOOLS = {
           else skipped.push(`${item.title}, ${platform(channel.platform).name}: ${why}`);
         }
         if (!picked.length) continue;
+        drafts ||= picked.some(tiktokDraft);
         const { said, ...change } = step(action, picked[0], at, local);
         items.push({ title: item.title, detail: [...new Set(picked.map(p => p.integration.name))].join(', '), preview: item.preview, platforms: picked.map(p => p.integration.providerIdentifier), ...change });
         changes.push(...picked.map(p => ({ id: p.id, date: p.publishDate, ...(at && { at: at.toISOString() }), platform: p.integration.providerIdentifier, title: item.title, said })));
@@ -266,7 +273,8 @@ export const CHANGE_TOOLS = {
           confirm: many ? ['move', 'approve', 'cancel'].includes(action) ? `${button} ${items.length} posts` : `${button} (${items.length})`
             : action === 'move' ? `Move to ${first.to}` : action === 'cancel' ? 'Cancel post' : button,
           note: action === 'cancel' ? "This deletes the post. It can't be undone." : action === 'draft' ? "It won't go out until you approve it again."
-            : action === 'restart' ? 'If the first try did reach the platform, this posts it twice. Check there first.' : undefined,
+            : action === 'restart' ? 'If the first try did reach the platform, this posts it twice. Check there first.'
+            : drafts && action !== 'move' ? 'TikTok gets it as a draft, to finish in the TikTok app.' : undefined,
         },
       });
       return { ...OFFERED, posts: items.map(({ preview: _, ...i }) => i), ...(skipped.length && { left_out: skipped }) };
@@ -301,11 +309,11 @@ export const CHANGE_TOOLS = {
   post_video: tool({
     doing: 'Preparing the post', did: 'Prepared the post',
     needs: 'contributor',
-    about: "Offers to post a finished video from list_videos that isn't scheduled yet, or a video the operator attached. For a contributor it is always a draft for approval. Null time picks the brand's next free time. Null title, caption and hashtags use the video's own with the brand's defaults. Call once per video.",
+    about: `Offers to post a finished video from list_videos that isn't scheduled yet, or a video the operator attached. For a contributor it is always a draft for approval. ${TIKTOK_RULE} Null time picks the brand's next free time. Null title, caption and hashtags use the video's own with the brand's defaults. Call once per video.`,
     input: z.object({
       ref: z.string().describe('A video ref from list_videos, or an attached one, such as u1.'), brand: text('Brand or channel name for an attached video, which needs one. Null for the others.'), when: z.enum(['schedule', 'now', 'draft']), time: TIME, platforms: PLATFORMS,
       title: text('Up to 100 characters. An attached video needs one.'), caption: text('Without hashtags.'), hashtags: text('Separated by spaces.'),
-      made_with_ai: z.boolean().nullable().describe("Whether AI made the video, which Instagram and YouTube may label. Only set it when the operator says so. Null repeats the brand's last Instagram post."),
+      made_with_ai: z.boolean().nullable().describe("Whether AI made the video, which Instagram, YouTube and TikTok may label. Only set it when the operator says so. Null repeats the brand's last Instagram post."),
     }),
     async run({ ref, brand: wanted, when: asked, time, platforms, title, caption, hashtags, made_with_ai, ...rest }, { refs, uploads, slots, brands, offer }) {
       const extras: Partial<NewExtras> = rest, { per_platform, repeat, visibility, first_comment } = extras;
@@ -328,7 +336,7 @@ export const CHANGE_TOOLS = {
       const brand = setup.find(b => b.id === render?.brandId);
       if (!render || !brand) return { error: "This video can't be posted from here, or it was already posted." };
       const accounts = brands.find(b => b.id === brand.id)?.accounts.map(a => a.id) ?? [];
-      const targets = live.filter(c => accounts.includes(c.id) && ['youtube', 'facebook', 'instagram'].includes(platform(c.identifier).key)
+      const targets = live.filter(c => accounts.includes(c.id) && ['youtube', 'facebook', 'instagram', 'tiktok'].includes(platform(c.identifier).key)
         && !c.disabled && !c.reconnect && !render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier)).slice(0, MAX_CHANNELS);
       if (!targets.length) {
         const posted = live.filter(c => accounts.includes(c.id) && render.postedTo.includes(c.id) && onPlatform(platforms, c.identifier));
@@ -347,7 +355,7 @@ export const CHANGE_TOOLS = {
       const destinations = targets.map(c => {
         const { key, name: network } = platform(c.identifier), own = per_platform?.find(p => p.platform === network);
         const words = own?.caption?.trim() ?? body;
-        return { id: c.id, network, limit: captionLimit(key), title: key === 'instagram' ? '' : (own?.title ?? name).trim(), caption: words,
+        return { id: c.id, network, limit: captionLimit(key), title: hasTitle(key) ? (own?.title ?? name).trim() : '', caption: words,
           hashtags: own ? tagList(own.hashtags ?? hashtags ?? copy.hashtags, words).join(' ') : tags, visibility: visibility ?? 'public' as const, options: set.options };
       });
       const whole = (d: { caption: string; hashtags: string }) => [d.caption, d.hashtags].filter(Boolean).join('\n\n');
@@ -358,8 +366,9 @@ export const CHANGE_TOOLS = {
       const madeWithAi = made_with_ai ?? brand.made_with_ai;
       // YouTube is only told when AI made it.
       const told = ['instagram', ...(madeWithAi ? ['youtube'] : [])].filter(key => targets.some(c => platform(c.identifier).key === key)).map(key => platform(key).name);
+      const drafts = targets.filter(c => postsOnly(c.identifier)).length, direct = drafts < targets.length;
       // Someone who attached a video in the chat sees it on the card. An app only names an upload, so the approval has to say which file it is.
-      const rows = [...(upload && ref.trim().startsWith('upload:') ? [{ label: 'File', to: upload.name }] : []), ...(repeat ? [{ label: 'Repeats', to: `${REPEATS[repeat.every_days]}, ${repeat.times} times` }] : []), ...extraRows(extras)];
+      const rows = [...(upload && ref.trim().startsWith('upload:') ? [{ label: 'File', to: upload.name }] : []), ...(repeat ? [{ label: 'Repeats', to: `${REPEATS[repeat.every_days]}, ${repeat.times} times` }] : []), ...(drafts ? [TO_TIKTOK] : []), ...extraRows(extras)];
       offer({
         targets: [`video:${id}`],
         action: { type: 'publish', title: name, input: {
@@ -371,8 +380,8 @@ export const CHANGE_TOOLS = {
           items: [{ title: name, detail: [...new Set(targets.map(c => c.name))].join(', '), preview: render.preview, platforms: targets.map(c => c.identifier),
             ...when === 'now' ? { to: 'Now' } : when === 'draft' ? { to: 'Draft', day: `${longDate.format(at)}, ${clock.format(at)}` } : { to: clock.format(at), day: `${longDate.format(at)}, ${label}` } }],
           text: per_platform?.length ? destinations.map(d => `${d.network}: ${[d.title, whole(d)].filter(Boolean).join('\n')}`).join('\n\n') : full,
-          ...(rows.length && { rows }), confirm: editor ? { now: 'Publish now', draft: 'Save draft', schedule: 'Schedule' }[when] : 'Save for approval', dismiss: 'Not now',
-          note: [when === 'now' && 'It goes out publicly right away.', !editor && 'It goes out once an editor or the owner approves it.',
+          ...(rows.length && { rows }), confirm: editor ? { now: direct ? 'Publish now' : 'Send now', draft: 'Save draft', schedule: 'Schedule' }[when] : 'Save for approval', dismiss: 'Not now',
+          note: [when === 'now' && direct && `It goes out publicly right away${drafts ? ', except on TikTok' : ''}.`, !editor && 'It goes out once an editor or the owner approves it.',
             told.length > 0 && `${told.join(' and ')} ${told.length > 1 ? 'are' : 'is'} told it was ${madeWithAi ? '' : 'not '}made with AI.`].filter(Boolean).join(' ') || undefined,
         },
       });
@@ -418,7 +427,7 @@ export const CHANGE_TOOLS = {
       const times = next.times && [...new Set(next.times)].sort();
       const rows = brandRows(brand, { ...next, times });
       const settings = asked ? await accounts(brand.id) : [], shared = sharedSettings(settings);
-      if (asked && !shared) return { error: 'This brand has no channel with comment settings yet. They appear within 15 minutes of connecting one.' };
+      if (asked && !shared) return { error: onlyPosts(brand) ? NO_COMMENTS : 'This brand has no channel with comment settings yet. They appear within 15 minutes of connecting one.' };
       // All four together say what every channel should have, whatever each has now.
       if (asked && asked < 4 && !shared!.same) return { error: `The channels of ${brand.name} still have different comment settings. The operator has to save them once on [its page](/brands/${brand.id}).` };
       const fields = rows.length > 0;

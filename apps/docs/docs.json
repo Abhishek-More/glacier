@@ -3,7 +3,7 @@
   "theme": "mint",
   "version": 2,
   "name": "Glacier",
-  "description": "Schedule videos to YouTube, Facebook and Instagram, answer comments in one inbox and see how your posts perform.",
+  "description": "Schedule videos to YouTube, Facebook, Instagram and TikTok, answer comments in one inbox and see how your posts perform.",
   "colors": {
     "primary": "#2455e6",
     "light": "#8aa6ff",
@@ -58,6 +58,7 @@
               "connect/youtube",
               "connect/facebook",
               "connect/instagram",
+              "connect/tiktok",
               "connect/reconnect-or-disconnect",
               "connect/connection-problems"
             ]

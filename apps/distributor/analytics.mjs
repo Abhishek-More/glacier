@@ -1,6 +1,6 @@
 import { claimChannel, finishChannel, RateLimit, throttle } from '@glacier/accounts/jobs';
 import { accessToken } from '@glacier/accounts';
-import { and, eq, getColumns, isNull, max, reason, refusal, sql } from '@glacier/database';
+import { and, eq, getColumns, inArray, isNull, max, reason, refusal, sql } from '@glacier/database';
 import { accounts as connections, audience, native_posts, youtube_daily } from '@glacier/database/schema';
 import * as facebook from './facebook.mjs';
 import { cleanup, tick } from './history.mjs';
@@ -20,13 +20,17 @@ const LANES = 10;
 const latest = (db, column, filter) =>
   sql`${db.select({ at: max(column) }).from(column.table).where(and(eq(column.table.integration_id, connections.id), filter))}`.mapWith(column);
 
-/** The ones that waited longest first, so when a run is too short for all of them, the next one starts with the rest. */
+/**
+ * The ones that waited longest first, so when a run is too short for all of them, the next one starts with the rest.
+ * Leaves out TikTok, which Glacier only posts to.
+ */
 const connected = db => db.select({
   ...getColumns(connections),
   reported_at: latest(db, youtube_daily.synced_at, sql`${youtube_daily.day} > current_date - 60`),
   listed_at: latest(db, native_posts.listed_at),
   audience_at: latest(db, audience.synced_at),
-}).from(connections).where(and(eq(connections.disabled, false), eq(connections.reconnect, false), isNull(connections.disconnected_at)))
+}).from(connections).where(and(inArray(connections.platform, Object.keys(platforms)),
+  eq(connections.disabled, false), eq(connections.reconnect, false), isNull(connections.disconnected_at)))
   .orderBy(sql`${connections.followers_at} nulls first`, connections.id);
 
 /**
