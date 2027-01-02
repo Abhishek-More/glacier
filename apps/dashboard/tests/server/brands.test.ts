@@ -73,6 +73,8 @@ function tiktok(answer: (form: URLSearchParams) => object | Promise<object>) {
     expect(origin).toBe('https://open.tiktokapis.com');
     if (pathname === '/v2/oauth/token/') {
       const form = init!.body as URLSearchParams;
+      // TikTok turns down the charset that fetch adds by itself.
+      if (new Request(input, init).headers.get('content-type') !== 'application/x-www-form-urlencoded') return Response.json({ error: 'invalid_request' });
       asked.push(form);
       return Response.json(await answer(form));
     }

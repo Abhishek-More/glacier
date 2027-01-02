@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { googleClient, metaApp, saveAccount, saveMetaApp, seal, tiktokClient, unseal, type Platform } from '@glacier/accounts';
+import { googleClient, metaApp, saveAccount, saveMetaApp, seal, TIKTOK_FORM, tiktokClient, unseal, type Platform } from '@glacier/accounts';
 import { and, eq, isNull, refusal, sql } from '@glacier/database';
 import { accounts, channels, niches } from '@glacier/database/schema';
 import { tiktokCreator } from '@glacier/publisher';
@@ -166,9 +166,9 @@ async function connect(request: NextRequest, origin: string, started: { state: s
     if (found.length === 1 || !token) return { result: await place(workspace, platform, target.id, free[0]) };
     return { result: 'saved', pick: seal(token, pickOwner(workspace, platform, target.id), 'access') };
   } catch (error) {
-    // Only the status or the kind of error: messages can quote the response, which holds tokens.
+    // Only the status, TikTok's error code or the kind of error: messages can quote the response, which holds tokens.
     const { name, cause } = refusal(error) ?? error as Error;
-    console.error(`Connecting ${platform} failed:`, typeof cause === 'number' ? cause : name);
+    console.error(`Connecting ${platform} failed:`, typeof cause === 'number' || typeof cause === 'string' ? cause : name);
     return { result: 'failed' };
   }
 }
@@ -251,11 +251,11 @@ async function youtubeChannels(grant: Record<string, string>): Promise<Found[] |
 
 /** The account that signed in to TikTok, or null if a permission was left off. */
 async function tiktokAccount(grant: Record<string, string>): Promise<Found[] | null> {
-  const token = await json<{ access_token?: string; expires_in?: number; refresh_token?: string; scope?: string }>('https://open.tiktokapis.com/v2/oauth/token/', {
-    method: 'POST', body: new URLSearchParams({ ...grant, grant_type: 'authorization_code' }),
+  const token = await json<{ access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; error?: string }>('https://open.tiktokapis.com/v2/oauth/token/', {
+    method: 'POST', headers: TIKTOK_FORM, body: new URLSearchParams({ ...grant, grant_type: 'authorization_code' }),
   });
   // Errors can come with HTTP 200.
-  if (!token.access_token || !token.expires_in) throw new Error('TikTok refused the sign-in.');
+  if (!token.access_token || !token.expires_in) throw new Error('TikTok refused the sign-in.', { cause: token.error });
   const { access_token: accessToken, refresh_token: refreshToken } = token;
   const expiresAt = new Date(Date.now() + token.expires_in * 1000);
   const granted = token.scope?.split(',') ?? [];

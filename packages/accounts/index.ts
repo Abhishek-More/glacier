@@ -70,6 +70,8 @@ export function tiktokClient(): { id: string; secret: string } | null {
   const { TIKTOK_CLIENT_KEY: id, TIKTOK_CLIENT_SECRET: secret } = process.env;
   return id && secret ? { id, secret } : null;
 }
+/** For TikTok's token endpoint. fetch would add a charset by itself, which TikTok calls a malformed request. */
+export const TIKTOK_FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
 
 // The secret is tied to its workspace and app, like a token to its account.
 const appOwner = (workspace_id: string, app_id: string): Owner => ({ workspace_id, platform: 'facebook', external_id: app_id });
@@ -175,7 +177,7 @@ async function renewTikTok(db: Db, account: Account): Promise<string> {
     if (now.access_token && lasts(now.access_expires_at)) return now;
 
     const response = await fetch('https://open.tiktokapis.com/v2/oauth/token/', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
+      method: 'POST', headers: TIKTOK_FORM, redirect: 'error', signal: AbortSignal.timeout(20_000),
       body: new URLSearchParams({
         client_key: client.id, client_secret: client.secret, grant_type: 'refresh_token', refresh_token: unseal(now.refresh_token, account, 'refresh'),
       }),
