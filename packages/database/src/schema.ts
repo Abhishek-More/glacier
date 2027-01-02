@@ -688,6 +688,7 @@ export const facebook_videos = pgTable.withRLS("facebook_videos", {
 	skip_percent: real(),
 	retention: real().array(),
 	details_at: timestamp({ withTimezone: true }),
+	gone: boolean().default(false).notNull(),
 }, (table) => [
 	index("facebook_videos_account").using("btree", table.integration_id.asc().nullsLast(), table.published_at.desc().nullsFirst()),
 
@@ -776,6 +777,7 @@ export const instagram_videos = pgTable.withRLS("instagram_videos", {
 	skip_percent: real(),
 	retention: real().array(),
 	details_at: timestamp({ withTimezone: true }),
+	gone: boolean().default(false).notNull(),
 }, (table) => [
 	index("instagram_videos_account").using("btree", table.integration_id.asc().nullsLast(), table.published_at.desc().nullsFirst()),
 
@@ -1350,6 +1352,7 @@ export const youtube_videos = pgTable.withRLS("youtube_videos", {
 	skip_percent: real(),
 	retention: real().array(),
 	details_at: timestamp({ withTimezone: true }),
+	gone: boolean().default(false).notNull(),
 }, (table) => [
 	index("youtube_videos_account").using("btree", table.integration_id.asc().nullsLast(), table.published_at.desc().nullsFirst()),
 

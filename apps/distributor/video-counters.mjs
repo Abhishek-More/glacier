@@ -32,7 +32,7 @@ export async function videoUpdates(db, platform, now, most) {
 /** Leaves the details as they are. */
 export function saveVideos(db, table, videos) {
   return db.insert(table).values(videos)
-    .onConflictDoUpdate({ target: table.post_id, set: incoming('integration_id', 'video_id', 'published_at', 'checked_at', 'views', 'likes', 'comments') });
+    .onConflictDoUpdate({ target: table.post_id, set: incoming('integration_id', 'video_id', 'published_at', 'checked_at', 'views', 'likes', 'comments', 'gone') });
 }
 
 /** Fills in what was read. Anything missing keeps its last value. */

@@ -87,18 +87,34 @@ async function followers(db, account, now) {
   await saveFollowers(db, account, statistics.hiddenSubscriberCount ? null : count(statistics.subscriberCount));
 }
 
+// Quotas are for all channels together, so another one wouldn't help.
+const refused = error => error.status === 401 || (error.status === 403 && !/quota|limit/i.test(error.reason ?? ''));
+
 /** Asks as the first of `accounts` that YouTube accepts, and drops the ones it refuses, such as a suspended channel. */
 async function asAny(accounts, resource, params) {
   for (;;) {
     try {
       return await data(accounts[0], resource, params);
     } catch (error) {
-      // Quotas are for all channels together, so another one wouldn't help.
-      const refused = error.status === 401 || (error.status === 403 && !/quota|limit/i.test(error.reason ?? ''));
-      if (!refused || accounts.length < 2) throw error;
+      if (!refused(error) || accounts.length < 2) throw error;
       accounts.shift();
     }
   }
+}
+
+/** The ids of the posts whose video is deleted. Other channels can't see a private video, so each channel is asked about its own. */
+async function deleted(accounts, missing) {
+  const gone = new Set();
+  for (const [id, posts] of Map.groupBy(missing, post => post.integration_id)) {
+    const answer = await data(accounts.find(account => account.id === id), 'videos', { part: 'id', id: posts.map(p => p.video_id).join(','), fields: 'items(id)' })
+      .catch(error => {
+        if (!refused(error)) throw error;
+      });
+    if (!answer) continue;
+    const kept = new Set(answer.items?.map(v => v.id));
+    for (const post of posts) if (!kept.has(post.video_id)) gone.add(post.post_id);
+  }
+  return gone;
 }
 
 /** The due videos of a workspace's channels, 50 to a request whichever channel they are on. */
@@ -109,9 +125,10 @@ export async function counters(db, accounts, updates) {
   let mismatched = 0;
   for (let i = 0; i < posts.length; i += 50) {
     const batch = posts.slice(i, i + 50);
-    const { items } = await asAny(readers, 'videos', { part: 'snippet,statistics,status', id: batch.map(p => p.video_id).join(','),
+    const { items = [] } = await asAny(readers, 'videos', { part: 'snippet,statistics,status', id: batch.map(p => p.video_id).join(','),
       fields: 'items(id,snippet(channelId,publishedAt),statistics(viewCount,likeCount,commentCount),status(privacyStatus))' });
     const videos = new Map(items.map(v => [v.id, v]));
+    const gone = await deleted(accounts, batch.filter(post => !videos.has(post.video_id)));
     const rows = batch.flatMap(post => {
       const video = videos.get(post.video_id);
       if (video && video.snippet.channelId !== channels.get(post.integration_id)) {
@@ -120,7 +137,7 @@ export async function counters(db, accounts, updates) {
       }
       // A removed/private video has no public counters. Don't turn missing values into zeroes.
       const stats = video?.status.privacyStatus === 'public' ? video.statistics : null;
-      return { ...post, published_at: stats ? new Date(video.snippet.publishedAt) : post.published_at,
+      return { ...post, gone: gone.has(post.post_id), published_at: stats ? new Date(video.snippet.publishedAt) : post.published_at,
         views: count(stats?.viewCount), likes: count(stats?.likeCount), comments: count(stats?.commentCount) };
     });
     if (rows.length) await saveVideos(db, youtube_videos, rows);
