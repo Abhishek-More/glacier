@@ -14,6 +14,7 @@ import { OptionRow, PlatformOptions, type Extras } from '../../components/post-o
 import { getJson } from '../../components/query';
 import { TagPicker } from '../../components/tag-picker';
 import { TikTokFields } from '../../components/tiktok-fields';
+import { YouTubeNotice } from '../../components/youtube-notice';
 import { useZone } from '../../components/zone';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -158,6 +159,7 @@ function Confirm({ ask, onClose, onDone }: { ask: Ask; onClose: () => void; onDo
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
     <DialogContent showCloseButton={false}>
       <DialogHeader><DialogTitle>{ask.title}</DialogTitle><DialogDescription>{ask.body}</DialogDescription></DialogHeader>
+      {['publish', 'retry', 'restart'].includes(ask.operation) && ask.posts.some(onYouTube) && <YouTubeNotice />}
       <Message>{error}</Message>
       <DialogFooter>
         <DialogClose disabled={pending} render={<Button variant="outline" />}>Keep as is</DialogClose>
@@ -174,6 +176,7 @@ const wordsOf = ({ title, caption, visibility, madeWithAi, options }: PostItem):
 };
 const captionOf = ({ body, hashtags }: Words) => [body.trim(), tagList(hashtags, body).join(' ')].filter(Boolean).join('\n\n');
 const isInstagram = (post: PostItem) => platform(post.channel.identifier).key === 'instagram';
+const onYouTube = (post: PostBrief) => platform(post.channel.identifier).key === 'youtube';
 /** An instant on the workspace's clock, as <input type="datetime-local"> takes it. */
 const local = (at: number, zone: string) => wall(at, zone).slice(0, 16).replace(' ', 'T');
 
@@ -393,6 +396,7 @@ function VideoEditor({ video, posts, brand, tags: allTags, editor, writer, canRe
 
     {(mine.length > 0 || writer) && <footer className="shrink-0 border-t bg-popover px-4 py-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5">
       <Message className="mb-2.5">{problem || error}</Message>
+      {open.some(onYouTube) && <YouTubeNotice className="mb-2.5" />}
       <div className="flex flex-wrap items-center gap-2">
         {writer && <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" aria-label="More" disabled={saving} />}><Ellipsis /></DropdownMenuTrigger>

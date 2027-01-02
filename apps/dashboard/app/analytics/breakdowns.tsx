@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { compact, platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
-import type { Brand, PageReport } from './model';
+import { ownNumber, type Brand, type PageReport } from './model';
 import { address } from './range';
 import { int, LG, MAIN, More, Note, NUM, Pager, pct, Printing, ROW, useMore, usePage, useSort } from './table';
 import { Videos } from './videos';
@@ -102,6 +102,7 @@ function Brands({ report }: { report: PageReport }) {
           </TableBody>
         </Table>
         <Note>
+          <p>{ownNumber(report)}</p>
           <div className="ml-auto"><Pager pages={pages} noun="brands" /></div>
         </Note>
       </div>
@@ -130,7 +131,7 @@ function Brands({ report }: { report: PageReport }) {
           ))}
         </ul>
         <More more={more} noun="brands" />
-        <Note><p>Lines show daily views over 14 days.</p></Note>
+        <Note><p>Lines show daily views over 14 days. {ownNumber(report)}</p></Note>
       </div>
     </>
   );

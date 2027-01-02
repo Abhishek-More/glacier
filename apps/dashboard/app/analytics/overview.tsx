@@ -8,7 +8,7 @@ import { Label } from '../../components/ui/label';
 import { RadioGroup, RadioGroupPill } from '../../components/ui/radio-group';
 import { compact } from '../../lib/format';
 import { cn } from '../../lib/utils';
-import { filterText, percentChange, type Metric, type PageReport, type Series, type Summary } from './model';
+import { filterText, ownNumber, percentChange, sources, type Metric, type PageReport, type Series, type Summary } from './model';
 import { span } from './range';
 import { TICK } from './retention';
 
@@ -180,6 +180,10 @@ export function Overview({ report }: { report: PageReport }) {
       {drawn && (byPost || chart.weekly || before?.every(v => v == null)) && <p className="mt-2 text-muted-foreground">
         {[byPost && 'These are all-time views, on the day each post went out.', chart.weekly && `Each ${bars ? 'bar' : 'point'} is a week.`,
           before?.every(v => v == null) && `Not every channel has numbers for ${against}.`].filter(Boolean).join(' ')}
+      </p>}
+      {accounts.length > 0 && metric === 'engagement' && <p className="mt-2 text-muted-foreground">{ownNumber(report)}</p>}
+      {metric === 'followers' && sources(report).includes('YouTube') && <p className="mt-2 text-muted-foreground">
+        YouTube only gives today’s total. Glacier estimates the earlier ones from the subscribers won and lost each day.
       </p>}
     </section>
   </div>;

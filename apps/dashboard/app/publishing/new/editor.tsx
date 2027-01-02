@@ -5,6 +5,7 @@ import { BrandMark, Message } from '../../../components/bits';
 import { PlatformIcon } from '../../../components/platform-icon';
 import { optionSummary } from '../../../components/post-options';
 import { TikTokFields } from '../../../components/tiktok-fields';
+import { YouTubeNotice } from '../../../components/youtube-notice';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -203,6 +204,7 @@ export function Editor({ row, composed, problems, known, tags, at, free, zone, h
                   <span className="truncate text-muted-foreground max-md:hidden">{optionSummary(key, extras)}</span><Check size={14} className="shrink-0 text-muted-foreground" aria-hidden /></>}
             </li>;
           })}</ul>
+          {posts.some(p => p.key === 'youtube') && <YouTubeNotice className="border-t pt-2.5" />}
         </section>}
       </div>
     </div>

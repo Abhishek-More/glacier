@@ -33,6 +33,7 @@ The operator checks the daily agenda, uploads videos and manages publishing. The
 - On TikTok, Glacier sends a TikTok draft unless a person chooses to post directly. Sending one is not publishing: the person still edits and posts it in the TikTok app, so never call it Published or count it as a publication. Call it a TikTok draft, because a draft in Glacier is an unscheduled post.
 - To post directly to TikTok, a person chooses its settings for that one post, such as who can see it. Nothing is filled in for them. A video in a bulk upload goes as a TikTok draft unless someone opens it and chooses otherwise. The chat and AI apps only send TikTok drafts.
 - Glacier has no comments, first comments or analytics from TikTok.
+- YouTube's rules forbid adding its numbers to another platform's, in any total, chart, ranking or AI answer. Numbers Glacier works out itself, such as engagement, have to say so. Every screen with a button that uploads to YouTube shows `YouTubeNotice`.
 - Platform analytics arrive at different times. Missing counts are not zero. Distinguish lifetime post totals from activity during a reporting period.
 
 ## Brand Commitments

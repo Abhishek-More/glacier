@@ -66,7 +66,7 @@ Review comments across all your brands in one inbox. Reply yourself, edit a sugg
 
 ### Compare performance
 
-Compare views, followers and engagement by brand, platform and video, including videos you posted without Glacier. See where viewers stop watching, then export it all as a spreadsheet or PDF.
+Compare views, followers and engagement by brand and video, on YouTube or on Facebook and Instagram, including videos you posted without Glacier. See where viewers stop watching, then export it all as a spreadsheet or PDF.
 
 ![Analytics: total views, daily views by brand and growth](docs/analytics.webp)
 

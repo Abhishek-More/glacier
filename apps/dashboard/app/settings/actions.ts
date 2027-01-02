@@ -1,8 +1,9 @@
 'use server';
 
+import { revokeYouTube } from '@glacier/accounts';
 import { and, eq, inArray, isNull, ne, reason, refusal, sql } from '@glacier/database';
 import { full, PLANS, type Plan } from '@glacier/database/plans';
-import { alert_settings, members, posts, workspaces } from '@glacier/database/schema';
+import { accounts, alert_settings, members, posts, workspaces } from '@glacier/database/schema';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { ALERTS } from '../../lib/alerts';
@@ -200,6 +201,8 @@ export async function removePerson(_: string, form: FormData): Promise<string> {
       // Locked, so the publisher can't start one of these while they are deleted.
       const waiting = await tx.select({ state: posts.state }).from(posts).where(and(eq(posts.workspace_id, id), inArray(posts.state, ['queued', 'publishing']))).for('update');
       if (waiting.some(p => p.state === 'publishing')) return 'busy';
+      const channels = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.workspace_id, id), isNull(accounts.disconnected_at)));
+      for (const channel of channels) await revokeYouTube(tx, channel.id);
       // First, so nobody keeps paying for a workspace that is gone.
       if (customer.stripe) await forgetCustomer(customer.stripe);
       // The cleanup queue survives the cascade. Remove retained stills with the workspace too.

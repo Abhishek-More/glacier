@@ -2,7 +2,8 @@ import 'server-only';
 import { z } from 'zod';
 import { loadReport } from '../app/analytics/report';
 import { loadInsights } from '../app/analytics/insights';
-import { MAX_DAYS, parseRange, shift, span } from '../app/analytics/range';
+import { sources, type Report } from '../app/analytics/model';
+import { MAX_DAYS, parseRange, shift, span, YOUTUBE } from '../app/analytics/range';
 import type { Offer } from './assistant-changes';
 import { forSale } from './billing';
 import { brandSettings, postedVideos, type Brand } from './brands';
@@ -133,6 +134,7 @@ export const REPORT = {
   brand: BRAND, platform: z.enum(['youtube', 'instagram', 'facebook']).nullable().describe('Null for all.'),
   tag: text('A post tag. Narrows posts only, not account totals. Null for all.'),
 };
+/** YouTube's numbers may not be added to another platform's, so without a platform there can be two reports: YouTube's, then the others'. */
 export async function reportFor({ from, to, brand, platform: network, tag }: z.infer<z.ZodObject<typeof REPORT>>, brands: Directory) {
   const days = await historyDays();
   // Without this, the last 30 days would pass for the days that were asked for.
@@ -142,12 +144,21 @@ export async function reportFor({ from, to, brand, platform: network, tag }: z.i
   const known = tag ? await tags() : [];
   const label = known.find(t => t.name.toLowerCase() === tag?.trim().toLowerCase());
   if (tag && !label) return { error: `No tag called ${tag}.${known.length ? ` There are: ${known.map(t => t.name).join(', ')}.` : ''}` };
-  const report = await loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today(), days), today(),
-    { brands: match ? [match.id] : [], platforms: network ? [network] : [], tag: label?.id ?? null });
-  if (!report) return { error: "The numbers can't be loaded right now." };
+  const load = (platforms: string[]) => loadReport(parseRange({ from: from ?? undefined, to: to ?? undefined }, today(), days), today(),
+    { brands: match ? [match.id] : [], platforms, tag: label?.id ?? null });
+  const first = await load(network ? [network] : []);
+  const others = network || !first?.options.platforms.includes(YOUTUBE) ? [] : first.options.platforms.filter(key => key !== YOUTUBE);
+  const second = others.length ? await load(others) : undefined;
+  if (!first || second === null) return { error: "The numbers can't be loaded right now." };
+  const reports = [first, ...second ? [second] : []].filter(r => r.accounts.length);
   // The report ignores a filter that names no connected account, which would pass off everything as the answer.
-  if ((match && !report.filter.brands.length) || (network && !report.filter.platforms.length) || !report.accounts.length) return { error: 'No connected accounts match that.' };
-  return { report };
+  if ((match && !first.filter.brands.length) || (network && !first.options.platforms.includes(network)) || !reports.length) return { error: 'No connected accounts match that.' };
+  return { reports };
+}
+/** An answer for each of the reports, or the only one by itself. */
+export async function apart<R extends Pick<Report, 'accounts'>>(reports: R[], answer: (report: R) => Promise<object>) {
+  const [first, second] = await Promise.all(reports.map(answer));
+  return second ? { youtube: first, other_platforms: second } : { platforms: sources(reports[0]), ...first };
 }
 
 /** `slots` are the free times already offered in this reply, so several videos don't land on the same one. */
@@ -241,31 +252,34 @@ export const TOOLS = {
   }),
   read_analytics: tool({
     doing: 'Checking the numbers', did: 'Checked the numbers',
-    about: 'Views, likes, comments, followers and engagement by brand and account, compared with the period before, plus the top posts with their all-time numbers, how tags compare, the best hours to post and what stands out. Days are UTC. Totals include today so far, but views_change_percent and the previous views, likes, comments, followers and engagement leave it out until it is over. Null means the platform has not reported it, not zero.',
+    about: 'Views, likes, comments, followers and engagement by brand and account, compared with the period before, plus the top posts with their all-time numbers, how tags compare, the best hours to post and what stands out. YouTube is answered apart from the other platforms: never add its numbers to theirs. Glacier works out engagement, trend, best_times and takeaways itself, so call them Glacier’s, never YouTube’s. Days are UTC. Totals include today so far, but views_change_percent and the previous views, likes, comments, followers and engagement leave it out until it is over. Null means the platform has not reported it, not zero.',
     input: z.object(REPORT),
     async run(input, { brands }) {
-      const { report, error } = await reportFor(input, brands);
-      if (!report) return { error };
-      const [insights, { when }] = await Promise.all([settle(loadInsights(report, today())), dates()]);
+      const { reports, error } = await reportFor(input, brands);
+      if (!reports) return { error };
+      const { when } = await dates();
       const round = (n: number | null) => n == null ? null : Math.round(n * 10) / 10;
-      const row = (r: typeof report.total) => ({ views: r.views, views_change_percent: round(r.change), likes: r.likes, comments: r.comments,
+      const row = (r: Report['total']) => ({ views: r.views, views_change_percent: round(r.change), likes: r.likes, comments: r.comments,
         followers_gained: r.followers, followers_lost: r.lost, followers_total: r.total, engagement_percent: round(r.engagement), posts: r.posts });
-      const { previous, youtube } = report;
-      return { period: report.period, compared_with: report.range.compare && span(report.range.compare), gaps: report.gaps, total: row(report.total),
-        previous: { views: previous.views, likes: previous.likes, comments: previous.comments, followers_gained: previous.followers, engagement_percent: round(previous.engagement), posts: previous.posts },
-        youtube_only: youtube && { shares: youtube.now.shares, watch_minutes: youtube.now.minutes, average_view_seconds: round(youtube.now.seconds) },
-        brands: report.brands.map(b => ({ brand: b.name, ...row(b) })),
-        accounts: report.accounts.map(a => ({ account: a.name, platform: platform(a.identifier).name, brand: a.brand, trend: a.momentum, ...row(a) })),
-        top_posts: report.posts.toSorted((a, b) => (b.views ?? -1) - (a.views ?? -1)).slice(0, 10).map(p => {
-          const account = report.accounts.find(a => a.id === p.channelId);
-          return { title: p.title, account: account?.name, platform: platform(account?.identifier ?? '').name, published: when(new Date(p.at)), link: p.library ?? p.url, posted_with_glacier: !p.outside,
-            tags: p.tags.map(id => report.options.tags.find(t => t.id === id)?.name), views: p.views, likes: p.likes, comments: p.comments, engagement_percent: round(p.engagement),
-            shares: p.shares, saves: p.saves, reach: p.reach, follows: p.follows, watch_seconds: p.watch, average_watch_seconds: round(p.average), average_percent_viewed: round(p.percent), skip_rate_percent: round(p.skip) };
-        }),
-        tags: report.tags.map(t => ({ tag: t.name, posts: t.posts, median_views: t.typical, engagement_percent: round(t.engagement), median_percent_viewed: round(t.percent) })),
-        best_times: insights && { clock: insights.times.zone, posts_needed: insights.times.needs, brands: insights.times.brands.map(b => ({ brand: b.name, posts: b.posts,
-          hours: b.times.map(t => ({ hour: t.time, more_views_percent: Math.round(100 * (t.lift - 1)), posts: t.posts })) })) },
-        takeaways: insights?.takeaways.map(t => `${t.title}. ${t.detail}`) };
+      return apart(reports, async report => {
+        const insights = await settle(loadInsights(report, today()));
+        const { previous, youtube } = report;
+        return { period: report.period, compared_with: report.range.compare && span(report.range.compare), gaps: report.gaps, total: row(report.total),
+          previous: { views: previous.views, likes: previous.likes, comments: previous.comments, followers_gained: previous.followers, engagement_percent: round(previous.engagement), posts: previous.posts },
+          ...(youtube && { shares: youtube.now.shares, watch_minutes: youtube.now.minutes, average_view_seconds: round(youtube.now.seconds) }),
+          brands: report.brands.map(b => ({ brand: b.name, ...row(b) })),
+          accounts: report.accounts.map(a => ({ account: a.name, platform: platform(a.identifier).name, brand: a.brand, trend: a.momentum, ...row(a) })),
+          top_posts: report.posts.toSorted((a, b) => (b.views ?? -1) - (a.views ?? -1)).slice(0, 10).map(p => {
+            const account = report.accounts.find(a => a.id === p.channelId);
+            return { title: p.title, account: account?.name, platform: platform(account?.identifier ?? '').name, published: when(new Date(p.at)), link: p.library ?? p.url, posted_with_glacier: !p.outside,
+              tags: p.tags.map(id => report.options.tags.find(t => t.id === id)?.name), views: p.views, likes: p.likes, comments: p.comments, engagement_percent: round(p.engagement),
+              shares: p.shares, saves: p.saves, reach: p.reach, follows: p.follows, watch_seconds: p.watch, average_watch_seconds: round(p.average), average_percent_viewed: round(p.percent), skip_rate_percent: round(p.skip) };
+          }),
+          tags: report.tags.map(t => ({ tag: t.name, posts: t.posts, median_views: t.typical, engagement_percent: round(t.engagement), median_percent_viewed: round(t.percent) })),
+          best_times: insights && { clock: insights.times.zone, posts_needed: insights.times.needs, brands: insights.times.brands.map(b => ({ brand: b.name, posts: b.posts,
+            hours: b.times.map(t => ({ hour: t.time, more_views_percent: Math.round(100 * (t.lift - 1)), posts: t.posts })) })) },
+          takeaways: insights?.takeaways.map(t => `${t.title}. ${t.detail}`) };
+      });
     },
   }),
   read_costs: tool({

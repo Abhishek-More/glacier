@@ -5,6 +5,8 @@ import { first as facebook } from '../../../distributor/facebook.mjs';
 import { counters } from '../../../distributor/youtube.mjs';
 import { MAX_DAYS, parseRange, shift } from '../../app/analytics/range';
 import { loadReport } from '../../app/analytics/report';
+import { directory, TOOLS, type Context } from '../../lib/assistant-tools';
+import { READS } from '../../lib/mcp-tools';
 import { as, db, team, type Person } from './people';
 
 /** Today in Pacific time, which the platforms count their days in. */
@@ -15,12 +17,13 @@ let owner: Person;
 const brands: Record<string, string> = {};
 
 /** A channel with `views` views and 10 likes on every day from 70 to `newest` days ago. Today has 5 views so far. */
-async function channel(brand: string, platform: 'youtube' | 'facebook', newest: number, views = 100) {
+async function channel(brand: string, platform: 'youtube' | 'facebook' | 'instagram', newest: number, views = 100, { workspace } = owner) {
   const name = `${brand}-${platform}`;
-  const [{ id }] = await db`insert into accounts (workspace_id, platform, external_id, name) values (${owner.workspace}, ${platform}, ${name}, ${name}) returning id`;
+  const [{ id }] = await db`insert into accounts (workspace_id, platform, external_id, name) values (${workspace}, ${platform}, ${name}, ${name}) returning id`;
   await db`insert into channels (niche_id, platform, integration_id) values (${brands[brand]}, ${platform}, ${id})`;
   const days = Array.from({ length: 71 - newest }, (_, i) => newest + i).map(n => ({ integration_id: id, day: ago(n), views: n ? views : 5, likes: n ? 10 : 0 }));
   if (platform === 'facebook') await db`insert into facebook_daily ${db(days)}`;
+  else if (platform === 'instagram') await db`insert into instagram_daily ${db(days)}`;
   else await db`insert into youtube_daily ${db(days.map(day => ({ ...day, shorts_engaged: 0, watch_minutes: 0, average_seconds: 0, comments: 0, shares: 0, subscribers_gained: 0, subscribers_lost: 0 })))}`;
 }
 
@@ -31,22 +34,23 @@ beforeAll(async () => {
     brands[name] = id;
   }
   await channel('mixed', 'facebook', 0);
-  await channel('mixed', 'youtube', 3);
+  await channel('mixed', 'instagram', 3);
   await channel('quick', 'facebook', 0);
   await channel('silent', 'facebook', 0);
-  await channel('silent', 'youtube', 20);
+  await channel('silent', 'instagram', 20);
   await channel('small', 'facebook', 0);
-  await channel('small', 'youtube', 3, 9);
+  await channel('small', 'instagram', 3, 9);
   await channel('tenth', 'facebook', 0, 90);
-  await channel('tenth', 'youtube', 3, 10);
+  await channel('tenth', 'instagram', 3, 10);
   await channel('two', 'facebook', 2, 8);
-  await channel('two', 'youtube', 3, 8);
+  await channel('two', 'instagram', 3, 8);
 });
 afterAll(() => { vi.useRealTimers(); });
 
-async function load(query: Record<string, string>, ...names: string[]) {
+/** Without a platform, a workspace with YouTube shows that. */
+async function load({ platform, ...query }: Record<string, string>, ...names: string[]) {
   const day = new Date().toISOString().slice(0, 10);
-  const report = await as(owner, () => loadReport(parseRange(query, day, MAX_DAYS), day, { brands: names.map(name => brands[name]), platforms: [], tag: null }));
+  const report = await as(owner, () => loadReport(parseRange(query, day, MAX_DAYS), day, { brands: names.map(name => brands[name]), platforms: platform ? [platform] : [], tag: null }));
   return report!;
 }
 type Loaded = Awaited<ReturnType<typeof load>>;
@@ -134,7 +138,7 @@ describe('videos deleted on the platform', () => {
     return { account: { id, external_id: external, token: external, followers_at: now },
       due: rows.map(row => ({ post_id: row.id, integration_id: id, video_id: row.release_id, published_at, details: false })) };
   }
-  const shown = async (brand: string) => (await load({ range: '7' }, brand)).videos.map(v => v.title).sort();
+  const shown = async (brand: string, platform = 'youtube') => (await load({ range: '7', platform }, brand)).videos.map(v => v.title).sort();
 
   /** YouTube with these videos. Only the channel itself sees a private one. */
   function youtube(videos: Record<string, { on: Posted; status: string }>, refuses?: Posted) {
@@ -212,6 +216,55 @@ describe('videos deleted on the platform', () => {
       }));
     });
     await facebook[0](collector, page.account, +now, page.due);
-    expect(await shown(`page ${name}`)).toEqual(expected);
+    expect(await shown(`page ${name}`, 'facebook')).toEqual(expected);
+  });
+});
+
+// Its API rules don't allow adding its numbers to another platform's, and ask to say which ones it didn't report.
+describe('YouTube’s numbers stay apart', () => {
+  let someone: Person;
+  beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T20:00:00Z') });
+    ({ owner: someone } = await team('apart'));
+    for (const name of ['both', 'only-facebook']) {
+      const [{ id }] = await db`insert into niches (workspace_id, slug, name, brand_name, voice) values (${someone.workspace}, ${name}, ${name}, ${name}, '') returning id`;
+      brands[name] = id;
+    }
+    await channel('both', 'youtube', 1, 100, someone);
+    await channel('both', 'facebook', 1, 1000, someone);
+    await channel('both', 'instagram', 1, 10, someone);
+    await channel('only-facebook', 'facebook', 1, 5, someone);
+  });
+  const report = (platforms: string[]) => as(someone, () => loadReport(parseRange({ from: ago(10), to: ago(1) }, TODAY, MAX_DAYS), TODAY, { brands: [], platforms, tag: null }));
+
+  test.each([
+    ['YouTube when nothing is picked', [], ['youtube'], 1000],
+    ['YouTube when it is picked with another one', ['youtube', 'facebook'], ['youtube'], 1000],
+    ['the others together', ['facebook', 'instagram'], ['facebook', 'facebook', 'instagram'], 10_150],
+    ['one of the others', ['instagram'], ['instagram'], 100],
+  ])('a report is about %s', async (_, picked, shown, views) => {
+    const { accounts, total, brands, chart } = (await report(picked))!;
+    expect(accounts.map(a => a.identifier).sort()).toEqual(shown);
+    expect(total.views).toBe(views);
+    expect(brands.reduce((sum, b) => sum + b.views!, 0)).toBe(views);
+    expect(chart.lines.views.reduce<number>((sum, v) => sum + (v ?? 0), 0)).toBe(views);
+  });
+
+  const days = { from: ago(10), to: ago(1), brand: null, platform: null, tag: null };
+  const ask = async (more = {}) => as(someone, async () => TOOLS.read_analytics.run({ ...days, ...more }, { brands: await directory() } as Context)) as Promise<Record<string, unknown>>;
+
+  test('the chat and AI apps get them apart too', async () => {
+    const both = await ask();
+    expect(both).toMatchObject({ youtube: { total: { views: 1000 } }, other_platforms: { total: { views: 10_150 } } });
+    expect(both).not.toHaveProperty('total');
+    expect(await ask({ platform: 'facebook' })).toMatchObject({ platforms: ['Facebook'], total: { views: 10_050 } });
+    expect(await ask({ brand: 'only-facebook' })).toMatchObject({ platforms: ['Facebook'], total: { views: 50 } });
+  });
+
+  test('exports name what Glacier worked out', async () => {
+    const files = await as(someone, async () => READS.export_analytics.run({ ...days, file: 'channels' }, { brands: await directory() } as Context)) as Record<string, { content: string }>;
+    expect(files.youtube.content).toContain('Engagement %, worked out by Glacier');
+    expect(files.youtube.content).not.toContain('facebook');
+    expect(files.other_platforms.content).not.toContain('youtube');
   });
 });

@@ -238,7 +238,7 @@ export const CHANGE_TOOLS = {
       const items: NonNullable<ChangeView['items']> = [];
       const changes: (Action & { type: 'posts' })['posts'] = [];
       const skipped: string[] = [];
-      let drafts = false;
+      let drafts = false, youtube = false;
       for (const [i, { ref, time }] of wanted.entries()) {
         const found = all[i];
         if (found?.kind !== 'posts' || !('channels' in found.item)) return { error: `Unknown post ${ref}. Use list_posts first.` };
@@ -258,6 +258,7 @@ export const CHANGE_TOOLS = {
         }
         if (!picked.length) continue;
         drafts ||= picked.some(tiktokDraft);
+        youtube ||= !['draft', 'cancel'].includes(action) && picked.some(p => platform(p.integration.providerIdentifier).key === 'youtube');
         const { said, ...change } = step(action, picked[0], at, local);
         items.push({ title: item.title, detail: [...new Set(picked.map(p => p.integration.name))].join(', '), preview: item.preview, platforms: picked.map(p => p.integration.providerIdentifier), ...change });
         changes.push(...picked.map(p => ({ id: p.id, date: p.publishDate, ...(at && { at: at.toISOString() }), platform: p.integration.providerIdentifier, title: item.title, said })));
@@ -269,7 +270,7 @@ export const CHANGE_TOOLS = {
       offer({
         targets: changes.map(p => `post:${p.id}`), action: { type: 'posts', operation, posts: changes },
         view: {
-          items, dismiss, danger: action === 'cancel',
+          items, dismiss, danger: action === 'cancel', youtube,
           confirm: many ? ['move', 'approve', 'cancel'].includes(action) ? `${button} ${items.length} posts` : `${button} (${items.length})`
             : action === 'move' ? `Move to ${first.to}` : action === 'cancel' ? 'Cancel post' : button,
           note: action === 'cancel' ? "This deletes the post. It can't be undone." : action === 'draft' ? "It won't go out until you approve it again."
@@ -380,7 +381,7 @@ export const CHANGE_TOOLS = {
           items: [{ title: name, detail: [...new Set(targets.map(c => c.name))].join(', '), preview: render.preview, platforms: targets.map(c => c.identifier),
             ...when === 'now' ? { to: 'Now' } : when === 'draft' ? { to: 'Draft', day: `${longDate.format(at)}, ${clock.format(at)}` } : { to: clock.format(at), day: `${longDate.format(at)}, ${label}` } }],
           text: per_platform?.length ? destinations.map(d => `${d.network}: ${[d.title, whole(d)].filter(Boolean).join('\n')}`).join('\n\n') : full,
-          ...(rows.length && { rows }), confirm: editor ? { now: direct ? 'Publish now' : 'Send now', draft: 'Save draft', schedule: 'Schedule' }[when] : 'Save for approval', dismiss: 'Not now',
+          youtube: destinations.some(d => d.network === 'YouTube'), ...(rows.length && { rows }), confirm: editor ? { now: direct ? 'Publish now' : 'Send now', draft: 'Save draft', schedule: 'Schedule' }[when] : 'Save for approval', dismiss: 'Not now',
           note: [when === 'now' && direct && `It goes out publicly right away${drafts ? ', except on TikTok' : ''}.`, !editor && 'It goes out once an editor or the owner approves it.',
             told.length > 0 && `${told.join(' and ')} ${told.length > 1 ? 'are' : 'is'} told it was ${madeWithAi ? '' : 'not '}made with AI.`].filter(Boolean).join(' ') || undefined,
         },

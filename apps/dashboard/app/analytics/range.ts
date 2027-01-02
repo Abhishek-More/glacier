@@ -83,6 +83,16 @@ export function toQuery(params: string | URLSearchParams): Query {
 export type Filter = { brands: string[]; platforms: string[]; tag: string | null };
 export const EVERYTHING: Filter = { brands: [], platforms: [], tag: null };
 
+export const YOUTUBE = 'youtube';
+/**
+ * The platforms one report covers, out of `all` connected ones. YouTube's rules don't allow adding its numbers to another
+ * platform's, so a report is either about YouTube or about the others. YouTube goes first when nobody chose.
+ */
+export function covered(all: string[], wanted: string[]) {
+  const picked = all.filter(key => wanted.includes(key)), shown = picked.length ? picked : all;
+  return shown.includes(YOUTUBE) ? [YOUTUBE] : shown;
+}
+
 /** Reads any number of ?brand= and ?platform=. */
 export function parseFilter(query: Query): Filter {
   const all = (value: Query[string]) => [value ?? []].flat();

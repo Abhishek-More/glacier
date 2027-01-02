@@ -9,28 +9,53 @@ import { PlatformIcon } from '../../components/platform-icon';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu';
+import { Views } from '../../components/views';
 import { platform } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { Dates } from './dates';
 import type { Report } from './model';
 import { useGo } from './query';
-import { parseFilter, parseRange, toQuery } from './range';
+import { address, covered, parseFilter, parseRange, toQuery, YOUTUBE } from './range';
 
 type Options = Report['options'];
 /** Brands listed before the rest are asked for. */
 const FEW = 5;
-const NONE = { brand: null, platform: null };
+const words = new Intl.ListFormat('en-US');
+
+/** The platforms besides YouTube, when both are connected. Their numbers can't be added to YouTube's, so each side has its own page. */
+const othersOf = ({ platforms }: Options) => {
+  const others = platforms.filter(key => key !== YOUTUBE);
+  return others.length < platforms.length ? others : [];
+};
+
+/** Switches between YouTube's numbers and the other platforms'. */
+export function Sides({ options }: { options: Options }) {
+  const params = useSearchParams();
+  const others = othersOf(options);
+  if (!others.length) return null;
+  return <Views label="Platforms" value={covered(options.platforms, params.getAll('platform'))[0] === YOUTUBE ? YOUTUBE : 'others'} items={[
+    { key: YOUTUBE, label: platform(YOUTUBE).name, href: address(params, { platform: YOUTUBE }) },
+    { key: 'others', label: words.format(others.map(key => platform(key).name)), href: address(params, { platform: others }) },
+  ]} />;
+}
 
 function useFilters(options: Options) {
   const [query, go, pending] = useGo();
   const wanted = parseFilter(toQuery(query));
   const flip = (list: string[], id: string) => list.includes(id) ? list.filter(one => one !== id) : [...list, id];
   // The address can name things that are gone.
-  const brands = options.brands.filter(b => wanted.brands.includes(b.id)), platforms = options.platforms.filter(p => wanted.platforms.includes(p));
+  const brands = options.brands.filter(b => wanted.brands.includes(b.id)), shown = covered(options.platforms, wanted.platforms);
+  // What can be picked on this side, and what is. All of it is the same as nothing picked.
+  const side = shown[0] === YOUTUBE ? [YOUTUBE] : options.platforms.filter(key => key !== YOUTUBE);
+  const platforms = shown.length < side.length ? shown : [];
   return {
-    query, go, pending, brands, platforms, count: brands.length + platforms.length,
+    query, go, pending, brands, side, platforms, count: brands.length + platforms.length,
+    clear: () => go({ brand: null, platform: side }),
     toggleBrand: (id: string) => go({ brand: flip(brands.map(b => b.id), id) }),
-    togglePlatform: (key: string) => go({ platform: flip(platforms, key) }),
+    togglePlatform: (key: string) => {
+      const next = flip(platforms, key);
+      go({ platform: next.length ? next : side });
+    },
   };
 }
 
@@ -52,7 +77,7 @@ export function ActiveFilters({ options }: { options: Options }) {
 
 export function FilterMenu({ options, today, days, shown }: { options: Options; today: string; days: number; shown: number }) {
   const filters = useFilters(options);
-  return <FilterFrame count={filters.count} busy={filters.pending} clear={() => filters.go(NONE)} done={`Show ${shown} ${shown === 1 ? 'brand' : 'brands'}`}>
+  return <FilterFrame count={filters.count} busy={filters.pending} clear={filters.clear} done={`Show ${shown} ${shown === 1 ? 'brand' : 'brands'}`}>
     <Choices options={options} today={today} days={days} filters={filters} />
   </FilterFrame>;
 }
@@ -60,7 +85,7 @@ export function FilterMenu({ options, today, days, shown }: { options: Options; 
 /** Each kind of filter shows once there is something to choose between. */
 function Choices({ options, today, days, filters }: { options: Options; today: string; days: number; filters: ReturnType<typeof useFilters> }) {
   const [every, setEvery] = useState(false);
-  const { query, go, brands, platforms, toggleBrand, togglePlatform } = filters;
+  const { query, go, brands, side, platforms, toggleBrand, togglePlatform } = filters;
   // One left over isn't worth a button.
   const folded = !every && options.brands.length > FEW + 1;
   const listed = folded ? options.brands.filter((b, i) => i < FEW || brands.includes(b)) : options.brands;
@@ -72,10 +97,10 @@ function Choices({ options, today, days, filters }: { options: Options; today: s
   const heading = 'mb-1 text-xs text-muted-foreground';
   return <div className="flex flex-col gap-3.5">
     <Dates range={parseRange(toQuery(query), today, days)} today={today} days={days} go={go} />
-    {options.platforms.length > 1 && <section aria-labelledby="filter-platform">
+    {side.length > 1 && <section aria-labelledby="filter-platform">
       <h3 id="filter-platform" className={heading}>Platform</h3>
       <div className="flex gap-2">
-        {options.platforms.map(key => <Button key={key} variant="outline" aria-pressed={platforms.includes(key)} onClick={() => togglePlatform(key)}
+        {side.map(key => <Button key={key} variant="outline" aria-pressed={platforms.includes(key)} onClick={() => togglePlatform(key)}
           className="h-(--row) min-w-0 flex-1 px-1 text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground">
           <PlatformIcon identifier={key} size={16} />{platform(key).name}
         </Button>)}

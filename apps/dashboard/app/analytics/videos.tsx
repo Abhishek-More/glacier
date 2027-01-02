@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useZone } from '../../components/zone';
 import { chartColor, clock, compact, platform, zoneLabel } from '../../lib/format';
 import { cn } from '../../lib/utils';
-import { sortVideos, type PageReport, type PostDetail, type PostNumber, type VideoOrder, type VideoRow } from './model';
+import { ownNumber, sortVideos, sources, type PageReport, type PostDetail, type PostNumber, type VideoOrder, type VideoRow } from './model';
 import { address, span } from './range';
 import { RetentionChart } from './retention';
 import { int, MAIN, More, Note, NUM, Pager, pct, Printing, ROW, useMore, usePage, useSort } from './table';
@@ -82,6 +82,7 @@ export function Videos({ report, videoCount, compose }: { report: PageReport; vi
   const wanted = Math.max((pages.page + 1) * pages.size, more.size);
   if (needed !== wanted) setNeeded(wanted);
   const [open, setOpen] = useState<VideoRow | null>(null);
+  const from = sources(report);
   if (!videos.length) return <Empty>No videos published {period}.</Empty>;
   return (
     <>
@@ -138,7 +139,7 @@ export function Videos({ report, videoCount, compose }: { report: PageReport; vi
       {failed && <p role="alert" className="border-t px-(--edge) py-2 text-center">These videos couldn’t be loaded. <Button variant="link" onClick={retry}>Try again</Button></p>}
       <Note>
         <p>
-          Views and engagement are all-time, added up across platforms.
+          These are all-time numbers{from.length > 1 && `, added up across ${from.join(' and ')}`}. {ownNumber(report)}
         </p>
         <div className="hidden @2xl:block"><Pager pages={pages} noun="videos" /></div>
       </Note>
@@ -195,7 +196,7 @@ function Details({ video, report, compose }: { video: VideoRow; report: PageRepo
         <dd className="text-base font-semibold">{n.text(post[n.key])}</dd>
       </div>)}
     </dl>
-    <p className="text-xs text-muted-foreground">{post.checked ? `All-time numbers, checked ${post.checked}.` : 'No numbers collected for this post yet.'}</p>
+    <p className="text-xs text-muted-foreground">{post.checked ? `All-time numbers, checked ${post.checked}. Glacier works out engagement itself.` : 'No numbers collected for this post yet.'}</p>
     {post.curve && <div className="border-t pt-4">
       <h3 className="mb-3 text-base font-semibold">Viewers still watching</h3>
       <RetentionChart curve={post.curve} />

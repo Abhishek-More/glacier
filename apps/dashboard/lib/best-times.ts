@@ -2,6 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { currentLinks } from './channel-mapping';
 import { read } from './data';
+import { platform } from './format';
 import { recentSamples, type Sample } from './native-analytics';
 import { channels } from './posts';
 import { zone } from './zone';
@@ -49,10 +50,16 @@ export function bestTimes(posts: Rated[], zone: string): BestTime[] {
 /** Every rated post of the workspace in the last WINDOW days. */
 export const ratedPosts = cache(async () => rate(await recentSamples(WINDOW), Date.now()));
 
-/** Brand id -> its best hours in the workspace's zone, best first. A brand without enough posts is left out. */
+/**
+ * Brand id -> its best hours in the workspace's zone, best first. A brand without enough posts is left out. YouTube's numbers may not
+ * be mixed with other platforms', so the side with more posts decides, and the other one only when that finds nothing.
+ */
 export async function brandBestTimes(): Promise<Map<string, { time: string; lift: number }[]>> {
   const [posts, live, local] = await Promise.all([ratedPosts(), channels(), zone()]);
   const links = await read(tx => currentLinks(tx, live));
-  return new Map([...Map.groupBy(posts, p => links.get(p.account)?.brandId ?? '')]
-    .map(([brand, own]) => [brand, bestTimes(own, local)] as const).filter(([brand, times]) => brand && times.length));
+  const youtube = new Set(live.filter(c => platform(c.identifier).key === 'youtube').map(c => c.id));
+  return new Map([...Map.groupBy(posts, p => links.get(p.account)?.brandId ?? '')].map(([brand, own]) => {
+    const sides = [...Map.groupBy(own, p => youtube.has(p.account)).values()].sort((a, b) => b.length - a.length);
+    return [brand, sides.map(side => bestTimes(side, local)).find(times => times.length) ?? []] as const;
+  }).filter(([brand, times]) => brand && times.length));
 }

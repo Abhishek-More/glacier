@@ -84,13 +84,13 @@ export async function backfilled(db, account, recent) {
 }
 
 /**
- * Deletes the numbers of accounts that are gone or were disconnected a week ago, and counters whose post is gone. An
- * expired sign-in keeps its history, except that YouTube allows 30 days without confirming access. Run it after the
- * YouTube readings, which confirm that.
+ * Deletes the numbers of accounts that are gone or were disconnected 6 days ago, because YouTube wants them gone within 7, and
+ * counters whose post is gone. An expired sign-in keeps its history, except that YouTube allows 30 days without confirming
+ * access. Run it after the YouTube readings, which confirm that.
  */
 export async function cleanup(db) {
   const kept = db.select({ id: accounts.id }).from(accounts).where(and(
-    or(isNull(accounts.disconnected_at), gt(accounts.disconnected_at, sql`now() - interval '7 days'`)),
+    or(isNull(accounts.disconnected_at), gt(accounts.disconnected_at, sql`now() - interval '6 days'`)),
     or(ne(accounts.platform, 'youtube'), sql`coalesce(${accounts.followers_at}, ${accounts.created_at}) > now() - interval '30 days'`),
   ));
   const videos = [youtube_videos, facebook_videos, instagram_videos];

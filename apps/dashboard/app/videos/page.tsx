@@ -8,7 +8,7 @@ import { FilterMenu, LinkMenu } from '../../components/filter-menu';
 import { Fresh, Shell, ShellLoading } from '../../components/shell';
 import { Views } from '../../components/views';
 import { library, studioPage, UUID, type Video } from '../../lib/data';
-import { ago, clock, compact } from '../../lib/format';
+import { ago, clock, compact, platform } from '../../lib/format';
 import { videoCounters } from '../../lib/native-analytics';
 import { recentReleases } from '../../lib/posts';
 import { isDemo } from '../../lib/session';
@@ -31,6 +31,11 @@ async function Loaded({ searchParams }: Pick<PageProps<'/videos'>, 'searchParams
 const LIMIT = 120;
 const STATS = ['views', 'likes', 'comments'] as const;
 type Totals = Record<typeof STATS[number], number | null>;
+/** By platform, because YouTube's numbers may not be added to another platform's. */
+type ByPlatform = Map<string, Totals>;
+/** The platform where a video has the most of something. */
+const best = (video: ByPlatform | undefined, metric: typeof STATS[number]) =>
+  [...video ?? []].flatMap(([name, { [metric]: amount }]) => amount == null ? [] : [{ name, amount }]).sort((a, b) => b.amount - a.amount)[0];
 const STATUSES = { rendered: 'Rendered', drafted: 'Drafted', scheduled: 'Scheduled', published: 'Published' } as const;
 const DAYS = { 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days' } as const;
 type Query = { q?: string; status?: string; brand?: string; days?: string; sort?: string };
@@ -66,22 +71,25 @@ const load = cache(async (searchParams: Search['searchParams']) => {
   const linked = published.filter(p => ids.has(p.id));
   for (const p of linked) ids.delete(p.id);
   const counters = await videoCounters(linked, [...ids]);
-  const totals = new Map<Video, Totals>();
+  const totals = new Map<Video, ByPlatform>();
   for (const video of list) {
     if (video.status !== 'published') continue;
-    const sums: Totals = { views: null, likes: null, comments: null };
+    const sums: ByPlatform = new Map();
     for (const id of new Set(video.post_ids)) {
       const counter = counters.get(id);
+      if (!counter?.platform) continue;
+      const { name } = platform(counter.platform), own = sums.get(name) ?? { views: null, likes: null, comments: null };
       for (const key of STATS) {
-        const n = counter?.[key];
-        if (n != null) sums[key] = (sums[key] ?? 0) + n;
+        const n = counter[key];
+        if (n != null) own[key] = (own[key] ?? 0) + n;
       }
+      sums.set(name, own);
     }
     totals.set(video, sums);
   }
   // Rank before the display limit. Stable sort keeps newest first for ties, including missing counts.
   if (rank) {
-    list.sort((a, b) => (totals.get(b)?.[metric] ?? -1) - (totals.get(a)?.[metric] ?? -1));
+    list.sort((a, b) => (best(totals.get(b), metric)?.amount ?? -1) - (best(totals.get(a), metric)?.amount ?? -1));
     if (list.length > LIMIT) list.length = LIMIT;
   }
   return { query, metric, demo, list, counts, brands, count, filtered, totals, empty: !filtered && !count };
@@ -130,15 +138,15 @@ async function Library({ searchParams }: Search) {
   const { query, metric = 'views', demo, list, counts, brands, count, filtered, totals, empty } = await load(searchParams);
   if (empty) return <Empty>No videos yet.</Empty>;
 
-  /** One count in view, all three on hover and for screen readers. */
+  /** The count of its best platform in view, all of them on hover and for screen readers. */
   function state(video: Video) {
     const sums = totals.get(video);
     if (!sums) return <VideoStatus video={video} />;
-    const amount = sums[metric];
-    const all = STATS.map(key => `${key}: ${sums[key]?.toLocaleString('en-US') ?? 'Unavailable'}`).join(', ');
+    const top = best(sums, metric);
+    const all = [...sums].map(([name, own]) => `${name}, ${STATS.map(key => `${key}: ${own[key]?.toLocaleString('en-US') ?? 'Unavailable'}`).join(', ')}`).join('. ');
     return <span title={all}>
-      <span aria-hidden>{amount == null ? 'Published' : `${compact(amount)} ${amount === 1 ? metric.slice(0, -1) : metric}`}</span>
-      <span className="sr-only">Published, {all}</span>
+      <span aria-hidden>{top ? `${compact(top.amount)} ${top.amount === 1 ? metric.slice(0, -1) : metric} on ${top.name}` : 'Published'}</span>
+      <span className="sr-only">Published{all && `. ${all}`}</span>
     </span>;
   }
 

@@ -46,7 +46,8 @@ export type VideoItem = {
   /** The library video it came from. */
   library: string | null;
   state: VideoState;
-  views: number | null;
+  /** By platform. YouTube's numbers may not be added to another platform's. */
+  views: { platform: string; count: number }[];
   posts: PostBrief[];
 };
 
