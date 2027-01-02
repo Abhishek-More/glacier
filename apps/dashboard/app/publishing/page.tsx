@@ -97,13 +97,16 @@ async function Publishing({ searchParams }: { searchParams: Search }) {
   // Brands without a channel or a post have nothing to show here.
   const listed = known.filter(b => b.channels.length || videos.some(v => v.brandId === b.id));
 
+  // Someone may be waiting to see these arrive. Without the timer, nothing will.
+  const sending = !clock?.stopped && loaded?.some(p => p.state === 'PUBLISHING' || (p.state === 'QUEUE' && Date.parse(p.publishDate) <= Date.now()));
+
   const header = <>
     {open && <RefreshButton />}
     {editor && <ManageTags tags={tags} />}
     {writer && <Button variant="outline" nativeButton={false} render={<Link href="/publishing/new" />}><Upload />Add videos</Button>}
   </>;
   return <Shell section="/publishing" header={header} flush>
-    <Refresh />
+    <Refresh every={sending ? 10_000 : undefined} />
     <div className="flex flex-col gap-3 border-b px-4 py-3 empty:hidden md:px-5">
       <Access />
       {clock?.stopped && <TimerStopped />}

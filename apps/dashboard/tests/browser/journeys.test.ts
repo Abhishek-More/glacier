@@ -177,6 +177,36 @@ test('a video’s numbers can be tried again, and keep up with the page', async 
   await expect(page.getByRole('dialog').getByText('5,432')).toBeVisible();
 });
 
+test('a post that is tried again shows what became of it, without a reload', async ({ signIn, workspace }) => {
+  const [{ id: account }] = await db`select id from accounts where workspace_id = ${workspace.id} and platform = 'facebook'`;
+  const [{ id: post }] = await db`insert into posts (workspace_id, account_id, title, media_url, state, publish_at, error)
+    values (${workspace.id}, ${account}, 'Quiet feet', 'https://media.test/a.mp4', 'failed', now() - interval '1 minute', 'It broke.') returning id`;
+  const { page } = await signIn('editor');
+  await page.clock.install();
+  await page.goto('/publishing');
+  const panel = page.getByRole('dialog', { name: 'Crux Lab' });
+  await expect(async () => {
+    await page.getByRole('button', { name: /^Crux Lab, .* 1 video/ }).click({ timeout: 1000 });
+    await expect(panel).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  const again = async () => {
+    await panel.getByRole('button', { name: 'Try again' }).click();
+    await page.getByRole('dialog', { name: 'Try again' }).getByRole('button', { name: 'Try again' }).click();
+    await expect(panel.getByText('Trying it again.')).toBeVisible();
+    await expect(panel.getByText('Scheduled')).toBeVisible();
+  };
+  await again();
+  await db`update posts set state = 'failed', error = 'It broke again.' where id = ${post}`;
+  await page.clock.fastForward('00:11');
+  await expect(panel.getByText('It broke again.')).toBeVisible();
+  await expect(panel.getByText('Trying it again.')).toHaveCount(0);
+  await again();
+  await db`update posts set state = 'published', published_at = now() where id = ${post}`;
+  await page.clock.fastForward('00:11');
+  await expect(panel.getByText('Published', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Trying it again.')).toHaveCount(0);
+});
+
 test('a visitor sees the demo and can’t change it', async ({ page }) => {
   await page.goto('/publishing');
   await expect(page.getByText('Demo.')).toBeVisible();

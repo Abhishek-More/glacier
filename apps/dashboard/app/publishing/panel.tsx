@@ -50,7 +50,8 @@ export function Panel({ opened, open, onClosed, onOpen, dirty, view, brands, vid
   const router = useRouter();
   const phone = useIsMobile();
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [notice, setNotice] = useState('');
+  // With `sending`, it is about posts on their way and goes once all of them arrived or failed, because their rows say so then.
+  const [notice, setNotice] = useState<{ text: string; sending?: PostBrief[] } | null>(null);
   // The page refreshes by itself. Someone typing keeps the video as they found it, and saving is compared with that.
   const [frozen, setFrozen] = useState<VideoItem | null>(null);
   const brand = brands.find(b => b.id === opened.brandId)!;
@@ -59,13 +60,18 @@ export function Panel({ opened, open, onClosed, onOpen, dirty, view, brands, vid
   const own = videos.filter(v => v.brandId === opened.brandId && v.day === opened.day);
   const back = view === 'drafts' || view === 'failed' ? null : { brandId: opened.brandId, day: opened.day };
   const next = video ? own.findIndex(v => v.key === video.key) : -1;
-  const go = (to: Opened | null) => { setNotice(''); onOpen(to); };
-  function done(message: string, to: Opened | null = back) {
+  const told = notice && (!notice.sending || notice.sending.some(was => {
+    const now = videos.flatMap(v => v.posts).find(p => p.id === was.id);
+    // The same version means that the page hasn't caught up with the change yet.
+    return !now || now.version === was.version || now.state === 'QUEUE' || now.state === 'PUBLISHING';
+  }));
+  const go = (to: Opened | null) => { setNotice(null); onOpen(to); };
+  function done(message: string, to: Opened | null = back, sending?: PostBrief[]) {
     dirty.current = false;
     setFrozen(null);
     router.refresh();
     onOpen(to);
-    setNotice(message);
+    setNotice({ text: message, sending });
   }
   const arrow = (label: string, to: Opened | undefined) => <Button variant="ghost" size="icon-lg" aria-label={label} disabled={!to} onClick={() => go(to!)}>{label.startsWith('Prev') ? <ChevronLeft /> : <ChevronRight />}</Button>;
   const postOf = (v?: VideoItem) => v && { brandId: v.brandId, day: v.day, post: v.posts[0].id };
@@ -87,7 +93,7 @@ export function Panel({ opened, open, onClosed, onOpen, dirty, view, brands, vid
         {video && back && <span className="flex">{arrow('Previous video', postOf(own[next - 1]))}{arrow('Next video', postOf(own[next + 1]))}</span>}
         <Button variant="ghost" size="icon-lg" className="-mr-2" aria-label="Close" onClick={() => go(null)}><X /></Button>
       </header>
-      {notice && <p role="status" className="shrink-0 border-b px-4 py-2.5 font-medium md:px-5">{notice}</p>}
+      {told && <p role="status" className="shrink-0 border-b px-4 py-2.5 font-medium md:px-5">{notice.text}</p>}
       {video ? <OpenVideo key={video.posts.map(p => `${p.id}.${p.version}`).join()} video={video} brand={brand} tags={tags} editor={editor} writer={writer} canRewrite={canRewrite}
         onDirty={changed => {
           dirty.current = changed;
@@ -100,7 +106,10 @@ export function Panel({ opened, open, onClosed, onOpen, dirty, view, brands, vid
             <Plus />Add videos to {dayLabel(opened.day, { weekday: 'long' })}</Button></div>}
         </div>}
     </SheetContent>
-    {ask && <Confirm ask={ask} onClose={() => setAsk(null)} onDone={message => { setAsk(null); done(message); }} />}
+    {ask && <Confirm ask={ask} onClose={() => setAsk(null)} onDone={message => {
+      setAsk(null);
+      done(message, back, ['publish', 'retry', 'restart'].includes(ask.operation) ? ask.posts : undefined);
+    }} />}
   </Sheet>;
 }
 
