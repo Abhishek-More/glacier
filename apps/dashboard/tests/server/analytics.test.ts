@@ -1,5 +1,8 @@
 // What the analytics chart and its comparison make of days that aren't over or reported yet.
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { open } from '@glacier/database';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { first as facebook } from '../../../distributor/facebook.mjs';
+import { counters } from '../../../distributor/youtube.mjs';
 import { MAX_DAYS, parseRange, shift } from '../../app/analytics/range';
 import { loadReport } from '../../app/analytics/report';
 import { as, db, team, type Person } from './people';
@@ -79,5 +82,112 @@ describe.each([['in the afternoon', '2026-06-15T20:00:00Z'], ['in the evening', 
     const { chart } = await load({ range: '365' }, 'quick');
     expect(chart.weekly).toBe(true);
     expect(chart.lines.views.slice(-2)).toEqual([700, null]);
+  });
+});
+
+describe('videos deleted on the platform', () => {
+  const now = new Date('2026-06-15T20:00:00Z'), collector = open(db);
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now }); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  /** What the collector is given for a channel. */
+  type Posted = {
+    account: { id: string; external_id: string; token: string; followers_at: Date };
+    due: { post_id: string; integration_id: string; video_id: string; published_at: Date; details: boolean }[];
+  };
+  /** A new brand's channel with these posts out, named after their videos. */
+  async function posted(brand: string, platform: 'youtube' | 'facebook', videos: string[], days = 1): Promise<Posted> {
+    if (!brands[brand]) {
+      const [{ id }] = await db`insert into niches (workspace_id, slug, name, brand_name, voice) values (${owner.workspace}, ${brand}, ${brand}, ${brand}, '') returning id`;
+      brands[brand] = id;
+    }
+    const external = `${brand}-${platform}`, published_at = new Date(+now - days * 86_400_000);
+    await db`insert into accounts (workspace_id, platform, external_id, name) values (${owner.workspace}, ${platform}, ${external}, ${external}) on conflict do nothing`;
+    const [{ id }] = await db`select id from accounts where external_id = ${external}`;
+    await db`insert into channels (niche_id, platform, integration_id) values (${brands[brand]}, ${platform}, ${id}) on conflict do nothing`;
+    const rows = await db`insert into posts ${db(videos.map(video => ({ workspace_id: owner.workspace, account_id: id, title: video, media_url: `https://media.test/${video}.mp4`,
+      state: 'published', publish_at: published_at, published_at, release_id: video })))} returning id, release_id`;
+    return { account: { id, external_id: external, token: external, followers_at: now },
+      due: rows.map(row => ({ post_id: row.id, integration_id: id, video_id: row.release_id, published_at, details: false })) };
+  }
+  const shown = async (brand: string) => (await load({ range: '7' }, brand)).videos.map(v => v.title).sort();
+
+  /** YouTube with these videos. Only the channel itself sees a private one. */
+  function youtube(videos: Record<string, { on: Posted; status: string }>, refuses?: Posted) {
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const token = new Headers(init.headers).get('Authorization')!.slice(7);
+      if (token === refuses?.account.token) return Response.json({ error: { errors: [{ reason: 'forbidden' }] } }, { status: 403 });
+      const items = new URL(url).searchParams.get('id')!.split(',').flatMap(id => {
+        const video = videos[id];
+        if (!video || (video.status === 'private' && video.on.account.token !== token)) return [];
+        return { id, snippet: { channelId: video.on.account.external_id, publishedAt: '2026-06-14T20:00:00Z' }, statistics: { viewCount: '50', likeCount: '5', commentCount: '1' },
+          status: { privacyStatus: video.status } };
+      });
+      return Response.json(items.length ? { items } : {});
+    });
+  }
+  const collect = (...channels: Posted[]) => counters(collector, channels.map(c => c.account), new Map(channels.map(c => [c.account.id, c.due])));
+
+  test('YouTube: a deleted one leaves, a private or unlisted one stays', async () => {
+    const one = await posted('tube', 'youtube', ['kept', 'deleted', 'unlisted']), two = await posted('other', 'youtube', ['private']);
+    expect(await shown('tube')).toEqual(['deleted', 'kept', 'unlisted']);
+    youtube({ kept: { on: one, status: 'public' }, unlisted: { on: one, status: 'unlisted' }, private: { on: two, status: 'private' } });
+    await collect(one, two);
+    expect(await shown('tube')).toEqual(['kept', 'unlisted']);
+    expect(await shown('other')).toEqual(['private']);
+    expect((await load({ range: '7' }, 'tube')).total.posts).toBe(2);
+    // The same answer for a whole batch, which YouTube gives without a list.
+    youtube({});
+    await collect(two);
+    expect(await shown('other')).toEqual([]);
+    youtube({ private: { on: two, status: 'public' } });
+    await collect(two);
+    expect(await shown('other')).toEqual(['private']);
+  });
+
+  test('YouTube: nothing leaves when the channel’s own sign-in is refused', async () => {
+    const fine = await posted('fine', 'youtube', ['here']), suspended = await posted('suspended', 'youtube', ['unknown']);
+    youtube({ here: { on: fine, status: 'public' } }, suspended);
+    await collect(fine, suspended);
+    expect(await shown('suspended')).toEqual(['unknown']);
+  });
+
+  test('a deleted one that was posted without Glacier leaves too', async () => {
+    const channel = await posted('direct', 'youtube', ['ours']), { account: { id }, due: [{ published_at }] } = channel;
+    const outside = ['direct-kept', 'direct-deleted'].map(video_id => ({ id: `${id}:${video_id}`, integration_id: id, video_id, title: video_id, published_at }));
+    await db`insert into native_posts ${db(outside)}`;
+    channel.due.push(...outside.map(({ id: post_id, video_id }) => ({ post_id, integration_id: id, video_id, published_at, details: false })));
+    youtube({ ours: { on: channel, status: 'public' }, 'direct-kept': { on: channel, status: 'public' } });
+    await collect(channel);
+    expect(await shown('direct')).toEqual(['direct-kept', 'ours']);
+    expect((await load({ range: '7' }, 'direct')).total).toMatchObject({ posts: 2 });
+  });
+
+  test('a deleted one doesn’t count in the period before either', async () => {
+    await posted('before', 'youtube', ['now']);
+    const earlier = await posted('before', 'youtube', ['then', 'then-deleted'], 8);
+    await posted('before', 'youtube', ['first'], 30);
+    youtube({ then: { on: earlier, status: 'public' } });
+    await collect(earlier);
+    expect((await load({ range: '7' }, 'before')).previous.posts).toBe(1);
+  });
+
+  test.each([
+    ['leaves when the Page lists its others', { data: [{ id: '1' }] }, ['1']],
+    ['stays when the Page still lists it', { data: [{ id: '1' }, { id: '2' }] }, ['1', '2']],
+    ['stays when the Page lists nothing', { data: [] }, ['1', '2']],
+    ['stays when the Page may not list', { error: { code: 200 } }, ['1', '2']],
+  ])('Facebook: one that Meta can’t find %s', async (name, listing, expected) => {
+    const page = await posted(`page ${name}`, 'facebook', ['1', '2']);
+    vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+      const batch: { relative_url: string }[] = JSON.parse((init.body as URLSearchParams).get('batch')!);
+      return Response.json(batch.map(({ relative_url: path }) => {
+        const body = path.includes('/video_reels') ? listing : path.startsWith('1?')
+          ? { id: '1', from: { id: page.account.external_id }, created_time: '2026-06-14T20:00:00Z', published: true, views: 50 } : { error: { code: 100, error_subcode: 33 } };
+        return { code: 'error' in body ? 400 : 200, body: JSON.stringify(body) };
+      }));
+    });
+    await facebook[0](collector, page.account, +now, page.due);
+    expect(await shown(`page ${name}`)).toEqual(expected);
   });
 });

@@ -108,6 +108,16 @@ async function saveWindow(db, account, [insights, reach, follows]) {
   return rows.length > 0;
 }
 
+/**
+ * Whether a video Meta can't find is deleted. It says the same when the Page's permission is missing, so the Page also has to
+ * list its reels, without this one. An empty list proves nothing: Meta can leave out what it won't show.
+ */
+async function deletions(account) {
+  const [result] = await graph(account.token, [`${account.external_id}/video_reels?fields=id&limit=100`]);
+  const listed = new Set(answer(result)?.data?.map(reel => reel.id));
+  return video => listed.size > 0 && !listed.has(video.video_id);
+}
+
 async function page(db, account, now, posts) {
   const id = account.external_id, today = pacificDay(now);
   const numbers = hourly(account, now) ? [...window(id, back(today, 60), back(today, -1)), `${id}?fields=followers_count`] : [];
@@ -123,12 +133,12 @@ async function page(db, account, now, posts) {
     if (!await saveWindow(db, account, [views, reach, follows])) failed++;
   }
 
-  const videos = [];
+  const videos = [], missing = [];
   for (const [i, result] of media.entries()) {
     const item = answer(result), post = posts[i];
     // A removed post has no counters. Don't turn missing values into zeroes.
     if (item === null && JSON.parse(result.body).error.error_subcode === 33) {
-      videos.push({ ...post, details: false, views: null, likes: null, comments: null });
+      missing.push({ ...post, details: false, views: null, likes: null, comments: null });
       continue;
     }
     if (item?.id !== post.video_id || item.from?.id !== id) {
@@ -139,6 +149,10 @@ async function page(db, account, now, posts) {
       views: item.published ? count(item.views) : null,
       likes: item.published ? count(item.likes?.summary?.total_count) : null,
       comments: item.published ? count(item.comments?.summary?.total_count) : null });
+  }
+  if (missing.length) {
+    const deleted = await deletions(account);
+    videos.push(...missing.map(video => ({ ...video, gone: deleted(video) })));
   }
   if (videos.length) await saveVideos(db, facebook_videos, videos);
   await details(db, account, videos.filter(video => video.details));

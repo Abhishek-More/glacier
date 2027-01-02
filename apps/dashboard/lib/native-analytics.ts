@@ -50,6 +50,8 @@ export type VideoCounter = {
   post_id: string; integration_id: string; video_id: string; published_at: Date; checked_at: Date;
   views: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null;
   reach: number | null; follows: number | null; watch: number | null; average: number | null; percent: number | null; skip: number | null;
+  /** The platform confirmed the video is deleted. */
+  gone: boolean;
 };
 
 // The three have the same columns in the same order; see 045_insights.sql.
@@ -61,7 +63,7 @@ export async function videoCounters(posts: { id: string; integration: { id: stri
   if (!byId.size && !others.length) return new Map<string, VideoCounter>();
   const rows = await settle(read(async tx => tx.execute<VideoCounter>(sql`
     select post_id, integration_id, video_id, published_at, checked_at, views::float8, likes::float8, comments::float8, shares::float8, saves::float8,
-      reach::float8, follows::float8, watch_seconds::float8 as watch, average_seconds as average, average_percent as percent, skip_percent as skip
+      reach::float8, follows::float8, watch_seconds::float8 as watch, average_seconds as average, average_percent as percent, skip_percent as skip, gone
     from ${videos} videos where post_id = any(${sql.param([...byId.keys(), ...others])}::text[])`)));
   const counters = new Map<string, VideoCounter>();
   for (const row of rows ?? []) {
@@ -88,7 +90,7 @@ export const outsidePosts = (ids: string[], from: Date, to: Date) => read(async 
   ${outsideRows} and n.integration_id = any(${sql.param(ids)}::text[]) and n.published_at >= ${from} and n.published_at < ${to} order by n.published_at desc`)]);
 export const outsideById = (ids: string[]) => read(async tx => [...await tx.execute<OutsidePost>(sql`${outsideRows} and n.id = any(${sql.param(ids)}::text[])`)]);
 
-/** When posts went out in a span, by account, and when each account's first known post did. */
+/** When posts went out in a span, by account, without deleted ones, and when each account's first known post did. */
 export const postTimes = (ids: string[], from: Date, to: Date, tag: string | null) => read(async tx => {
   const all = sql`(select id, account_id, publish_at as at from posts where state = 'published'
     union all select n.id, n.integration_id, n.published_at from ${outside}) every`;
@@ -96,6 +98,7 @@ export const postTimes = (ids: string[], from: Date, to: Date, tag: string | nul
     tx.execute<{ account: string; at: Date }>(sql`select id as account, f.at from unnest(${sql.param(ids)}::text[]) id
       cross join lateral (select at from ${all} where account_id = id order by at limit 1) f`),
     tx.execute<{ account: string; at: Date }>(sql`select account_id as account, at from ${all} where account_id = any(${sql.param(ids)}::text[]) and at >= ${from} and at < ${to}
+      and not exists (select from ${videos} v where v.post_id = every.id and v.gone)
       ${tag ? sql`and exists (select from post_tags t where t.post_id = every.id and t.tag_id = ${tag})` : sql``}`),
   ]);
   return { first: new Map(first.map(row => [row.account, row.at])), times: Map.groupBy(times, row => row.account) };

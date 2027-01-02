@@ -135,7 +135,7 @@ type Scope = NonNullable<Awaited<ReturnType<typeof scopeOf>>>;
 /** The moments a range covers. Today only up to now. */
 const momentsOf = (range: Range) => ({ since: Date.parse(range.from), until: Math.min(Date.now(), Date.parse(range.to) + DAY - 1) });
 
-/** Every post of these channels in the range, newest first, with its numbers. */
+/** Every post of these channels in the range, newest first, with its numbers. Leaves out videos deleted on the platform. */
 async function postsOf({ ids, known, studio, tag, brandOf, nameOf }: Scope, range: Range) {
   const { since, until } = momentsOf(range);
   const span = [new Date(since), new Date(until + 1)] as const;
@@ -147,6 +147,7 @@ async function postsOf({ ids, known, studio, tag, brandOf, nameOf }: Scope, rang
     studio && published.length ? settle(postVideos(publishedIds)) : null,
   ]);
   const rows = [...published.map(p => glacierRow(p, counters.get(p.id), library?.get(p.id))), ...(outside ?? []).map(p => outsideRow(p, counters.get(p.id)))]
+    .filter(row => !counters.get(row.id)?.gone)
     .map(row => ({ ...row, tags: tagged?.get(row.id)?.map(t => t.id) ?? [] }))
     .sort((a, b) => b.at - a.at);
   const shown = tag ? rows.filter(row => row.tags.includes(tag.id)) : rows;
