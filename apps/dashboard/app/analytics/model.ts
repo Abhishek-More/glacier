@@ -22,7 +22,7 @@ export type Account = Summary & {
   momentum: 'Accelerating' | 'Stagnant' | 'Declining' | null;
   /** Views in the last 7 reported days, up to `to`, and the 7 before. */
   weeks: { to: string; now: number; before: number } | null;
-  /** Daily views over the last 14 whole days, up to the end of the range. */
+  /** Daily views over the last 14 whole days, up to the end of the range. A brand's stop where its line in the chart does. */
   spark: Series;
 };
 export type Brand = Summary & Pick<Account, 'momentum' | 'spark'> & { id: string; name: string; color: string; channelIds: string[]; platforms: string[] };
@@ -37,7 +37,7 @@ export type Chart = {
   /** Lifetime views of posts by the day they went out, because no channel here has daily views. */
   byPost: boolean;
   stacks: Stack[]; by: 'brand' | 'platform';
-  /** Everything together. Views and engagement stop, here and in the stacks, at the last day all of their channels have reported. */
+  /** Everything together. Views and engagement stop, here and in the stacks, at the last day reported by enough of their channels. */
   lines: Record<Metric, Series>;
   /** The comparison, point for point. Empty spots are days some channel has no number for. */
   before: Record<Metric, Series> | null;

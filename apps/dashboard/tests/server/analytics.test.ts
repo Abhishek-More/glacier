@@ -14,19 +14,19 @@ const ago = (days: number) => shift(TODAY, -days);
 let owner: Person;
 const brands: Record<string, string> = {};
 
-/** A channel with 100 views and 10 likes on every day from 70 to `newest` days ago. Today has 5 views so far. */
-async function channel(brand: string, platform: 'youtube' | 'facebook', newest: number) {
+/** A channel with `views` views and 10 likes on every day from 70 to `newest` days ago. Today has 5 views so far. */
+async function channel(brand: string, platform: 'youtube' | 'facebook', newest: number, views = 100) {
   const name = `${brand}-${platform}`;
   const [{ id }] = await db`insert into accounts (workspace_id, platform, external_id, name) values (${owner.workspace}, ${platform}, ${name}, ${name}) returning id`;
   await db`insert into channels (niche_id, platform, integration_id) values (${brands[brand]}, ${platform}, ${id})`;
-  const days = Array.from({ length: 71 - newest }, (_, i) => newest + i).map(n => ({ integration_id: id, day: ago(n), views: n ? 100 : 5, likes: n ? 10 : 0 }));
+  const days = Array.from({ length: 71 - newest }, (_, i) => newest + i).map(n => ({ integration_id: id, day: ago(n), views: n ? views : 5, likes: n ? 10 : 0 }));
   if (platform === 'facebook') await db`insert into facebook_daily ${db(days)}`;
   else await db`insert into youtube_daily ${db(days.map(day => ({ ...day, shorts_engaged: 0, watch_minutes: 0, average_seconds: 0, comments: 0, shares: 0, subscribers_gained: 0, subscribers_lost: 0 })))}`;
 }
 
 beforeAll(async () => {
   ({ owner } = await team('numbers'));
-  for (const name of ['mixed', 'quick', 'silent']) {
+  for (const name of ['mixed', 'quick', 'silent', 'small', 'tenth', 'two']) {
     const [{ id }] = await db`insert into niches (workspace_id, slug, name, brand_name, voice) values (${owner.workspace}, ${name}, ${name}, ${name}, '') returning id`;
     brands[name] = id;
   }
@@ -35,12 +35,18 @@ beforeAll(async () => {
   await channel('quick', 'facebook', 0);
   await channel('silent', 'facebook', 0);
   await channel('silent', 'youtube', 20);
+  await channel('small', 'facebook', 0);
+  await channel('small', 'youtube', 3, 9);
+  await channel('tenth', 'facebook', 0, 90);
+  await channel('tenth', 'youtube', 3, 10);
+  await channel('two', 'facebook', 2, 8);
+  await channel('two', 'youtube', 3, 8);
 });
 afterAll(() => { vi.useRealTimers(); });
 
-async function load(query: Record<string, string>, brand?: string) {
+async function load(query: Record<string, string>, ...names: string[]) {
   const day = new Date().toISOString().slice(0, 10);
-  const report = await as(owner, () => loadReport(parseRange(query, day, MAX_DAYS), day, { brands: brand ? [brands[brand]] : [], platforms: [], tag: null }));
+  const report = await as(owner, () => loadReport(parseRange(query, day, MAX_DAYS), day, { brands: names.map(name => brands[name]), platforms: [], tag: null }));
   return report!;
 }
 type Loaded = Awaited<ReturnType<typeof load>>;
@@ -50,13 +56,31 @@ const lastDay = ({ chart }: Loaded, line: (number | null)[]) => chart.points[lin
 describe.each([['in the afternoon', '2026-06-15T20:00:00Z'], ['in the evening', '2026-06-16T03:00:00Z']])('%s in California', (_, now) => {
   beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) }); });
 
-  test('lines end at the last full day that every channel has reported', async () => {
+  test('lines end at the last full day that the channels that matter have reported', async () => {
     const report = await load({ range: '30' });
     const line = (name: string) => report.chart.stacks.find(s => s.name === name)!.series;
     expect(lastDay(report, line('quick').views)).toBe(ago(1));
     expect(lastDay(report, line('mixed').views)).toBe(ago(3));
     expect(lastDay(report, line('mixed').engagement)).toBe(ago(3));
     expect(lastDay(report, report.chart.lines.views)).toBe(ago(3));
+  });
+
+  test('a late channel holds its brand back from a tenth of the views', async () => {
+    const [small, tenth] = [await load({ range: '7' }, 'small'), await load({ range: '7' }, 'tenth')];
+    expect(lastDay(small, small.chart.lines.views)).toBe(ago(1));
+    expect(lastDay(small, small.chart.lines.engagement)).toBe(ago(1));
+    expect(lastDay(tenth, tenth.chart.lines.views)).toBe(ago(3));
+  });
+
+  test('late channels that are small alone count together', async () => {
+    const report = await load({ range: '30' }, 'quick', 'two');
+    expect(lastDay(report, report.chart.lines.views)).toBe(ago(2));
+  });
+
+  test('the small graphs end where the lines do', async () => {
+    const { brands: [mixed] } = await load({ range: '30' }, 'mixed'), { brands: [small] } = await load({ range: '30' }, 'small');
+    expect(mixed.spark.slice(-4)).toEqual([200, 200, null, null]);
+    expect(small.spark.slice(-4)).toEqual([109, 109, 100, 100]);
   });
 
   test('a channel that stopped reporting doesn’t hold its brand back', async () => {
